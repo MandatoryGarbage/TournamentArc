@@ -9,6 +9,12 @@ build/
 .next/
 out/
 coverage/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# Generated code
+**/src/generated/
 
 # Environment and secrets
 .env

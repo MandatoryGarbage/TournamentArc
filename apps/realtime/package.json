@@ -1,0 +1,21 @@
+{
+  "name": "@tournamentarc/realtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Socket.IO service that pushes live tournament updates to clients",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@tournamentarc/shared": "workspace:*",
+    "socket.io": "4.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  }
+}
