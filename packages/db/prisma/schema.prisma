@@ -1,4 +1,11 @@
-// Models are added in the schema step (tournaments, participants, matches, auth tables).
+// Tournament core schema. Vocabulary: CONTEXT.md. What is stored and why: docs/specs/tournament-core.md §2.
+//
+// The database stores only what the bracket engine can't derive: configuration, Participants, Seeds,
+// the Matches that exist and their results. Which slot a Match feeds into, which Rounds belong to a
+// Stage, Pool membership and whether a Pool is complete are all derived by `@tournamentarc/bracket-engine`.
+//
+// Rules that Prisma can't express (value ranges, a Match's result being consistent with its
+// Participants, Scores and First To) are CHECK constraints added by hand in the first migration.
 
 generator client {
   provider = "prisma-client"
@@ -7,4 +14,279 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Format {
+  SINGLE_ELIMINATION
+  DOUBLE_ELIMINATION
+}
+
+enum TournamentStatus {
+  DRAFT
+  STARTED
+  COMPLETED
+}
+
+enum StageStatus {
+  DRAFT
+  STARTED
+  COMPLETED
+}
+
+enum Role {
+  ADMIN
+  ORGANIZER
+}
+
+/// Which part of the Bracket a Match or Round is in. Single Elimination only uses WINNERS.
+enum BracketSide {
+  WINNERS
+  LOSERS
+  GRAND_FINALS
+}
+
+enum MatchStatus {
+  PENDING
+  READY
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum MatchOutcome {
+  /// Decided by Games won: both Scores are recorded.
+  PLAYED
+  /// One Participant was DQ'd from this Match: no Score is recorded.
+  DQ
+}
+
+// ─── People ───────────────────────────────────────────────────────────────────
+
+/// Someone with a TournamentArc account. Deliberately minimal: Better Auth will extend or replace it.
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  players         Player[]
+  tournamentRoles TournamentRole[]
+
+  startedStages   Stage[]       @relation("StageStartedBy")
+  tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
+  reportedMatches Match[]       @relation("MatchReportedBy")
+}
+
+/// A real person who competes, the same Player across every Tournament. Needn't be linked to a User.
+model Player {
+  id        String   @id @default(cuid())
+  /// The name the Player was created with, used to find it again. Not unique.
+  name      String
+  userId    String?
+  createdAt DateTime @default(now())
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  participants Participant[]
+
+  @@index([name])
+  @@index([userId])
+}
+
+// ─── Structure ────────────────────────────────────────────────────────────────
+
+/// The video game a Tournament is played in.
+model Title {
+  id   String @id @default(cuid())
+  name String @unique
+
+  tournaments Tournament[]
+}
+
+model Tournament {
+  id               String           @id @default(cuid())
+  name             String
+  titleId          String
+  format           Format
+  /// Only applies to Double Elimination.
+  grandFinalsReset Boolean          @default(true)
+  /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
+  /// Kept in step by the operations that start and complete Stages, in the same transaction.
+  status           TournamentStatus @default(DRAFT)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  title        Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  roles        TournamentRole[]
+  participants Participant[]
+  stages       Stage[]
+  matches      Match[]
+
+  @@index([titleId])
+}
+
+/// The Admin or Organizer role a User holds in one Tournament. One role per User per Tournament.
+/// "A Tournament always has at least one Admin" is enforced by the operations, not the database.
+model TournamentRole {
+  tournamentId String
+  userId       String
+  role         Role
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tournamentId, userId])
+  @@index([userId])
+}
+
+/// One entry in one Tournament. For now always one Player.
+model Participant {
+  id               String    @id @default(cuid())
+  tournamentId     String
+  playerId         String
+  entryName        String
+  /// Positive and unique within the Tournament. Required before the first Stage starts.
+  /// The unique index is checked row by row, so reordering Seeds clears them to null first.
+  seed             Int?
+  /// DQ from the Tournament: applies when set.
+  tournamentDqAt   DateTime?
+  tournamentDqById String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tournament     Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  player         Player     @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  tournamentDqBy User?      @relation("ParticipantTournamentDqBy", fields: [tournamentDqById], references: [id], onDelete: SetNull)
+  placement      Placement?
+
+  matchesAsA Match[] @relation("MatchParticipantA")
+  matchesAsB Match[] @relation("MatchParticipantB")
+  matchesWon Match[] @relation("MatchWinner")
+  matchesDqd Match[] @relation("MatchDqParticipant")
+
+  @@unique([tournamentId, playerId])
+  @@unique([tournamentId, seed])
+  @@index([playerId])
+  @@index([tournamentDqById])
+}
+
+/// One phase of a Tournament, ending at a Cut (except the last Stage, which plays to Grand Finals).
+model Stage {
+  id             String      @id @default(cuid())
+  tournamentId   String
+  /// 1, 2, 3… in play order.
+  position       Int
+  /// Named by the Admin, for example "Pools" or "Top 32".
+  name           String
+  /// How many Participants this Stage sends on. Null only on the last Stage.
+  cut            Int?
+  /// A power of two. The last Stage always has 1.
+  poolCount      Int
+  defaultFirstTo Int
+  status         StageStatus @default(DRAFT)
+  startedAt      DateTime?
+  startedById    String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  tournament       Tournament        @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  startedBy        User?             @relation("StageStartedBy", fields: [startedById], references: [id], onDelete: SetNull)
+  firstToOverrides FirstToOverride[]
+  pools            Pool[]
+
+  @@unique([tournamentId, position])
+  @@index([startedById])
+}
+
+/// Overrides a Stage's default First To from this Round on, for example First To 3 from winners finals.
+model FirstToOverride {
+  stageId String
+  side    BracketSide
+  round   Int
+  firstTo Int
+
+  stage Stage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+
+  @@id([stageId, side, round])
+}
+
+/// One section of a Stage's part of the Bracket, played on its own. Its Participants, slots and
+/// completeness are derived from the Seeds and the Stage layout.
+model Pool {
+  id      String  @id @default(cuid())
+  stageId String
+  /// 1…number of Pools in the Stage.
+  number  Int
+  label   String?
+
+  stage   Stage   @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  matches Match[]
+
+  @@unique([stageId, number])
+}
+
+// ─── Matches ──────────────────────────────────────────────────────────────────
+
+/// One contest between two Participants inside a Pool. Never created against a Bye.
+/// Identity within the Tournament is its position in the Bracket: (side, round, position).
+/// The Grand Finals Reset is its own Match on the GRAND_FINALS side.
+model Match {
+  id             String      @id @default(cuid())
+  /// Denormalised from Pool → Stage so position can be unique within the Tournament. Must equal the
+  /// Pool's Tournament, and Participants must be from it too: the operations that create Matches ensure it.
+  tournamentId   String
+  poolId         String
+  side           BracketSide
+  round          Int
+  position       Int
+  /// Empty until an earlier Match (or a Bye) supplies them.
+  participantAId String?
+  participantBId String?
+  status         MatchStatus @default(PENDING)
+  /// Worked out from the Stage default and overrides when the Match is created.
+  firstTo        Int
+
+  // Result: all set when COMPLETED, all empty otherwise.
+  winnerId        String?
+  outcome         MatchOutcome?
+  /// Games won. Set only when the outcome is PLAYED.
+  scoreA          Int?
+  scoreB          Int?
+  /// Set only when the outcome is DQ. Always the loser.
+  dqParticipantId String?
+  /// Empty when the result was applied automatically (DQ from the Tournament) or the User was deleted.
+  reportedById    String?
+  reportedAt      DateTime?
+
+  /// Optimistic locking (ADR-0001): every write checks and increments it.
+  version   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tournament    Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  pool          Pool         @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  participantA  Participant? @relation("MatchParticipantA", fields: [participantAId], references: [id], onDelete: NoAction)
+  participantB  Participant? @relation("MatchParticipantB", fields: [participantBId], references: [id], onDelete: NoAction)
+  winner        Participant? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: NoAction)
+  dqParticipant Participant? @relation("MatchDqParticipant", fields: [dqParticipantId], references: [id], onDelete: NoAction)
+  reportedBy    User?        @relation("MatchReportedBy", fields: [reportedById], references: [id], onDelete: SetNull)
+
+  @@unique([tournamentId, side, round, position])
+  @@index([poolId, status])
+  @@index([participantAId])
+  @@index([participantBId])
+  @@index([winnerId])
+  @@index([dqParticipantId])
+  @@index([reportedById])
+}
+
+/// A Participant's finishing position. Derived from Match results; stored once the Tournament completes.
+model Placement {
+  participantId String @id
+  /// 1 + the number of Participants who finished above this Participant's Round.
+  number        Int
+
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
 }
