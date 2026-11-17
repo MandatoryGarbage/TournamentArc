@@ -1,0 +1,10 @@
+// Models are added in the schema step (tournaments, participants, matches, auth tables).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

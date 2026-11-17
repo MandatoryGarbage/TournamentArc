@@ -1,0 +1,19 @@
+{
+  "name": "@tournamentarc/bracket-engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure TypeScript bracket logic with no framework or database dependencies",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  }
+}
