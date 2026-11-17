@@ -1,0 +1,123 @@
+# TournamentArc
+
+A platform where organizers run elimination tournaments, split into stages, while players and spectators follow along live.
+
+## Language
+
+### Structure
+
+**Tournament**:
+A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed.
+_Avoid_: Event, competition
+
+**Title**:
+The video game a Tournament is played in. A Tournament is for exactly one Title.
+_Avoid_: Game (a Game is one game inside a Match), videogame
+
+**Format**:
+The elimination rules a Tournament uses from start to finish: **Single Elimination** or **Double Elimination**. Every Stage in a Tournament uses the same Format.
+_Avoid_: Type, mode, style
+
+**Bracket**:
+The one complete elimination bracket that holds every Participant in a Tournament. Stages and Pools are slices of it, not brackets of their own (see ADR-0002).
+_Avoid_: Full bracket, tree, draw
+
+**Stage**:
+One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete.
+_Avoid_: Phase, round, bracket
+
+**Pool**:
+One section of a Stage's part of the Bracket, played on its own. Which Pool a Participant lands in follows from their Seed, so moving someone to another Pool means changing their Seed. A Stage like Top 48 has exactly one Pool. Pool sizes can differ because of Byes. A Pool is complete once its Qualifiers are known.
+_Avoid_: Group, division, flight
+
+**Cut**:
+How many Participants a Stage sends on to the next Stage, such as "the first Cut is Top 32". A Cut has to be a point the Bracket naturally passes through: in Double Elimination, Top 32 is 16 still in the Winners Bracket plus 16 in the Losers Bracket, and Top 48 is 16 plus 32. The Admin sets the Cut and the number of Pools (always a power of two), and the number of Qualifiers per Pool follows from those two.
+_Avoid_: Top N (fine as a Stage name), advancement count
+
+**Qualifier**:
+A Participant who makes it out of a Pool into the next Stage. In Double Elimination, they leave from either the Winners Bracket or the Losers Bracket and start the next Stage on that same side. Their slot in the next Stage is the slot they hold in the Bracket, so it depends on where they qualified from, not on their Seed.
+_Avoid_: Advancer, survivor
+
+**Seed**:
+A Participant's starting rank, which places them in the Bracket and decides who they meet first. Seeding happens once for the whole Tournament: an Admin sets Seeds by hand before the first Stage starts. Later Stages are never re-seeded.
+_Avoid_: Rank, rating, placement
+
+**Bye**:
+An empty slot in the Bracket when there are fewer Participants than slots. The Participant who would face it moves straight on. A Bye is not a Match.
+_Avoid_: Walkover, free win
+
+**Round**:
+One column of Matches in the Winners Bracket or Losers Bracket, such as "winners semifinals" or "losers round 3".
+_Avoid_: Game, stage
+
+**Winners Bracket**:
+The side of a Double Elimination Bracket for Participants who haven't lost yet.
+_Avoid_: Upper bracket, winners side
+
+**Losers Bracket**:
+The side of a Double Elimination Bracket for Participants with one loss. A second loss knocks them out.
+_Avoid_: Lower bracket, losers side
+
+**Grand Finals**:
+The Match between the winner of the Winners Bracket and the winner of the Losers Bracket. Only the last Stage ever reaches it.
+_Avoid_: Finals, GF
+
+**Grand Finals Reset**:
+A second Grand Finals Match, played when the Participant from the Losers Bracket wins the first one. An Admin can turn it on or off for each Tournament. It's on by default.
+_Avoid_: Bracket reset, true finals
+
+### Matches
+
+**Match**:
+One contest between two Participants inside a Pool. It ends with a winner and either a Score or a DQ. A Match moves through **Pending** (waiting on an earlier Match for a Participant), **Ready** (both Participants known), optionally **In Progress** (called to play, set by an Organizer), and **Completed**.
+_Avoid_: Set, game, fixture, heat
+
+**Game**:
+A single game inside a Match. Only the number of Games won is recorded, not each Game.
+_Avoid_: Round (a Round is a different thing in a bracket)
+
+**Score**:
+The number of Games each Participant won in a Match, such as 3–1 or 2–0.
+_Avoid_: Result (a Score is one part of a result)
+
+**First To**:
+How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that specific Rounds can override (for example, First To 3 from winners finals on).
+_Avoid_: Best-of (fine in UI copy, but First To is the stored value)
+
+**DQ**:
+A Match outcome where an Organizer disqualifies one Participant from that Match: the opponent wins, and no Score is recorded. A DQ only decides that one Match. A Participant DQ'd in the Winners Bracket drops to the Losers Bracket and can still play there. A DQ doesn't count as a played win in rankings, and an Organizer can undo it.
+_Avoid_: Forfeit, walkover, no-show, drop
+
+**DQ from the Tournament**:
+A Participant is removed from the rest of a Tournament: their current Match and every Match they'd still play end as DQs. An Organizer can undo it.
+_Avoid_: Drop, withdrawal, ban
+
+**Placement**:
+A Participant's finishing position in a Tournament. Everyone knocked out in the same Round of the Bracket shares the same Placement (5th, 7th, 9th, 13th, 17th, 25th, 33rd, 49th…), no matter which Pool they were in. There are never tie-breaks. A Participant knocked out by a DQ gets the Placement of that Round, unless they never played a Match, in which case they get no Placement.
+_Avoid_: Rank, standing, result
+
+### People
+
+**Participant**:
+One entry in one Tournament: whatever gets seeded, holds a slot in the Bracket and plays Matches. It has its own Entry Name. For now a Participant is always one Player. Later it can be a team. A Player can be at most one Participant in a given Tournament. Once a Stage starts, its Participants can't change.
+_Avoid_: Entrant, competitor, player (when you mean the slot-holder)
+
+**Entry Name**:
+The name a Participant appears under in one Tournament. The same Player can use different Entry Names in different Tournaments (a new tag or character).
+_Avoid_: Display name, tag, alias, handle
+
+**Player**:
+A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User.
+_Avoid_: Entrant, gamer, user
+
+**User**:
+Someone with a TournamentArc account. A User can be linked to Players, but a Player doesn't need a User.
+_Avoid_: Account, member, player
+
+**Admin**:
+A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds and Cuts, and starting each Stage. This is the person the scene calls "the TO". A Tournament can have several Admins, and an Admin can do everything an Organizer can.
+_Avoid_: Owner, host, TO
+
+**Organizer**:
+A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.
+_Avoid_: Staff, reporter, bracket runner, TO
