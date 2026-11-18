@@ -12,6 +12,23 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # The web app's integration tests need Postgres. Same image and credentials as docker-compose.yml.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: tournamentarc
+          POSTGRES_PASSWORD: tournamentarc
+          POSTGRES_DB: tournamentarc
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tournamentarc"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://tournamentarc:tournamentarc@localhost:5432/tournamentarc
     steps:
       - uses: actions/checkout@v5
 

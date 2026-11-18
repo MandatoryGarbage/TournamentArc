@@ -38,13 +38,13 @@ pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4
 
 ## Scripts
 
-| Command          | What it does                              |
-| ---------------- | ----------------------------------------- |
-| `pnpm dev`       | Run all apps in watch mode                |
-| `pnpm build`     | Production build                          |
-| `pnpm test`      | Unit tests                                |
-| `pnpm typecheck` | Type-check every package                  |
-| `pnpm lint`      | ESLint across the repo                    |
-| `pnpm format`    | Format with Prettier                      |
-| `pnpm db:up`     | Start Postgres and Redis (Docker Compose) |
-| `pnpm db:down`   | Stop them                                 |
+| Command          | What it does                                    |
+| ---------------- | ----------------------------------------------- |
+| `pnpm dev`       | Run all apps in watch mode                      |
+| `pnpm build`     | Production build                                |
+| `pnpm test`      | Unit and integration tests (needs `pnpm db:up`) |
+| `pnpm typecheck` | Type-check every package                        |
+| `pnpm lint`      | ESLint across the repo                          |
+| `pnpm format`    | Format with Prettier                            |
+| `pnpm db:up`     | Start Postgres and Redis (Docker Compose)       |
+| `pnpm db:down`   | Stop them                                       |

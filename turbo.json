@@ -12,7 +12,9 @@
       "dependsOn": ["^db:generate", "db:generate"]
     },
     "test": {
-      "outputs": []
+      "outputs": [],
+      "dependsOn": ["^db:generate"],
+      "passThroughEnv": ["DATABASE_URL", "TEST_DATABASE_URL"]
     },
     "dev": {
       "dependsOn": ["^db:generate"],
