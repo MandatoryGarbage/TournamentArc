@@ -34,7 +34,7 @@ function blockedCodes(format: Format, participantCount: number, stages: StageDef
 }
 
 describe("tournamentLayout: spec examples", () => {
-  it("cuts Top 32 in Double Elimination at 16 Winners-side + 16 Losers-side", () => {
+  it("cuts Top 32 in Double Elimination as 16 from the Winners Bracket + 16 from the Losers Bracket", () => {
     const layout = layoutOf("doubleElimination", 244, [stage(32), stage(null)]);
     const [pools, top32] = layout.stages;
     expect(pools!.qualifiers).toEqual({ winners: 16, losers: 16 });
@@ -48,7 +48,7 @@ describe("tournamentLayout: spec examples", () => {
     expect(top32!.qualifiers).toBeNull();
   });
 
-  it("cuts Top 48 in Double Elimination at 16 Winners-side + 32 Losers-side", () => {
+  it("cuts Top 48 in Double Elimination as 16 from the Winners Bracket + 32 from the Losers Bracket", () => {
     const layout = layoutOf("doubleElimination", 244, [stage(48), stage(null)]);
     const [pools, top48] = layout.stages;
     expect(pools!.qualifiers).toEqual({ winners: 16, losers: 32 });
@@ -59,7 +59,7 @@ describe("tournamentLayout: spec examples", () => {
     expect(top48!.losersRounds).toEqual(range(6, 14));
   });
 
-  it("gives each of 16 Pools 1 Winners-side and 2 Losers-side Qualifiers for Top 48", () => {
+  it("gives each of 16 Pools 1 Winners Bracket and 2 Losers Bracket Qualifiers for Top 48", () => {
     const layout = layoutOf("doubleElimination", 244, [stage(48, 16), stage(8), stage(null)]);
     const pools = layout.stages[0]!.pools;
     expect(pools).toHaveLength(16);
@@ -297,7 +297,7 @@ describe("checkStages: blocked", () => {
   });
 
   it("rejects Pools that don't each get a whole number of Qualifiers on each side", () => {
-    // Top 48 = 16 + 32: 32 Pools would get half a Winners-side Qualifier each.
+    // Top 48 = 16 + 32: 32 Pools would get half a Winners Bracket Qualifier each.
     expect(blockedCodes("doubleElimination", 244, [stage(48, 32), stage(null)])).toEqual([
       "unevenQualifiers",
     ]);
@@ -308,6 +308,15 @@ describe("checkStages: blocked", () => {
     expect(blockedCodes("doubleElimination", 244, [stage(96, 4), stage(24, 8), stage(null)])).toEqual([
       "poolsIncrease",
     ]);
+  });
+
+  it("doesn't carry a nonsense Cut on as the next Stage's Participants", () => {
+    const { blocked } = checkStages({
+      format: "singleElimination",
+      participantCount: 64,
+      stages: [stage(-5), stage(4), stage(null)],
+    });
+    expect(codes(blocked)).toEqual(["cutNotInBracket"]);
   });
 
   it("rejects an invalid First To or override", () => {

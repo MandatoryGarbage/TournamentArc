@@ -70,7 +70,7 @@ export interface StageCheck {
   warnings: StageProblem[];
 }
 
-/** How many Qualifiers leave from each side of the Bracket. Single Elimination has none on the Losers side. */
+/** How many Qualifiers leave from the Winners Bracket and the Losers Bracket. Single Elimination has none from the Losers Bracket. */
 export interface Qualifiers {
   winners: number;
   losers: number;
@@ -138,9 +138,11 @@ interface PlannedStage {
   winnersRounds: number[];
   losersRounds: number[];
   grandFinals: boolean;
+  /** How many Participants enter each Pool. */
+  participants: number[];
 }
 
-const isPowerOfTwo = (n: number) => Number.isInteger(n) && n >= 1 && (n & (n - 1)) === 0;
+const isPowerOfTwo = (n: number) => Number.isInteger(n) && n >= 1 && Number.isInteger(Math.log2(n));
 const isPositiveInteger = (n: number) => Number.isInteger(n) && n >= 1;
 const range = (from: number, to: number) =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
@@ -252,7 +254,7 @@ function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage
         problem(
           "cutNotInBracket",
           format === "singleElimination"
-            ? `A Single Elimination Cut has to be a power of two, such as 8, 16 or 32; ${definition.cut} isn't.`
+            ? `A Single Elimination Cut has to be a power of two of at least 2, such as 8, 16 or 32; ${definition.cut} isn't.`
             : `A Double Elimination Cut has to be W + L, where W is a power of two and L is W or 2W ` +
                 `(such as 16 + 16 = 32 or 16 + 32 = 48); ${definition.cut} isn't.`,
         );
@@ -277,8 +279,8 @@ function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage
         "unevenQualifiers",
         format === "singleElimination"
           ? `${cut.winners} Qualifiers can't be split evenly across ${pools} Pools.`
-          : `${cut.winners} Winners-side and ${cut.losers} Losers-side Qualifiers can't be split evenly ` +
-              `across ${pools} Pools.`,
+          : `${cut.winners} Qualifiers from the Winners Bracket and ${cut.losers} from the Losers Bracket ` +
+              `can't be split evenly across ${pools} Pools.`,
       );
       poolsOk = false;
     } else if (previousPools !== null && pools > previousPools) {
@@ -333,23 +335,25 @@ function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage
     }
 
     // Rule 6: each Pool needs more Participants than Qualifiers.
-    if (cutsOk && cutOk && poolsOk && cut) {
+    const participants =
+      cutsOk && cutOk && poolsOk ? poolParticipants(i === 0, n, size, entering, pools) : [];
+    if (cut) {
       const qualifiers = (cut.winners + cut.losers) / pools;
-      poolParticipants(i === 0, n, size, entering, pools).forEach((participants, p) => {
+      participants.forEach((count, p) => {
         const where = pools === 1 ? "This Stage" : `Pool ${p + 1}`;
-        if (participants <= qualifiers) {
+        if (count <= qualifiers) {
           blocked.push({
             code: "poolTooSmall",
             stage: number,
             pool: p + 1,
-            message: `${where} has ${participants} Participants for ${qualifiers} Qualifiers, so nobody would be cut.`,
+            message: `${where} has ${count} Participants for ${qualifiers} Qualifiers, so nobody would be cut.`,
           });
-        } else if (participants < 2 * qualifiers) {
+        } else if (count < 2 * qualifiers) {
           warnings.push({
             code: "poolUnderTwiceQualifiers",
             stage: number,
             pool: p + 1,
-            message: `${where} has ${participants} Participants for ${qualifiers} Qualifiers, fewer than twice as many.`,
+            message: `${where} has ${count} Participants for ${qualifiers} Qualifiers, fewer than twice as many.`,
           });
         }
       });
@@ -357,10 +361,13 @@ function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage
 
     if (!cutOk || !poolsOk) valid = false;
     if (!cutOk) cutsOk = false;
-    planned.push({ definition, cut, winnersRounds, losersRounds, grandFinals });
+    planned.push({ definition, cut, winnersRounds, losersRounds, grandFinals, participants });
     if (cut) previous = cut;
     // Even a Cut the Bracket doesn't pass through still has to be smaller than the one before it.
-    if (!last && definition.cut !== null && definition.cut < entering) entering = definition.cut;
+    const statedCut = definition.cut;
+    if (!last && statedCut !== null && isPositiveInteger(statedCut) && statedCut < entering) {
+      entering = statedCut;
+    }
     if (poolsOk) previousPools = pools;
   });
 
@@ -409,19 +416,16 @@ function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayou
           range(1, Math.log2(size)).map((round) => planned[stageOf("winners", round)]!.definition.pools),
         );
 
-  let entering = n;
   const stages = planned.map((s, i): StageLayout => {
     const pools = s.definition.pools;
     const qualifiers = s.cut ? { winners: s.cut.winners, losers: s.cut.losers } : null;
-    const participants = poolParticipants(i === 0, n, size, entering, pools);
-    if (s.cut) entering = s.cut.winners + s.cut.losers;
     return {
       stage: i + 1,
       winnersRounds: s.winnersRounds,
       losersRounds: s.losersRounds,
       grandFinals: s.grandFinals,
       qualifiers,
-      pools: participants.map((count, p) => ({
+      pools: s.participants.map((count, p) => ({
         pool: p + 1,
         slots: { start: (p * size) / pools, end: ((p + 1) * size) / pools },
         participants: count,
