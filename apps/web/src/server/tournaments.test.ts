@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ForbiddenError, InvalidInputError, NotFoundError } from "./errors";
+import { ForbiddenError, InvalidInputError, NotFoundError, StagesBlockedError } from "./errors";
 import { expectRuleViolation } from "./testing/assertions";
 import { db } from "./testing/db";
 import {
@@ -98,11 +98,38 @@ describe("editTournamentSettings", () => {
       { name: "Pools", cut: 48, poolCount: 1, defaultFirstTo: 2 },
       { name: "Top 48", cut: null, poolCount: 1, defaultFirstTo: 3 },
     ];
+    const top32 = [
+      { name: "Pools", cut: 32, poolCount: 1, defaultFirstTo: 2 },
+      { name: "Top 32", cut: null, poolCount: 1, defaultFirstTo: 3 },
+    ];
 
-    it("reruns them when the Format changes, and still saves the edit", async () => {
+    it("rejects a Format change that would block the Stages, saving none of the edit", async () => {
       const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
       await enterParticipants(tournament.id, 64);
       await createStages(tournament.id, top48);
+
+      const error = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        name: "Renamed",
+        format: "SINGLE_ELIMINATION",
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(StagesBlockedError);
+      expect((error as StagesBlockedError).rule).toBe("STAGES_BLOCKED");
+      expect((error as StagesBlockedError).problems).toEqual([
+        expect.objectContaining({ code: "cutNotInBracket", stage: 1 }),
+      ]);
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        name: tournament.name,
+        format: "DOUBLE_ELIMINATION",
+      });
+    });
+
+    it("allows a Format change the Stages still work under, and returns the check", async () => {
+      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await enterParticipants(tournament.id, 64);
+      // Top 32 is 16 + 16 in Double Elimination, and a power of two in Single Elimination.
+      await createStages(tournament.id, top32);
 
       const { tournament: edited, stageCheck } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
@@ -110,13 +137,21 @@ describe("editTournamentSettings", () => {
       });
 
       expect(edited.format).toBe("SINGLE_ELIMINATION");
-      expect(stageCheck?.blocked).toEqual([expect.objectContaining({ code: "cutNotInBracket", stage: 1 })]);
+      expect(stageCheck?.blocked).toEqual([]);
+    });
 
-      const back = await editTournamentSettings(db, admin.id, {
+    it("doesn't let problems the Stages already had stop a Format change", async () => {
+      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await enterParticipants(tournament.id, 8);
+      await createStages(tournament.id, top32);
+
+      const { tournament: edited, stageCheck } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
-        format: "DOUBLE_ELIMINATION",
+        format: "SINGLE_ELIMINATION",
       });
-      expect(back.stageCheck?.blocked).toEqual([]);
+
+      expect(edited.format).toBe("SINGLE_ELIMINATION");
+      expect(stageCheck?.blocked).toEqual([expect.objectContaining({ code: "cutTooLarge", stage: 1 })]);
     });
 
     it("doesn't run them when the Format stays the same", async () => {

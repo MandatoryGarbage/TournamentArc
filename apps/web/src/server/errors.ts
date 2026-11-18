@@ -1,3 +1,4 @@
+import type { StageProblem } from "@tournamentarc/bracket-engine";
 import type { Role } from "@tournamentarc/db";
 
 /**
@@ -37,7 +38,8 @@ export class ForbiddenError extends OperationError {
 }
 
 /** A rule from docs/specs/tournament-core.md that the operation would break. */
-export type Rule = "TOURNAMENT_NOT_DRAFT" | "LAST_ADMIN" | "ALREADY_STAFF" | "PLAYER_ALREADY_PARTICIPANT";
+export type Rule =
+  "TOURNAMENT_NOT_DRAFT" | "LAST_ADMIN" | "ALREADY_STAFF" | "PLAYER_ALREADY_PARTICIPANT" | "STAGES_BLOCKED";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -46,5 +48,13 @@ export class RuleViolationError extends OperationError {
     message: string,
   ) {
     super(message);
+  }
+}
+
+/** The change would leave the Stage definitions blocked (spec §4.1). `problems` are the ones it causes. */
+export class StagesBlockedError extends RuleViolationError {
+  override name = "StagesBlockedError";
+  constructor(readonly problems: readonly StageProblem[]) {
+    super("STAGES_BLOCKED", `The Stages would be blocked: ${problems.map((p) => p.message).join("; ")}`);
   }
 }
