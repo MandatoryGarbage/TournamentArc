@@ -46,6 +46,24 @@ export async function setUpTournament(options: { format?: Format } = {}): Promis
   return { tournament, title, admin, organizer, outsider };
 }
 
+/** Enters `count` new Players as Participants, writing the rows directly for speed. */
+export async function enterParticipants(tournamentId: string, count: number): Promise<void> {
+  const players = await db.player.createManyAndReturn({
+    data: Array.from({ length: count }, (_, i) => ({ name: `Player ${i + 1}` })),
+  });
+  await db.participant.createMany({
+    data: players.map((p) => ({ tournamentId, playerId: p.id, entryName: p.name })),
+  });
+}
+
+/** Writes Stage rows directly, in play order. A stand-in until Define Stages exists. */
+export async function createStages(
+  tournamentId: string,
+  stages: { name: string; cut: number | null; poolCount: number; defaultFirstTo: number }[],
+): Promise<void> {
+  await db.stage.createMany({ data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1 })) });
+}
+
 /**
  * Moves a Tournament out of Draft directly. A stand-in until Start Stage exists, so tests can check
  * the rules that only apply in Draft.

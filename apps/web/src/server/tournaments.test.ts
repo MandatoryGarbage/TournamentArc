@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { ForbiddenError, InvalidInputError, NotFoundError } from "./errors";
 import { expectRuleViolation } from "./testing/assertions";
 import { db } from "./testing/db";
-import { createTitle, createUser, setTournamentStatus, setUpTournament } from "./testing/fixtures";
+import {
+  createStages,
+  createTitle,
+  createUser,
+  enterParticipants,
+  setTournamentStatus,
+  setUpTournament,
+} from "./testing/fixtures";
 import { createTournament, editTournamentSettings } from "./tournaments";
 
 describe("createTournament", () => {
@@ -60,7 +67,7 @@ describe("editTournamentSettings", () => {
     const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
     const otherTitle = await createTitle();
 
-    const edited = await editTournamentSettings(db, admin.id, {
+    const { tournament: edited } = await editTournamentSettings(db, admin.id, {
       tournamentId: tournament.id,
       name: "Renamed",
       titleId: otherTitle.id,
@@ -78,11 +85,61 @@ describe("editTournamentSettings", () => {
 
   it("leaves settings that aren't given unchanged", async () => {
     const { tournament, admin } = await setUpTournament();
-    const edited = await editTournamentSettings(db, admin.id, {
+    const { tournament: edited } = await editTournamentSettings(db, admin.id, {
       tournamentId: tournament.id,
       name: "Renamed",
     });
     expect(edited).toMatchObject({ name: "Renamed", titleId: tournament.titleId, format: tournament.format });
+  });
+
+  describe("Stage checks", () => {
+    // Top 48 is 16 Winners-side + 32 Losers-side Qualifiers: a Cut in Double Elimination only.
+    const top48 = [
+      { name: "Pools", cut: 48, poolCount: 1, defaultFirstTo: 2 },
+      { name: "Top 48", cut: null, poolCount: 1, defaultFirstTo: 3 },
+    ];
+
+    it("reruns them when the Format changes, and still saves the edit", async () => {
+      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await enterParticipants(tournament.id, 64);
+      await createStages(tournament.id, top48);
+
+      const { tournament: edited, stageCheck } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        format: "SINGLE_ELIMINATION",
+      });
+
+      expect(edited.format).toBe("SINGLE_ELIMINATION");
+      expect(stageCheck?.blocked).toEqual([expect.objectContaining({ code: "cutNotInBracket", stage: 1 })]);
+
+      const back = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        format: "DOUBLE_ELIMINATION",
+      });
+      expect(back.stageCheck?.blocked).toEqual([]);
+    });
+
+    it("doesn't run them when the Format stays the same", async () => {
+      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await createStages(tournament.id, top48);
+
+      for (const input of [{ name: "Renamed" }, { format: "DOUBLE_ELIMINATION" as const }]) {
+        const { stageCheck } = await editTournamentSettings(db, admin.id, {
+          tournamentId: tournament.id,
+          ...input,
+        });
+        expect(stageCheck).toBeNull();
+      }
+    });
+
+    it("doesn't run them before any Stages are defined", async () => {
+      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      const { stageCheck } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        format: "SINGLE_ELIMINATION",
+      });
+      expect(stageCheck).toBeNull();
+    });
   });
 
   it("rejects Organizers and Users who aren't staff", async () => {
