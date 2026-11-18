@@ -124,15 +124,16 @@ export function doubleEliminationLayout(
  * Drops are moved around only inside each Pool's block of positions, so they never
  * leave their Pool. Inside a block they alternate between reversed (k odd) and
  * swapped halves (k even), so Participants who met in the Winners Bracket are kept
- * apart in the Losers Bracket for as long as the block allows.
+ * apart in the Losers Bracket for as long as the block allows. A Pool with only one
+ * position at this Round leaves no choice: its drop goes straight down, and can face
+ * someone it already met in the Winners Bracket.
  */
-function dropOrder<T>(drops: T[], pools: number, k: number): T[] {
+function dropOrder(drops: (MatchSource | null)[], pools: number, k: number): (MatchSource | null)[] {
   const block = drops.length / pools;
   return drops.map((_, p) => {
-    const start = p - (p % block);
     const offset = p % block;
     const from = k % 2 === 1 ? block - 1 - offset : (offset + Math.floor(block / 2)) % block;
-    return drops[start + from]!;
+    return drops[p - offset + from]!;
   });
 }
 
