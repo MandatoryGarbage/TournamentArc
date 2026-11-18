@@ -215,6 +215,9 @@ importers:
       '@tournamentarc/bracket-engine':
         specifier: workspace:*
         version: link:../../packages/bracket-engine
+      '@tournamentarc/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@tournamentarc/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -227,6 +230,9 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@tailwindcss/postcss':
         specifier: 4.3.4
@@ -246,6 +252,9 @@ importers:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
   packages/bracket-engine:
     devDependencies:

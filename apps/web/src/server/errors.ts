@@ -1,0 +1,46 @@
+import type { Role } from "@tournamentarc/db";
+
+/**
+ * Every error an operation throws on purpose. Anything else is a bug or an infrastructure failure.
+ * A route handler can map the subclasses to responses: 400, 404, 403 and 409.
+ */
+export abstract class OperationError extends Error {
+  override name = this.constructor.name;
+}
+
+/** The input doesn't have the right shape, for example an empty name. */
+export class InvalidInputError extends OperationError {
+  constructor(readonly issues: readonly { path: PropertyKey[]; message: string }[]) {
+    super(`Invalid input: ${issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
+  }
+}
+
+export type Entity = "Tournament" | "Title" | "User" | "Player" | "Participant" | "Staff role";
+
+export class NotFoundError extends OperationError {
+  constructor(
+    readonly entity: Entity,
+    readonly id: string,
+  ) {
+    super(`${entity} ${id} not found`);
+  }
+}
+
+/** The acting User doesn't hold the Staff role the operation needs in this Tournament. */
+export class ForbiddenError extends OperationError {
+  constructor(readonly required: Role) {
+    super(required === "ADMIN" ? "Only an Admin can do this" : "Only an Organizer or Admin can do this");
+  }
+}
+
+/** A rule from docs/specs/tournament-core.md that the operation would break. */
+export type Rule = "TOURNAMENT_NOT_DRAFT" | "LAST_ADMIN" | "ALREADY_STAFF" | "PLAYER_ALREADY_PARTICIPANT";
+
+export class RuleViolationError extends OperationError {
+  constructor(
+    readonly rule: Rule,
+    message: string,
+  ) {
+    super(message);
+  }
+}
