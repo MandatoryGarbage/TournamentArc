@@ -200,16 +200,17 @@ model Stage {
   @@index([startedById])
 }
 
-/// Overrides a Stage's default First To from this Round on, for example First To 3 from winners finals.
+/// Overrides a Stage's default First To for every Match of the Stage whose Participants are all
+/// sure to finish in the top `top` Placements. For example, Top 3 is winners finals, losers finals
+/// and Grand Finals. Where several overrides cover a Match, the smallest `top` wins.
 model FirstToOverride {
   stageId String
-  side    BracketSide
-  round   Int
+  top     Int
   firstTo Int
 
   stage Stage @relation(fields: [stageId], references: [id], onDelete: Cascade)
 
-  @@id([stageId, side, round])
+  @@id([stageId, top])
 }
 
 /// One section of a Stage's part of the Bracket, played on its own. Its Participants, slots and

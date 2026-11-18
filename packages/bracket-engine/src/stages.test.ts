@@ -13,6 +13,7 @@ import {
 
 const key = (p: MatchPosition) => `${p.side}:${p.round}:${p.position}`;
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const seedsUpTo = (n: number) => range(1, n);
 
 const stage = (
   cut: number | null,
@@ -22,7 +23,7 @@ const stage = (
 ) => ({ cut, pools, firstTo, firstToOverrides: overrides }) satisfies StageDefinition;
 
 function layoutOf(format: Format, participantCount: number, stages: StageDefinition[]): TournamentLayout {
-  const result = tournamentLayout({ format, participantCount, stages });
+  const result = tournamentLayout({ format, seeds: seedsUpTo(participantCount), stages });
   if (result.status !== "ok") throw new Error(`Blocked: ${result.blocked.map((p) => p.message).join("; ")}`);
   return result.layout;
 }
@@ -30,7 +31,7 @@ function layoutOf(format: Format, participantCount: number, stages: StageDefinit
 const codes = (problems: StageProblem[]) => problems.map((p) => p.code);
 
 function blockedCodes(format: Format, participantCount: number, stages: StageDefinition[]) {
-  return codes(checkStages({ format, participantCount, stages }).blocked);
+  return codes(checkStages({ format, seeds: seedsUpTo(participantCount), stages }).blocked);
 }
 
 describe("tournamentLayout: spec examples", () => {
@@ -258,7 +259,7 @@ describe("checkStages: blocked", () => {
     expect(
       checkStages({
         format: "doubleElimination",
-        participantCount: 244,
+        seeds: seedsUpTo(244),
         stages: [stage(48, 16), stage(null)],
       }),
     ).toEqual({
@@ -340,7 +341,7 @@ describe("checkStages: blocked", () => {
   it("doesn't carry a nonsense Cut on as the next Stage's Participants", () => {
     const { blocked } = checkStages({
       format: "singleElimination",
-      participantCount: 64,
+      seeds: seedsUpTo(64),
       stages: [stage(-5), stage(4), stage(null)],
     });
     expect(codes(blocked)).toEqual(["cutNotInBracket"]);
@@ -381,7 +382,7 @@ describe("checkStages: blocked", () => {
   it("names the Stage each problem is in", () => {
     const { blocked } = checkStages({
       format: "singleElimination",
-      participantCount: 64,
+      seeds: seedsUpTo(64),
       stages: [stage(16), stage(12), stage(null)],
     });
     expect(blocked).toEqual([{ code: "cutNotInBracket", stage: 2, message: expect.any(String) }]);
@@ -396,7 +397,7 @@ describe("checkStages: blocked", () => {
   });
 
   it("returns blocked results from tournamentLayout instead of throwing", () => {
-    const result = tournamentLayout({ format: "singleElimination", participantCount: 16, stages: [] });
+    const result = tournamentLayout({ format: "singleElimination", seeds: seedsUpTo(16), stages: [] });
     expect(result).toEqual({
       status: "blocked",
       blocked: [{ code: "noStages", message: expect.any(String) }],
@@ -410,7 +411,7 @@ describe("checkStages: Pool sizes (rule 6)", () => {
     // 5 Participants in 8 slots, 2 Pools, Cut 2 + 2: Pool 2 holds Seeds 2 and 3 only, with 2 Qualifiers.
     const { blocked } = checkStages({
       format: "doubleElimination",
-      participantCount: 5,
+      seeds: seedsUpTo(5),
       stages: [stage(4, 2), stage(null)],
     });
     expect(blocked).toEqual([{ code: "poolTooSmall", stage: 1, pool: 2, message: expect.any(String) }]);
@@ -420,7 +421,7 @@ describe("checkStages: Pool sizes (rule 6)", () => {
     // 9 Participants in 16 slots, 2 Pools, Cut 2 + 4: 5 and 4 Participants for 3 Qualifiers each.
     const result = tournamentLayout({
       format: "doubleElimination",
-      participantCount: 9,
+      seeds: seedsUpTo(9),
       stages: [stage(6, 2), stage(null)],
     });
     expect(result.status).toBe("ok");
@@ -433,7 +434,7 @@ describe("checkStages: Pool sizes (rule 6)", () => {
   it("warns about a later Stage entered by fewer than twice its Cut", () => {
     const { blocked, warnings } = checkStages({
       format: "singleElimination",
-      participantCount: 64,
+      seeds: seedsUpTo(64),
       stages: [stage(16), stage(8), stage(null)],
     });
     expect(blocked).toEqual([]);
@@ -442,7 +443,7 @@ describe("checkStages: Pool sizes (rule 6)", () => {
       codes(
         checkStages({
           format: "doubleElimination",
-          participantCount: 64,
+          seeds: seedsUpTo(64),
           stages: [stage(12), stage(8), stage(null)],
         }).warnings,
       ),
@@ -451,7 +452,43 @@ describe("checkStages: Pool sizes (rule 6)", () => {
 
   it("doesn't warn about a Pool with exactly twice as many Participants as Qualifiers", () => {
     expect(
-      checkStages({ format: "singleElimination", participantCount: 64, stages: [stage(32), stage(null)] }),
+      checkStages({ format: "singleElimination", seeds: seedsUpTo(64), stages: [stage(32), stage(null)] }),
     ).toEqual({ blocked: [], warnings: [] });
+  });
+});
+
+describe("tournamentLayout: stored Seeds", () => {
+  const stored = [9, 2, 30, 5, 1, 12];
+
+  it("ranks stored Seeds with gaps and lays them out like 1..N", () => {
+    const result = tournamentLayout({ format: "doubleElimination", seeds: stored, stages: [stage(null)] });
+    if (result.status !== "ok") throw new Error("blocked");
+    const plain = layoutOf("doubleElimination", 6, [stage(null)]);
+    const byRank = [1, 2, 5, 9, 12, 30];
+    const toStored = (rank: number | null) => (rank === null ? null : byRank[rank - 1]);
+    expect(result.layout.bracket.slots).toEqual(plain.bracket.slots.map(toStored));
+    // Seed 1 (rank 1) faces a Bye; Seed 5 (rank 3) meets Seed 30 (rank 6) in Round 1.
+    expect(result.layout.matches.map((m) => [m.participantA, m.participantB])).toEqual(
+      plain.matches.map((m) =>
+        [m.participantA, m.participantB].map((s) =>
+          s.kind === "seed" ? { kind: "seed", seed: toStored(s.seed) } : s,
+        ),
+      ),
+    );
+    expect(
+      result.layout.matches.find((m) => m.participantA.kind === "seed" && m.participantA.seed === 5),
+    ).toMatchObject({
+      participantB: { kind: "seed", seed: 30 },
+    });
+  });
+
+  it.each([
+    [[1, 2, 2, 4], "repeated"],
+    [[1, 2, 0], "zero"],
+    [[1, 2.5, 3], "fractional"],
+  ])("blocks Seeds %j (%s)", (seeds) => {
+    expect(codes(checkStages({ format: "singleElimination", seeds, stages: [stage(null)] }).blocked)).toEqual(
+      ["invalidSeeds"],
+    );
   });
 });
