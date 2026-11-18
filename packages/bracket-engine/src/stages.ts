@@ -5,10 +5,13 @@ import { singleEliminationLayout } from "./single-elimination";
 
 export type Format = BracketLayout["format"];
 
-/** Sets a Stage's First To from one Round on, on that Round's side of the Bracket. */
+/**
+ * Sets First To for a Stage's Top `top` Matches: every Match whose Participants are all sure to
+ * finish in the top `top` Placements, even if they lose it and every Match after it. For example,
+ * Top 3 in Double Elimination is winners finals, losers finals and Grand Finals (and its Reset).
+ */
 export interface FirstToOverride {
-  side: BracketSide;
-  round: number;
+  top: number;
   firstTo: number;
 }
 
@@ -20,10 +23,7 @@ export interface StageDefinition {
   pools: number;
   /** Default First To for this Stage's Matches. */
   firstTo: number;
-  /**
-   * Each override applies to its Round and every later Round of this Stage on the same side
-   * (for Grand Finals, Round 2 is the Reset). The latest override at or before a Round wins.
-   */
+  /** Where several overrides cover a Match, the one with the smallest `top` wins. */
   firstToOverrides?: readonly FirstToOverride[];
 }
 
@@ -47,6 +47,7 @@ export type StageProblemCode =
   | "poolsIncrease"
   | "poolTooSmall"
   | "invalidFirstTo"
+  | "invalidOverride"
   | "overrideOutsideStage"
   | "duplicateOverride"
   // Warnings
@@ -306,30 +307,32 @@ function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage
         `First To has to be a whole number of at least 1, not ${definition.firstTo}.`,
       );
     }
-    const seen = new Set<string>();
+    const seen = new Set<number>();
+    // The best Placement this Stage's Matches can guarantee: that of its last Matches.
+    const stageTop = Math.min(
+      ...winnersRounds.map((r) => worstPlacement(format, size, { side: "winners", round: r, position: 1 })),
+      ...losersRounds.map((r) => worstPlacement(format, size, { side: "losers", round: r, position: 1 })),
+      grandFinals ? 2 : Infinity,
+    );
     for (const override of definition.firstToOverrides ?? []) {
-      const name = roundName(override.side, override.round);
+      if (!isPositiveInteger(override.top)) {
+        problem("invalidOverride", `A First To override needs a Top of at least 1, not ${override.top}.`);
+        continue;
+      }
+      const name = `Top ${override.top}`;
       if (!isPositiveInteger(override.firstTo)) {
         problem(
           "invalidFirstTo",
           `First To for ${name} has to be a whole number of at least 1, not ${override.firstTo}.`,
         );
       }
-      const id = `${override.side}:${override.round}`;
-      if (seen.has(id)) problem("duplicateOverride", `${name} has more than one First To override.`);
-      seen.add(id);
-      const stageRounds =
-        override.side === "winners"
-          ? winnersRounds
-          : override.side === "losers"
-            ? losersRounds
-            : grandFinals
-              ? [1, 2]
-              : [];
-      if (cutsOk && cutOk && !stageRounds.includes(override.round)) {
+      if (seen.has(override.top))
+        problem("duplicateOverride", `${name} has more than one First To override.`);
+      seen.add(override.top);
+      if (cutsOk && cutOk && override.top < stageTop) {
         problem(
           "overrideOutsideStage",
-          `${name} isn't played in this Stage, so it can't have a First To override.`,
+          `No Match in this Stage is ${name}: its last Matches are Top ${stageTop}.`,
         );
       }
     }
@@ -441,7 +444,7 @@ function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayou
       ...match,
       stage: i + 1,
       pool: Math.floor(firstSlot(match.position) / (size / definition.pools)) + 1,
-      firstTo: firstToAt(definition, match.position),
+      firstTo: firstToAt(definition, worstPlacement(format, size, match.position)),
     };
   };
 
@@ -460,16 +463,35 @@ function firstSlot({ side, round, position }: MatchPosition): number {
   return (position - 1) * width;
 }
 
-/** The Stage default, or the latest override at or before this Round on the same side. */
-function firstToAt(definition: StageDefinition, { side, round }: MatchPosition): number {
+/** The override with the smallest Top that covers a Match with this worst Placement, or the Stage default. */
+function firstToAt(definition: StageDefinition, placement: number): number {
   let best: FirstToOverride | null = null;
   for (const o of definition.firstToOverrides ?? []) {
-    if (o.side === side && o.round <= round && (!best || o.round > best.round)) best = o;
+    if (o.top >= placement && (!best || o.top < best.top)) best = o;
   }
   return best ? best.firstTo : definition.firstTo;
 }
 
-function roundName(side: BracketSide, round: number): string {
-  if (side === "grandFinals") return round === 2 ? "Grand Finals Reset" : "Grand Finals";
-  return `${side === "winners" ? "Winners" : "Losers"} Bracket Round ${round}`;
+/**
+ * The worst Placement a Participant in this Match can finish with: the Placement they get if
+ * they lose it and, in Double Elimination, then lose in the Losers Bracket too. A Match is in
+ * the Top N when this is at most N.
+ *
+ * Everyone knocked out in one Round shares the Placement 1 + the number who finish above them
+ * (spec §4.6). Only the first Round knocked out can be short of Participants because of Byes, so
+ * the numbers follow from the Bracket size alone.
+ */
+function worstPlacement(format: Format, size: number, { side, round }: MatchPosition): number {
+  const rounds = Math.log2(size);
+  if (format === "singleElimination") return 1 + size / 2 ** round;
+  if (side === "grandFinals") return 2;
+  // A Winners Bracket loser drops into Losers Bracket Round 2(r − 1), or Round 1 from Round 1.
+  // From the Winners Bracket final of a 2-Participant Bracket, they drop straight into Grand Finals.
+  const losersRound = side === "losers" ? round : Math.max(1, 2 * (round - 1));
+  const losersRounds = 2 * (rounds - 1);
+  if (losersRound > losersRounds) return 2;
+  // Grand Finals' 2, plus 1 for each Participant knocked out in a later Losers Bracket Round.
+  let placement = 3;
+  for (let j = losersRound + 1; j <= losersRounds; j++) placement += size / 2 ** (Math.ceil(j / 2) + 1);
+  return placement;
 }

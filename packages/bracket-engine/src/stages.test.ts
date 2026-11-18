@@ -191,38 +191,65 @@ describe("tournamentLayout: rule 5, Losers Bracket drops stay inside their Pool"
 });
 
 describe("tournamentLayout: First To", () => {
-  const layout = layoutOf("doubleElimination", 16, [
-    stage(4, 2, 2, [{ side: "losers", round: 3, firstTo: 3 }]),
-    stage(null, 1, 3, [
-      { side: "winners", round: 4, firstTo: 4 },
-      { side: "grandFinals", round: 1, firstTo: 5 },
-    ]),
-  ]);
-  const firstTo = (side: MatchPosition["side"], round: number) =>
-    [...layout.matches, layout.grandFinalsReset!]
+  const firstToIn = (layout: TournamentLayout) => (side: MatchPosition["side"], round: number) =>
+    [...layout.matches, ...(layout.grandFinalsReset ? [layout.grandFinalsReset] : [])]
       .filter((m) => m.position.side === side && m.position.round === round)
       .map((m) => m.firstTo);
 
-  it("uses the Stage default where no override applies", () => {
+  // 16 Participants. Worst Placements: Winners Rounds 1–4 → 13, 9, 5, 3; Losers Rounds 1–6 →
+  // 13, 9, 7, 5, 4, 3; Grand Finals → 2.
+  const firstTo = firstToIn(
+    layoutOf("doubleElimination", 16, [
+      stage(null, 1, 2, [
+        { top: 8, firstTo: 3 },
+        { top: 3, firstTo: 4 },
+      ]),
+    ]),
+  );
+
+  it("uses the Stage default outside every override's Top", () => {
     expect(firstTo("winners", 1)).toEqual(Array(8).fill(2));
-    expect(firstTo("winners", 3)).toEqual([2, 2]);
-    expect(firstTo("losers", 2)).toEqual([2, 2, 2, 2]);
+    expect(firstTo("winners", 2)).toEqual(Array(4).fill(2));
+    expect(firstTo("losers", 1)).toEqual(Array(4).fill(2));
+    expect(firstTo("losers", 2)).toEqual(Array(4).fill(2));
   });
 
-  it("applies an override from its Round on, on its own side, within its Stage", () => {
-    // Stage 1 holds Losers Rounds 1–4 for a Cut of 2 + 2.
+  it("applies Top 3 to winners finals, losers finals, Grand Finals and its Reset", () => {
+    expect(firstTo("winners", 4)).toEqual([4]);
+    expect(firstTo("losers", 6)).toEqual([4]);
+    expect(firstTo("grandFinals", 1)).toEqual([4]);
+    expect(firstTo("grandFinals", 2)).toEqual([4]);
+    // Losers semifinals: the loser finishes 4th.
+    expect(firstTo("losers", 5)).toEqual([3]);
+  });
+
+  it("applies Top 8 across both sides of the Bracket", () => {
+    expect(firstTo("winners", 3)).toEqual([3, 3]);
     expect(firstTo("losers", 3)).toEqual([3, 3]);
     expect(firstTo("losers", 4)).toEqual([3, 3]);
-    // The Winners Bracket isn't affected by a Losers Bracket override.
-    expect(firstTo("winners", 2)).toEqual([2, 2, 2, 2]);
   });
 
-  it("starts the next Stage from its own default and overrides", () => {
-    expect(firstTo("losers", 5)).toEqual([3]);
-    expect(firstTo("winners", 4)).toEqual([4]);
-    expect(firstTo("grandFinals", 1)).toEqual([5]);
-    // Grand Finals Reset is Round 2, after the Round 1 override.
-    expect(firstTo("grandFinals", 2)).toEqual([5]);
+  it("applies Top 3 to Single Elimination semifinals and the final", () => {
+    const se = firstToIn(layoutOf("singleElimination", 8, [stage(null, 1, 2, [{ top: 3, firstTo: 3 }])]));
+    expect(se("winners", 1)).toEqual([2, 2, 2, 2]);
+    expect(se("winners", 2)).toEqual([3, 3]);
+    expect(se("winners", 3)).toEqual([3]);
+  });
+
+  it("applies each Stage's own default and overrides to its own Matches", () => {
+    // Stage 1 ends at 2 + 2: Winners Rounds 1–3 and Losers Rounds 1–4.
+    const staged = firstToIn(
+      layoutOf("doubleElimination", 16, [
+        stage(4, 2, 2, [{ top: 8, firstTo: 3 }]),
+        stage(null, 1, 3, [{ top: 3, firstTo: 5 }]),
+      ]),
+    );
+    expect(staged("winners", 2)).toEqual(Array(4).fill(2));
+    expect(staged("winners", 3)).toEqual([3, 3]);
+    expect(staged("losers", 4)).toEqual([3, 3]);
+    expect(staged("losers", 5)).toEqual([3]);
+    expect(staged("winners", 4)).toEqual([5]);
+    expect(staged("grandFinals", 1)).toEqual([5]);
   });
 });
 
@@ -318,36 +345,35 @@ describe("checkStages: blocked", () => {
     });
     expect(codes(blocked)).toEqual(["cutNotInBracket"]);
   });
-
   it("rejects an invalid First To or override", () => {
     expect(blockedCodes("singleElimination", 8, [stage(null, 1, 0)])).toEqual(["invalidFirstTo"]);
-    expect(
-      blockedCodes("singleElimination", 8, [
-        stage(null, 1, 2, [{ side: "winners", round: 2, firstTo: 1.5 }]),
-      ]),
-    ).toEqual(["invalidFirstTo"]);
+    expect(blockedCodes("singleElimination", 8, [stage(null, 1, 2, [{ top: 4, firstTo: 1.5 }])])).toEqual([
+      "invalidFirstTo",
+    ]);
+    expect(blockedCodes("singleElimination", 8, [stage(null, 1, 2, [{ top: 0, firstTo: 3 }])])).toEqual([
+      "invalidOverride",
+    ]);
   });
 
-  it("rejects an override on a Round outside its Stage", () => {
-    const stages = [stage(4, 1, 2, [{ side: "winners", round: 3, firstTo: 3 }]), stage(null)];
-    expect(blockedCodes("singleElimination", 16, stages)).toEqual(["overrideOutsideStage"]);
+  it("rejects an override whose Top no Match in its Stage reaches", () => {
+    // Stage 1's last Matches (winners semifinals, Losers Round 4) are Top 5.
+    const stages = [stage(4, 1, 2, [{ top: 3, firstTo: 3 }]), stage(null)];
+    expect(blockedCodes("doubleElimination", 16, stages)).toEqual(["overrideOutsideStage"]);
     expect(
-      blockedCodes("singleElimination", 16, [stage(null, 1, 2, [{ side: "losers", round: 1, firstTo: 3 }])]),
-    ).toEqual(["overrideOutsideStage"]);
-    expect(
-      blockedCodes("doubleElimination", 16, [
-        stage(4, 1, 2, [{ side: "grandFinals", round: 1, firstTo: 3 }]),
-        stage(null),
-      ]),
-    ).toEqual(["overrideOutsideStage"]);
+      blockedCodes("doubleElimination", 16, [stage(4, 1, 2, [{ top: 5, firstTo: 3 }]), stage(null)]),
+    ).toEqual([]);
+    // Nobody is sure of 1st before the final is played.
+    expect(blockedCodes("singleElimination", 16, [stage(null, 1, 2, [{ top: 1, firstTo: 3 }])])).toEqual([
+      "overrideOutsideStage",
+    ]);
   });
 
-  it("rejects two overrides on the same Round", () => {
+  it("rejects two overrides for the same Top", () => {
     const overrides = [
-      { side: "winners", round: 2, firstTo: 3 },
-      { side: "winners", round: 2, firstTo: 4 },
-    ] as const;
-    expect(blockedCodes("singleElimination", 8, [stage(null, 1, 2, [...overrides])])).toEqual([
+      { top: 3, firstTo: 3 },
+      { top: 3, firstTo: 4 },
+    ];
+    expect(blockedCodes("singleElimination", 8, [stage(null, 1, 2, overrides)])).toEqual([
       "duplicateOverride",
     ]);
   });
