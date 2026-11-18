@@ -81,7 +81,7 @@ The number of Games each Participant won in a Match, such as 3–1 or 2–0.
 _Avoid_: Result (a Score is one part of a result)
 
 **First To**:
-How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that specific Rounds can override (for example, First To 3 from winners finals on).
+How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that can be raised for its Top N Matches (for example, First To 3 for Top 3: winners finals, losers finals and Grand Finals). A Match is in the Top N when everyone in it is sure to finish in the top N Placements.
 _Avoid_: Best-of (fine in UI copy, but First To is the stored value)
 
 **DQ**:

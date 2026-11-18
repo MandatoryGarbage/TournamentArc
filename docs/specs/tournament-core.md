@@ -60,7 +60,7 @@ Relationships are given as cardinalities. "Derived" means the bracket engine can
 - Tournament, position (1, 2, 3…), name (for example "Pools", "Top 32").
 - Cut: how many Participants it sends on. Every Stage except the last has one. The last Stage has none and plays to Grand Finals.
 - Number of Pools: a power of two. The last Stage always has 1.
-- Default First To, plus **First To overrides**: (Round, First To) pairs for any of this Stage's Rounds. An override applies from that Round on.
+- Default First To, plus **First To overrides**: (Top N, First To) pairs. An override applies to every Match of this Stage in which both Participants are sure to finish in the top N Placements, even if they lose it and everything after it. For example, Top 3 in Double Elimination is winners finals, losers finals, Grand Finals and the Reset. Where several overrides cover a Match, the smallest N wins. The Admin enters each override once; the engine works out which Rounds it covers.
 - Status: **Draft** → **Started** → **Completed**, with when it started and who started it.
 - Which Rounds of the Bracket belong to this Stage. Derived from the Cuts.
 
@@ -160,7 +160,7 @@ These checks run whenever Stages, Participants or Format change while the Tourna
 3. The Cut is a point the Bracket naturally passes through:
    - **Single Elimination:** a power of two.
    - **Double Elimination:** W Winners-side + L Losers-side, where W is a power of two and L = W or 2W (for example 16 + 16 = 32, 16 + 32 = 48).
-4. The number of Pools is a power of two, and every Pool gets a whole number of Qualifiers on each side. For example, Top 48 across 16 Pools is 1 Winners-side and 2 Losers-side Qualifiers per Pool.
+4. The number of Pools is a power of two, and every Pool gets a whole number of Qualifiers on each side. For example, Top 48 across 16 Pools is 1 Winners-side and 2 Losers-side Qualifiers per Pool. No Stage has more Pools than the Stage before it, because the Losers Bracket layout only splits Pools further as the Bracket goes on.
 5. Before Pools reach their Cut, every Losers Bracket drop stays inside its own Pool (ADR-0002). The engine lays out the Losers Bracket to make that true.
 6. There are at least 2 Participants. A Pool with no more Participants than Qualifiers is **blocked**, because nobody would be cut. A Pool with fewer than twice as many Participants as Qualifiers gets a **warning** that the Admin can accept.
 
