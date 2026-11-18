@@ -109,8 +109,11 @@ describe("singleEliminationLayout", () => {
     // No Match is created against a Bye: every source is a Seed or an existing Match.
     for (const m of layout.matches) {
       for (const source of [m.participantA, m.participantB]) {
-        if (source.kind === "winner") expect(index.has(key(source.of))).toBe(true);
-        else expect(source.seed).toBeGreaterThanOrEqual(1);
+        if (source.kind === "seed") expect(source.seed).toBeGreaterThanOrEqual(1);
+        else {
+          expect(source.kind).toBe("winner");
+          expect(index.has(key(source.of))).toBe(true);
+        }
       }
     }
 
