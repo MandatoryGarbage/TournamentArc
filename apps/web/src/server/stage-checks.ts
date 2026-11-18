@@ -23,19 +23,35 @@ export function toEngineFormat(format: Format): EngineFormat {
 /**
  * Reads what the engine checks from a Tournament's stored Stages and Participants, or `null` when
  * no Stages are defined, since there's nothing to check.
+ *
+ * In Draft some Participants may not have a Seed yet. They're given placeholder Seeds ranked after
+ * every seeded Participant, so the checks count them but never report a missing Seed: Seeds are
+ * required by Start Stage (spec §4.2), not by the Stage checks. The checks only depend on how many
+ * Participants there are, so the result is the same as once everyone is seeded.
  */
 async function storedStages(tx: Tx, tournamentId: string): Promise<Omit<TournamentInput, "format"> | null> {
-  const [stages, participantCount] = await Promise.all([
-    tx.stage.findMany({ where: { tournamentId }, orderBy: { position: "asc" } }),
-    tx.participant.count({ where: { tournamentId } }),
+  const [stages, participants] = await Promise.all([
+    tx.stage.findMany({
+      where: { tournamentId },
+      orderBy: { position: "asc" },
+      include: { firstToOverrides: { select: { top: true, firstTo: true } } },
+    }),
+    tx.participant.findMany({ where: { tournamentId }, select: { seed: true } }),
   ]);
   if (stages.length === 0) return null;
 
+  const seeds = participants.flatMap((p) => (p.seed === null ? [] : [p.seed]));
+  let placeholder = Math.max(0, ...seeds);
+  for (const p of participants) if (p.seed === null) seeds.push(++placeholder);
+
   return {
-    participantCount,
-    // First To overrides are left out: the engine keys them by Top N, but the schema still stores
-    // (side, round). Define Stages will reconcile the two and add them here.
-    stages: stages.map((s) => ({ cut: s.cut, pools: s.poolCount, firstTo: s.defaultFirstTo })),
+    seeds,
+    stages: stages.map((s) => ({
+      cut: s.cut,
+      pools: s.poolCount,
+      firstTo: s.defaultFirstTo,
+      firstToOverrides: s.firstToOverrides,
+    })),
   };
 }
 

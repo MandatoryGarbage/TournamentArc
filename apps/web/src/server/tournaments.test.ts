@@ -140,6 +140,24 @@ describe("editTournamentSettings", () => {
       expect(stageCheck?.blocked).toEqual([]);
     });
 
+    it("counts Participants without a Seed yet, without reporting the missing Seeds", async () => {
+      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await enterParticipants(tournament.id, 64);
+      await createStages(tournament.id, top32);
+      // Seed some of them, with gaps, and leave the rest unseeded.
+      const some = await db.participant.findMany({ where: { tournamentId: tournament.id }, take: 10 });
+      for (const [i, p] of some.entries()) {
+        await db.participant.update({ where: { id: p.id }, data: { seed: i * 3 + 1 } });
+      }
+
+      const { stageCheck } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        format: "SINGLE_ELIMINATION",
+      });
+
+      expect(stageCheck?.blocked).toEqual([]);
+    });
+
     it("doesn't let problems the Stages already had stop a Format change", async () => {
       const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
       await enterParticipants(tournament.id, 8);
