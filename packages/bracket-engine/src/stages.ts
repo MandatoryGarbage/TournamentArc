@@ -1,5 +1,5 @@
 import { doubleEliminationLayout } from "./double-elimination";
-import type { BracketLayout, BracketSide, LayoutMatch, MatchPosition } from "./layout";
+import type { BracketLayout, BracketSide, LayoutMatch, MatchPosition, MatchSource } from "./layout";
 import { bracketSize, standardSeedOrder } from "./seeding";
 import { singleEliminationLayout } from "./single-elimination";
 
@@ -29,7 +29,12 @@ export interface StageDefinition {
 
 export interface TournamentInput {
   format: Format;
-  participantCount: number;
+  /**
+   * Every Participant's Seed as stored, in any order: unique positive whole numbers, gaps
+   * allowed (for example 1, 2, 5, 9). The lowest is the top Seed. The layout refers to
+   * Participants by these same Seeds.
+   */
+  seeds: readonly number[];
   stages: readonly StageDefinition[];
 }
 
@@ -37,6 +42,7 @@ export type StageProblemCode =
   // Blocked
   | "noStages"
   | "tooFewParticipants"
+  | "invalidSeeds"
   | "lastStageHasCut"
   | "lastStagePools"
   | "missingCut"
@@ -185,7 +191,9 @@ export function checkStages(input: TournamentInput): StageCheck {
  * Lays out the whole Tournament: the Bracket, which Rounds and Bracket slots belong to each
  * Stage and Pool, each Pool's Qualifiers, and every Match's First To.
  *
- * Seeds are ranks 1..`participantCount`, as in `singleEliminationLayout`.
+ * Seeds are ranked lowest first and placed as in `singleEliminationLayout`. Gaps between them
+ * don't matter: Seeds 1, 2, 5, 9 lay out exactly like 1, 2, 3, 4. Every Seed in the layout
+ * (`bracket.slots` and each `seed` source) is the stored Seed, not its rank.
  *
  * A Double Elimination Bracket is laid out with the Pool count of the Stage holding each
  * Winners Bracket Round, so every Losers Bracket drop stays inside its Pool until the Cut (rule 5).
@@ -200,15 +208,29 @@ export function tournamentLayout(input: TournamentInput): TournamentLayoutResult
 }
 
 function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage[] | null } {
-  const { format, participantCount: n, stages } = input;
+  const { format, seeds, stages } = input;
+  const n = seeds.length;
   const blocked: StageProblem[] = [];
   const warnings: StageProblem[] = [];
   const check = { blocked, warnings };
 
-  if (!Number.isInteger(n) || n < 2) {
+  if (n < 2) {
     blocked.push({
       code: "tooFewParticipants",
       message: `A Tournament needs at least 2 Participants, and has ${n}.`,
+    });
+  }
+  const badSeed = seeds.find((s) => !isPositiveInteger(s));
+  if (badSeed !== undefined) {
+    blocked.push({
+      code: "invalidSeeds",
+      message: `Every Seed has to be a whole number of at least 1, not ${badSeed}.`,
+    });
+  } else if (new Set(seeds).size !== n) {
+    const repeated = seeds.find((s, i) => seeds.indexOf(s) !== i);
+    blocked.push({
+      code: "invalidSeeds",
+      message: `Seed ${repeated} is given to more than one Participant.`,
     });
   }
   if (stages.length === 0) {
@@ -398,7 +420,8 @@ function poolParticipants(
 }
 
 function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayout {
-  const { format, participantCount: n } = input;
+  const { format } = input;
+  const n = input.seeds.length;
   const size = bracketSize(n);
 
   // Which Stage holds each Round, by side.
@@ -411,13 +434,17 @@ function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayou
     return i;
   };
 
-  const bracket: BracketLayout =
+  const ranked: BracketLayout =
     format === "singleElimination"
       ? singleEliminationLayout(n)
       : doubleEliminationLayout(
           n,
           range(1, Math.log2(size)).map((round) => planned[stageOf("winners", round)]!.definition.pools),
         );
+  const bracket = withStoredSeeds(
+    ranked,
+    [...input.seeds].sort((a, b) => a - b),
+  );
 
   const stages = planned.map((s, i): StageLayout => {
     const pools = s.definition.pools;
@@ -453,6 +480,22 @@ function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayou
     stages,
     matches: bracket.matches.map(annotate),
     grandFinalsReset: bracket.format === "doubleElimination" ? annotate(bracket.grandFinalsReset) : null,
+  };
+}
+
+/** Swaps each Seed rank (1 = top) in a layout for the stored Seed at that rank. */
+function withStoredSeeds<L extends BracketLayout>(layout: L, sorted: readonly number[]): L {
+  const stored = (rank: number) => sorted[rank - 1]!;
+  const source = (s: MatchSource): MatchSource =>
+    s.kind === "seed" ? { kind: "seed", seed: stored(s.seed) } : s;
+  return {
+    ...layout,
+    slots: layout.slots.map((rank) => (rank === null ? null : stored(rank))),
+    matches: layout.matches.map((m) => ({
+      ...m,
+      participantA: source(m.participantA),
+      participantB: source(m.participantB),
+    })),
   };
 }
 
