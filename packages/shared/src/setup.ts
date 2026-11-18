@@ -43,7 +43,7 @@ export type RemoveStaffInput = z.input<typeof removeStaffInput>;
 /** Either picks an existing Player or types a name, which creates a new Player. */
 export const addParticipantInput = z.object({
   tournamentId: id,
-  player: z.union([z.object({ playerId: id }), z.object({ name })]),
+  player: z.union([z.strictObject({ playerId: id }), z.strictObject({ name })]),
   entryName: name,
 });
 export type AddParticipantInput = z.input<typeof addParticipantInput>;
