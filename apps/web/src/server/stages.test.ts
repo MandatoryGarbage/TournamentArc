@@ -7,7 +7,7 @@ import {
   StageWarningsNotAcceptedError,
 } from "./errors";
 import { defineStages } from "./stages";
-import { expectRuleViolation } from "./testing/assertions";
+import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
 import { enterParticipants, setTournamentStatus, setUpTournament } from "./testing/fixtures";
 
@@ -28,19 +28,12 @@ const poolsThenTop16: Stages = [
   },
 ];
 
-async function storedStages(tournamentId: string) {
+async function readStages(tournamentId: string) {
   return db.stage.findMany({
     where: { tournamentId },
     orderBy: { position: "asc" },
     include: { firstToOverrides: { orderBy: { top: "asc" } }, pools: { orderBy: { number: "asc" } } },
   });
-}
-
-async function rejection(operation: Promise<unknown>): Promise<unknown> {
-  return operation.then(
-    () => expect.unreachable("the operation should have been rejected"),
-    (e: unknown) => e,
-  );
 }
 
 describe("defineStages", () => {
@@ -54,7 +47,7 @@ describe("defineStages", () => {
     });
 
     expect(stageCheck).toEqual({ blocked: [], warnings: [] });
-    expect(stages).toEqual(await storedStages(tournament.id));
+    expect(stages).toEqual(await readStages(tournament.id));
     expect(stages.map((s) => [s.position, s.name, s.cut, s.poolCount, s.defaultFirstTo, s.status])).toEqual([
       [1, "Pools", 16, 4, 2, "DRAFT"],
       [2, "Top 16", null, 1, 2, "DRAFT"],
@@ -76,7 +69,7 @@ describe("defineStages", () => {
       stages: [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 3 }],
     });
 
-    expect(await storedStages(tournament.id)).toEqual(stages);
+    expect(await readStages(tournament.id)).toEqual(stages);
     expect(stages.map((s) => s.name)).toEqual(["Bracket"]);
     expect(await db.pool.count({ where: { stage: { tournamentId: tournament.id } } })).toBe(1);
   });
@@ -85,9 +78,9 @@ describe("defineStages", () => {
     const { tournament, admin } = await setUpTournament({ format: "SINGLE_ELIMINATION" });
     await enterParticipants(tournament.id, 32);
     await defineStages(db, admin.id, { tournamentId: tournament.id, stages: poolsThenTop16 });
-    const before = await storedStages(tournament.id);
+    const before = await readStages(tournament.id);
 
-    const error = await rejection(
+    const error = await rejectionOf(
       defineStages(db, admin.id, {
         tournamentId: tournament.id,
         stages: [
@@ -107,7 +100,7 @@ describe("defineStages", () => {
       ["invalidFirstTo", 2],
     ]);
     expect(problems.every((p) => p.message.length > 0)).toBe(true);
-    expect(await storedStages(tournament.id)).toEqual(before);
+    expect(await readStages(tournament.id)).toEqual(before);
   });
 
   it("checks against the Tournament's Format", async () => {
@@ -125,7 +118,9 @@ describe("defineStages", () => {
     await expect(
       defineStages(db, de.admin.id, { tournamentId: de.tournament.id, stages }),
     ).resolves.toBeDefined();
-    const error = await rejection(defineStages(db, se.admin.id, { tournamentId: se.tournament.id, stages }));
+    const error = await rejectionOf(
+      defineStages(db, se.admin.id, { tournamentId: se.tournament.id, stages }),
+    );
     expect((error as StagesBlockedError).problems).toEqual([
       expect.objectContaining({ code: "cutNotInBracket", stage: 1 }),
     ]);
@@ -135,7 +130,7 @@ describe("defineStages", () => {
     const { tournament, admin } = await setUpTournament();
     await enterParticipants(tournament.id, 4);
 
-    const error = await rejection(defineStages(db, admin.id, { tournamentId: tournament.id, stages: [] }));
+    const error = await rejectionOf(defineStages(db, admin.id, { tournamentId: tournament.id, stages: [] }));
 
     expect((error as StagesBlockedError).problems).toEqual([expect.objectContaining({ code: "noStages" })]);
   });
@@ -144,7 +139,7 @@ describe("defineStages", () => {
     const { tournament, admin } = await setUpTournament();
     await enterParticipants(tournament.id, 1);
 
-    const error = await rejection(
+    const error = await rejectionOf(
       defineStages(db, admin.id, { tournamentId: tournament.id, stages: poolsThenTop16 }),
     );
 
@@ -164,7 +159,7 @@ describe("defineStages", () => {
       const { tournament, admin } = await setUpTournament();
       await enterParticipants(tournament.id, 12);
 
-      const error = await rejection(
+      const error = await rejectionOf(
         defineStages(db, admin.id, { tournamentId: tournament.id, stages: top8Of12 }),
       );
 
@@ -191,6 +186,23 @@ describe("defineStages", () => {
       expect(stages).toHaveLength(2);
       expect(stageCheck.blocked).toEqual([]);
       expect(stageCheck.warnings).toEqual([expect.objectContaining({ code: "poolUnderTwiceQualifiers" })]);
+    });
+
+    it("reports warnings alongside blocked problems", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await enterParticipants(tournament.id, 12);
+
+      const error = await rejectionOf(
+        defineStages(db, admin.id, {
+          tournamentId: tournament.id,
+          stages: [top8Of12[0]!, { ...top8Of12[1]!, cut: 4 }],
+        }),
+      );
+
+      expect(error).toBeInstanceOf(StagesBlockedError);
+      const { problems, warnings } = error as StagesBlockedError;
+      expect(problems).toEqual([expect.objectContaining({ code: "lastStageHasCut", stage: 2 })]);
+      expect(warnings).toEqual([expect.objectContaining({ code: "poolUnderTwiceQualifiers", stage: 1 })]);
     });
 
     it("can't accept blocked problems", async () => {

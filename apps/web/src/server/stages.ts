@@ -3,7 +3,7 @@ import type { FirstToOverride, Pool, Stage } from "@tournamentarc/db";
 import { defineStagesInput, type DefineStagesInput } from "@tournamentarc/shared";
 import { StagesBlockedError, StageWarningsNotAcceptedError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
-import { checkNewStages } from "./stage-checks";
+import { runStageChecks } from "./stage-checks";
 
 export type DefinedStage = Stage & { firstToOverrides: FirstToOverride[]; pools: Pool[] };
 
@@ -19,7 +19,7 @@ export interface DefineStagesResult {
  * each Stage's Pools (numbered from 1).
  *
  * The Stages have to pass the checks in spec §4.1 against the current Format and Participants.
- * Blocked Stages are rejected with StagesBlockedError, carrying the engine's problems. Warnings are
+ * Blocked Stages are rejected with StagesBlockedError, carrying the engine's problems (and any warnings). Warnings are
  * rejected with StageWarningsNotAcceptedError unless `acceptWarnings` is set. Either way nothing is
  * saved.
  */
@@ -33,7 +33,7 @@ export async function defineStages(
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
 
-    const stageCheck = await checkNewStages(
+    const stageCheck = await runStageChecks(
       tx,
       tournamentId,
       stages.map((s) => ({
@@ -43,7 +43,7 @@ export async function defineStages(
         firstToOverrides: s.firstToOverrides,
       })),
     );
-    if (stageCheck.blocked.length > 0) throw new StagesBlockedError(stageCheck.blocked);
+    if (stageCheck.blocked.length > 0) throw new StagesBlockedError(stageCheck.blocked, stageCheck.warnings);
     if (stageCheck.warnings.length > 0 && !acceptWarnings) {
       throw new StageWarningsNotAcceptedError(stageCheck.warnings);
     }

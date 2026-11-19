@@ -32,27 +32,35 @@ export interface SeededParticipant {
 }
 
 export interface StoredStages {
+  format: Format;
   /** What the engine needs, apart from the Format. `stages` is empty when none are defined. */
   input: Omit<TournamentInput, "format">;
   /** Every Participant, top Seed first. Their Seeds are the ones in `input.seeds`. */
   participants: SeededParticipant[];
+  /** The stored Stages in play order, matching `input.stages`, each with its Pool ids in order. */
+  stages: { id: string; name: string; poolIds: string[] }[];
 }
 
 /**
- * Reads what the engine checks and lays out from a Tournament's stored Stages and Participants.
+ * Reads what the engine checks and lays out from a Tournament's stored Format, Stages and
+ * Participants.
  *
  * In Draft some Participants may not have a Seed yet. They're given placeholder Seeds ranked after
- * every seeded Participant, in the order they were added, so the checks count them but never report
- * a missing Seed: Seeds are required by Start Stage (spec §4.2), not by the Stage checks. The checks
- * only depend on how many Participants there are, so the result is the same as once everyone is
- * seeded.
+ * every seeded Participant, in a stable order (when they were added, then by id), so the checks
+ * count them but never report a missing Seed: Seeds are required by Start Stage (spec §4.2), not by
+ * the Stage checks. The checks only depend on how many Participants there are, so the result is the
+ * same as once everyone is seeded.
  */
 export async function storedStages(tx: Tx, tournamentId: string): Promise<StoredStages> {
-  const [stages, participants] = await Promise.all([
+  const [{ format }, stages, participants] = await Promise.all([
+    tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { format: true } }),
     tx.stage.findMany({
       where: { tournamentId },
       orderBy: { position: "asc" },
-      include: { firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } } },
+      include: {
+        firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } },
+        pools: { select: { id: true }, orderBy: { number: "asc" } },
+      },
     }),
     tx.participant.findMany({
       where: { tournamentId },
@@ -73,6 +81,7 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
   const all = [...seeded, ...unseeded];
 
   return {
+    format,
     input: {
       seeds: all.map((p) => p.seed),
       stages: stages.map((s) => ({
@@ -83,43 +92,31 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
       })),
     },
     participants: all,
+    stages: stages.map((s) => ({ id: s.id, name: s.name, poolIds: s.pools.map((p) => p.id) })),
   };
 }
 
-/** The Tournament's stored Format, for the checks. */
-async function storedFormat(tx: Tx, tournamentId: string): Promise<Format> {
-  const { format } = await tx.tournament.findUniqueOrThrow({
-    where: { id: tournamentId },
-    select: { format: true },
-  });
-  return format;
-}
-
 /**
- * Reruns the Stage checks against what's stored, after something they depend on changed (for
- * example a Participant was added or removed). Returns `null` when no Stages are defined, since
- * there's nothing to check yet.
+ * Runs the Stage checks (spec §4.1) against the stored Format and Participants.
+ *
+ * Without `stages`, it reruns them for the stored Stages after something they depend on changed (for
+ * example a Participant was added or removed), returning `null` when no Stages are defined, since
+ * there's nothing to check yet. With `stages`, it checks those instead, before they're stored.
  */
-export async function recheckStages(tx: Tx, tournamentId: string): Promise<StageCheck | null> {
-  const [{ input }, format] = await Promise.all([
-    storedStages(tx, tournamentId),
-    storedFormat(tx, tournamentId),
-  ]);
-  if (input.stages.length === 0) return null;
-  return checkStages({ ...input, format: toEngineFormat(format) });
-}
-
-/** Checks Stage definitions that aren't stored yet against the stored Format and Participants. */
-export async function checkNewStages(
+export async function runStageChecks(tx: Tx, tournamentId: string): Promise<StageCheck | null>;
+export async function runStageChecks(
   tx: Tx,
   tournamentId: string,
   stages: readonly StageDefinition[],
-): Promise<StageCheck> {
-  const [{ input }, format] = await Promise.all([
-    storedStages(tx, tournamentId),
-    storedFormat(tx, tournamentId),
-  ]);
-  return checkStages({ seeds: input.seeds, stages, format: toEngineFormat(format) });
+): Promise<StageCheck>;
+export async function runStageChecks(
+  tx: Tx,
+  tournamentId: string,
+  stages?: readonly StageDefinition[],
+): Promise<StageCheck | null> {
+  const { format, input } = await storedStages(tx, tournamentId);
+  if (!stages && input.stages.length === 0) return null;
+  return checkStages({ seeds: input.seeds, stages: stages ?? input.stages, format: toEngineFormat(format) });
 }
 
 /**

@@ -10,7 +10,7 @@ import {
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
-import { recheckStages } from "./stage-checks";
+import { runStageChecks } from "./stage-checks";
 
 // Participants can only change while the Tournament is in Draft: once the first Stage starts,
 // its Participants are locked (docs/specs/tournament-core.md §4.2).
@@ -64,7 +64,7 @@ export async function addParticipant(
     }
 
     const participant = await tx.participant.create({ data: { tournamentId, playerId, entryName } });
-    return { participant, stageCheck: await recheckStages(tx, tournamentId) };
+    return { participant, stageCheck: await runStageChecks(tx, tournamentId) };
   });
 }
 
@@ -100,7 +100,7 @@ export async function removeParticipant(
     await requireParticipant(tx, tournamentId, participantId);
 
     await tx.participant.delete({ where: { id: participantId } });
-    return { stageCheck: await recheckStages(tx, tournamentId) };
+    return { stageCheck: await runStageChecks(tx, tournamentId) };
   });
 }
 

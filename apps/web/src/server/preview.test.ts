@@ -90,7 +90,7 @@ describe("previewBracket", () => {
       tournamentId: tournament.id,
       stages: [
         { name: "Pools", cut: 2, poolCount: 2, defaultFirstTo: 2 },
-        { name: "Finals", cut: null, poolCount: 1, defaultFirstTo: 3 },
+        { name: "Top 2", cut: null, poolCount: 1, defaultFirstTo: 3 },
       ],
     });
 
@@ -115,11 +115,13 @@ describe("previewBracket", () => {
 
     const preview = expectOk(await previewBracket(db, admin.id, { tournamentId: tournament.id }));
 
+    // Rows inserted together share a creation time, so the unseeded ones are then ordered by id.
+    const [first, second] = [b!.id, d!.id].sort();
     expect(preview.participants.map((p) => [p.participantId, p.seed, p.seeded])).toEqual([
       [c!.id, 5, true],
       [a!.id, 9, true],
-      [b!.id, 10, false],
-      [d!.id, 11, false],
+      [first, 10, false],
+      [second, 11, false],
     ]);
     expect(preview.stages[0]!.pools[0]!.participantsInPool).toHaveLength(4);
   });

@@ -48,7 +48,7 @@ export type BracketPreview =
 /**
  * Admin only, read-only. Lays out the Bracket for the current Participants, Seeds, Stages and
  * Format (spec §3.1), including each first-Stage Pool's Participants and Byes. Participants without
- * a Seed yet are placed after every seeded one, in the order they were added, and marked unseeded.
+ * a Seed yet are placed after every seeded one and marked unseeded.
  */
 export async function previewBracket(
   db: Db,
@@ -60,17 +60,9 @@ export async function previewBracket(
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
 
-    const [{ input: stored, participants }, tournament, stageRows] = await Promise.all([
-      storedStages(tx, tournamentId),
-      tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { format: true } }),
-      tx.stage.findMany({
-        where: { tournamentId },
-        orderBy: { position: "asc" },
-        select: { id: true, name: true, pools: { orderBy: { number: "asc" }, select: { id: true } } },
-      }),
-    ]);
+    const { format, input: stored, participants, stages: stageRows } = await storedStages(tx, tournamentId);
 
-    const result = tournamentLayout({ ...stored, format: toEngineFormat(tournament.format) });
+    const result = tournamentLayout({ ...stored, format: toEngineFormat(format) });
     if (result.status === "blocked") {
       return { status: "blocked", blocked: result.blocked, warnings: result.warnings, participants };
     }
@@ -84,14 +76,14 @@ export async function previewBracket(
         stageId: row.id,
         name: row.name,
         pools: stage.pools.map((pool, p): PoolPreview => {
-          if (i > 0) return { ...pool, poolId: row.pools[p]!.id, participantsInPool: null, byes: null };
+          if (i > 0) return { ...pool, poolId: row.poolIds[p]!, participantsInPool: null, byes: null };
           const slots = layout.bracket.slots.slice(pool.slots.start, pool.slots.end);
           const inPool = slots
             .flatMap((seed) => (seed === null ? [] : [bySeed.get(seed)!]))
             .sort((a, b) => a.seed - b.seed);
           return {
             ...pool,
-            poolId: row.pools[p]!.id,
+            poolId: row.poolIds[p]!,
             participantsInPool: inPool,
             byes: slots.length - inPool.length,
           };
