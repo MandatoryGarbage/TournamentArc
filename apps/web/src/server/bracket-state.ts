@@ -219,8 +219,9 @@ export interface SaveOptions {
  * in, and updates every Match it changed, checking and incrementing its version (ADR-0001).
  * Returns the written rows: created ones first, then updated ones, each in the engine's order.
  *
- * A newly completed Match gets `reportedAt` now. A Match that's no longer completed has its whole
- * result cleared.
+ * A Match given a new result gets `reportedAt` now (and no reporter, unless it's `reportedBy`'s). A
+ * Match whose result is unchanged keeps who reported it. A Match that's no longer completed has its
+ * whole result cleared.
  */
 export async function saveProgression(
   tx: Tx,
@@ -235,12 +236,18 @@ export async function saveProgression(
   if (reset) layoutMatches.set(positionKey(reset.position), reset);
   const reportedKey = options.reportedBy && positionKey(options.reportedBy.position);
 
-  const reporting = (state: MatchState, wasCompleted: boolean) => {
+  /** Who reported the result and when, given the columns being written and the row before (if any). */
+  const reporting = (state: MatchState, columns: MatchStateColumns, before: Match | null) => {
     if (state.status !== "completed") return { reportedById: null, reportedAt: null };
     if (positionKey(state.position) === reportedKey) {
       return { reportedById: options.reportedBy!.userId, reportedAt: now };
     }
-    return wasCompleted ? {} : { reportedById: null, reportedAt: now };
+    const sameResult =
+      before?.status === "COMPLETED" &&
+      (["winnerId", "outcome", "scoreA", "scoreB", "dqParticipantId"] as const).every(
+        (column) => before[column] === columns[column],
+      );
+    return sameResult ? {} : { reportedById: null, reportedAt: now };
   };
 
   const stateAt = (position: MatchPosition) => {
@@ -255,19 +262,15 @@ export async function saveProgression(
     if (!layout) throw new Error(`${positionKey(position)} isn't in the Bracket layout`);
     const poolId = bracket.stages[layout.stage - 1]?.poolIds[layout.pool - 1];
     if (!poolId) throw new Error(`Stage ${layout.stage} has no stored Pool ${layout.pool}`);
-    return {
-      tournamentId: bracket.tournamentId,
-      poolId,
-      ...toMatchColumns(state, bracket.seeds),
-      ...reporting(state, false),
-    };
+    const columns = toMatchColumns(state, bracket.seeds);
+    return { tournamentId: bracket.tournamentId, poolId, ...columns, ...reporting(state, columns, null) };
   });
   const inserted =
     created.length === 0
       ? []
       : await tx.match.createManyAndReturn({ data: created }).then((rows) => {
           // createManyAndReturn doesn't promise to keep the input order.
-          const byKey = new Map(rows.map((r) => [`${engineSides[r.side]}:${r.round}:${r.position}`, r]));
+          const byKey = new Map(rows.map((r) => [positionKey(toMatchState(r, bracket.seeds).position), r]));
           return progression.created.map((p) => byKey.get(positionKey(p))!);
         });
 
@@ -276,14 +279,12 @@ export async function saveProgression(
     const state = stateAt(position);
     const row = bracket.rows.get(positionKey(position));
     if (!row) throw new Error(`${positionKey(position)} isn't stored, so it can't be updated`);
+    const columns = toMatchColumns(state, bracket.seeds);
+    // The Tournament is locked, so the version can't have moved since loadBracket read it.
     updated.push(
       await tx.match.update({
         where: { id: row.id, version: row.version },
-        data: {
-          ...toMatchColumns(state, bracket.seeds),
-          ...reporting(state, row.status === "COMPLETED"),
-          version: { increment: 1 },
-        },
+        data: { ...columns, ...reporting(state, columns, row), version: { increment: 1 } },
       }),
     );
   }

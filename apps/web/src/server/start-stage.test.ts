@@ -303,6 +303,46 @@ describe("startStage", () => {
       });
     });
 
+    it("completes the Match of a Qualifier DQ'd from the Tournament as a DQ loss", async () => {
+      const { tournament, admin, participants, stageIds } = await setUpSeeded({
+        format: "SINGLE_ELIMINATION",
+        count: 8,
+        stages: poolsThenTop4,
+      });
+      await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! });
+      await playStage(tournament.id, 1, admin.id);
+      // Seed 4 qualified, then was DQ'd from the Tournament.
+      const seed4 = participants[3]!;
+      await db.participant.update({ where: { id: seed4.id }, data: { tournamentDqAt: new Date() } });
+
+      await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[1]! });
+
+      const top4 = await db.pool.findMany({ where: { stageId: stageIds[1]! } });
+      expect(
+        await describeMatches(
+          tournament.id,
+          top4.map((p) => p.id),
+        ),
+      ).toEqual([
+        "WINNERS 2.1: Player 1 v Player 4 (COMPLETED)",
+        "WINNERS 2.2: Player 2 v Player 3 (READY)",
+        "WINNERS 3.1: Player 1 v ? (PENDING)",
+      ]);
+      const dq = await db.match.findFirstOrThrow({
+        where: { tournamentId: tournament.id, side: "WINNERS", round: 2, position: 1 },
+      });
+      expect(dq).toMatchObject({
+        outcome: "DQ",
+        winnerId: participants[0]!.id,
+        dqParticipantId: seed4.id,
+        reportedById: null,
+      });
+      expect(dq.reportedAt).toBeInstanceOf(Date);
+      // Results reported by a User keep their reporter.
+      const stage1 = await db.match.findMany({ where: { tournamentId: tournament.id, round: 1 } });
+      expect(stage1.map((m) => m.reportedById)).toEqual([admin.id, admin.id, admin.id, admin.id]);
+    });
+
     it("in Double Elimination, starts Qualifiers on the side they qualified from", async () => {
       // Top 8 is 4 still in the Winners Bracket plus 4 in the Losers Bracket.
       const { tournament, admin, stageIds } = await setUpSeeded({
