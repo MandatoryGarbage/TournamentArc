@@ -3,13 +3,20 @@ import { ForbiddenError, NotFoundError } from "./errors";
 import { addParticipant, editParticipant, removeParticipant } from "./participants";
 import { expectRuleViolation } from "./testing/assertions";
 import { db } from "./testing/db";
-import { createPlayer, setTournamentStatus, setUpTournament } from "./testing/fixtures";
+import { defineStages } from "./stages";
+import {
+  createPlayer,
+  createStages,
+  enterParticipants,
+  setTournamentStatus,
+  setUpTournament,
+} from "./testing/fixtures";
 
 describe("addParticipant", () => {
   it("creates a new Player when the Admin types a name", async () => {
     const { tournament, admin } = await setUpTournament();
 
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex Kim" },
       entryName: "AK",
@@ -24,12 +31,12 @@ describe("addParticipant", () => {
     const [first, second] = await Promise.all([setUpTournament(), setUpTournament()]);
     const player = await createPlayer("Alex Kim");
 
-    const a = await addParticipant(db, first.admin.id, {
+    const { participant: a } = await addParticipant(db, first.admin.id, {
       tournamentId: first.tournament.id,
       player: { playerId: player.id },
       entryName: "AK",
     });
-    const b = await addParticipant(db, second.admin.id, {
+    const { participant: b } = await addParticipant(db, second.admin.id, {
       tournamentId: second.tournament.id,
       player: { playerId: player.id },
       entryName: "AK | Marth",
@@ -101,7 +108,7 @@ describe("addParticipant", () => {
 describe("editParticipant", () => {
   it("lets an Admin change the Entry Name while the Tournament is in Draft", async () => {
     const { tournament, admin } = await setUpTournament();
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex" },
       entryName: "Old",
@@ -118,7 +125,7 @@ describe("editParticipant", () => {
 
   it("rejects Organizers", async () => {
     const { tournament, admin, organizer } = await setUpTournament();
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex" },
       entryName: "Old",
@@ -135,7 +142,7 @@ describe("editParticipant", () => {
 
   it("is rejected once the Tournament has started", async () => {
     const { tournament, admin } = await setUpTournament();
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex" },
       entryName: "Old",
@@ -155,7 +162,7 @@ describe("editParticipant", () => {
 
   it("can't reach a Participant in another Tournament", async () => {
     const [mine, theirs] = await Promise.all([setUpTournament(), setUpTournament()]);
-    const participant = await addParticipant(db, theirs.admin.id, {
+    const { participant } = await addParticipant(db, theirs.admin.id, {
       tournamentId: theirs.tournament.id,
       player: { name: "Alex" },
       entryName: "Theirs",
@@ -174,7 +181,7 @@ describe("editParticipant", () => {
 describe("removeParticipant", () => {
   it("lets an Admin remove a Participant while in Draft, keeping the Player", async () => {
     const { tournament, admin } = await setUpTournament();
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex" },
       entryName: "Alex",
@@ -188,7 +195,7 @@ describe("removeParticipant", () => {
 
   it("rejects Organizers", async () => {
     const { tournament, admin, organizer } = await setUpTournament();
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex" },
       entryName: "Alex",
@@ -202,7 +209,7 @@ describe("removeParticipant", () => {
 
   it("is rejected once the Tournament has started", async () => {
     const { tournament, admin } = await setUpTournament();
-    const participant = await addParticipant(db, admin.id, {
+    const { participant } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
       player: { name: "Alex" },
       entryName: "Alex",
@@ -214,5 +221,65 @@ describe("removeParticipant", () => {
       "TOURNAMENT_NOT_DRAFT",
     );
     expect(await db.participant.findUnique({ where: { id: participant.id } })).not.toBeNull();
+  });
+});
+
+describe("Stage checks after a Participant change", () => {
+  const top4: Parameters<typeof createStages>[1] = [
+    { name: "Bracket", cut: 4, poolCount: 1, defaultFirstTo: 2 },
+    { name: "Top 4", cut: null, poolCount: 1, defaultFirstTo: 3 },
+  ];
+
+  it("are skipped while no Stages are defined", async () => {
+    const { tournament, admin } = await setUpTournament();
+
+    const { stageCheck } = await addParticipant(db, admin.id, {
+      tournamentId: tournament.id,
+      player: { name: "Alex" },
+      entryName: "Alex",
+    });
+
+    expect(stageCheck).toBeNull();
+  });
+
+  it("rerun when a Participant is added, without failing while Stages are blocked", async () => {
+    const { tournament, admin } = await setUpTournament();
+    await enterParticipants(tournament.id, 4);
+    await createStages(tournament.id, top4);
+
+    const add = (name: string) =>
+      addParticipant(db, admin.id, { tournamentId: tournament.id, player: { name }, entryName: name });
+
+    // 5 Participants for a Top 4: fewer than twice as many as Qualifiers, so a warning.
+    const fifth = await add("Fifth");
+    expect(fifth.stageCheck?.blocked).toEqual([]);
+    expect(fifth.stageCheck?.warnings).toEqual([
+      expect.objectContaining({ code: "poolUnderTwiceQualifiers" }),
+    ]);
+    for (const name of ["Sixth", "Seventh"]) await add(name);
+    expect((await add("Eighth")).stageCheck).toEqual({ blocked: [], warnings: [] });
+  });
+
+  it("rerun when a Participant is removed, which may block the Stages until more are added", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const participants = await enterParticipants(tournament.id, 8);
+    await defineStages(db, admin.id, { tournamentId: tournament.id, stages: top4 });
+
+    const removed = await removeParticipant(db, admin.id, {
+      tournamentId: tournament.id,
+      participantId: participants[0]!.id,
+    });
+    expect(removed.stageCheck?.warnings).toEqual([
+      expect.objectContaining({ code: "poolUnderTwiceQualifiers" }),
+    ]);
+
+    // Down to 4 Participants for a Top 4: still removed, and the Stages stay defined.
+    let last = removed;
+    for (const p of participants.slice(1, 4)) {
+      last = await removeParticipant(db, admin.id, { tournamentId: tournament.id, participantId: p.id });
+    }
+    expect(await db.participant.count({ where: { tournamentId: tournament.id } })).toBe(4);
+    expect(await db.stage.count({ where: { tournamentId: tournament.id } })).toBe(2);
+    expect(last.stageCheck?.blocked).toEqual([expect.objectContaining({ code: "cutTooLarge", stage: 1 })]);
   });
 });

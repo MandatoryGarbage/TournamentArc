@@ -67,7 +67,7 @@ export async function editTournamentSettings(
     });
     const stageCheck =
       settings.format && settings.format !== format
-        ? await checkFormatChange(tx, tournamentId, format, settings.format)
+        ? await checkFormatChange(tx, tournamentId, settings.format)
         : null;
 
     const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: settings });

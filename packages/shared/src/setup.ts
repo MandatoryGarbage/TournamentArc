@@ -60,3 +60,45 @@ export const removeParticipantInput = z.object({
   participantId: id,
 });
 export type RemoveParticipantInput = z.input<typeof removeParticipantInput>;
+
+// Whole numbers only. Their ranges (powers of two, at least 1, a Cut the Bracket passes through…)
+// are left to the bracket engine's Stage checks, so an Admin gets the engine's reasons. The cap
+// keeps values well inside a database integer and the planning Bracket the checks lay out small.
+const count = z.number().int().min(-100_000).max(100_000);
+
+export const firstToOverrideInput = z.object({
+  /** Applies to the Stage's Top `top` Matches. */
+  top: count,
+  firstTo: count,
+});
+
+export const stageDefinitionInput = z.object({
+  name,
+  /** `null` on the last Stage only. */
+  cut: count.nullable(),
+  poolCount: count,
+  defaultFirstTo: count,
+  firstToOverrides: z.array(firstToOverrideInput).default([]),
+});
+
+/** Replaces every Stage with this list, in play order. */
+export const defineStagesInput = z.object({
+  tournamentId: id,
+  stages: z.array(stageDefinitionInput),
+});
+export type DefineStagesInput = z.input<typeof defineStagesInput>;
+
+/** Every Participant in the Tournament, once each, top Seed first. */
+export const setSeedsInput = z.object({
+  tournamentId: id,
+  participantIds: z
+    .array(id)
+    .refine((ids) => new Set(ids).size === ids.length, "A Participant can only be given one Seed"),
+});
+export type SetSeedsInput = z.input<typeof setSeedsInput>;
+
+export const shuffleSeedsInput = z.object({ tournamentId: id });
+export type ShuffleSeedsInput = z.input<typeof shuffleSeedsInput>;
+
+export const previewBracketInput = z.object({ tournamentId: id });
+export type PreviewBracketInput = z.input<typeof previewBracketInput>;

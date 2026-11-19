@@ -39,7 +39,12 @@ export class ForbiddenError extends OperationError {
 
 /** A rule from docs/specs/tournament-core.md that the operation would break. */
 export type Rule =
-  "TOURNAMENT_NOT_DRAFT" | "LAST_ADMIN" | "ALREADY_STAFF" | "PLAYER_ALREADY_PARTICIPANT" | "STAGES_BLOCKED";
+  | "TOURNAMENT_NOT_DRAFT"
+  | "LAST_ADMIN"
+  | "ALREADY_STAFF"
+  | "PLAYER_ALREADY_PARTICIPANT"
+  | "STAGES_BLOCKED"
+  | "SEEDS_INCOMPLETE";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -51,10 +56,16 @@ export class RuleViolationError extends OperationError {
   }
 }
 
-/** The change would leave the Stage definitions blocked (spec §4.1). `problems` are the ones it causes. */
+/**
+ * The change would leave the Stage definitions blocked (spec §4.1). `problems` are the ones it
+ * causes. `warnings` are any the checks also gave, so the Admin sees them all at once.
+ */
 export class StagesBlockedError extends RuleViolationError {
   override name = "StagesBlockedError";
-  constructor(readonly problems: readonly StageProblem[]) {
+  constructor(
+    readonly problems: readonly StageProblem[],
+    readonly warnings: readonly StageProblem[] = [],
+  ) {
     super("STAGES_BLOCKED", `The Stages would be blocked: ${problems.map((p) => p.message).join("; ")}`);
   }
 }
