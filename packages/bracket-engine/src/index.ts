@@ -2,6 +2,18 @@ export { bracketSize, standardSeedOrder } from "./seeding";
 export { doubleEliminationLayout } from "./double-elimination";
 export { singleEliminationLayout } from "./single-elimination";
 export { checkStages, tournamentLayout } from "./stages";
+export { applyDqFromTournament, reportResult, startStage, tournamentProgress } from "./progression";
+export type {
+  MatchResult,
+  MatchState,
+  MatchStatus,
+  Progression,
+  ProgressionProblemCode,
+  ReportedResult,
+  RunningTournament,
+  StageStatus,
+  TournamentProgress,
+} from "./progression";
 export type {
   BracketLayout,
   BracketSide,
