@@ -3,6 +3,8 @@ export { doubleEliminationLayout } from "./double-elimination";
 export { singleEliminationLayout } from "./single-elimination";
 export { checkStages, tournamentLayout } from "./stages";
 export { applyDqFromTournament, reportResult, startStage, tournamentProgress } from "./progression";
+export { tournamentPlacements } from "./placements";
+export type { ParticipantPlacement } from "./placements";
 export type {
   MatchResult,
   MatchState,
