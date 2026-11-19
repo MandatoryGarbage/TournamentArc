@@ -132,10 +132,9 @@ export function correctionImpact(
 }
 
 /**
- * Clears the results at `positions` and of every Match they reached. Grand Finals Reset is removed,
- * since it only exists once Grand Finals calls for it. Every other cleared Match takes its
- * Participants from its sources again and goes back to Pending or Ready, so later Matches that
- * lost a Participant become Pending, even if they were In Progress.
+ * Clears the results at `positions` and of every Match they reached, before a settle. When Grand
+ * Finals is cleared, Grand Finals Reset is removed, since it only exists once Grand Finals calls
+ * for it. Later Matches that lost a Participant become Pending, even if they were In Progress.
  */
 function clear(
   t: RunningTournament,
@@ -143,32 +142,20 @@ function clear(
   positions: readonly MatchPosition[],
   affected: readonly MatchPosition[],
 ): MatchState[] {
-  const layout = bracketMatches(t);
-  const resetKey = t.layout.grandFinalsReset && key(t.layout.grandFinalsReset.position);
-  const toClear = new Set([...positions, ...affected].map(key));
-  const byKey = new Map(matches.map((m) => [key(m.position), m]));
-  const resolve = (source: MatchSource): number | null => {
-    if (source.kind === "seed") return source.seed;
-    const from = byKey.get(key(source.of));
-    if (!from?.result) return null;
-    const { winner } = from.result;
-    if (source.kind === "winner") return winner;
-    return winner === from.participantA ? from.participantB : from.participantA;
-  };
-  // In Bracket order, so each cleared Match sees its sources already cleared.
-  for (const [k, m] of layout) {
-    const match = byKey.get(k);
-    if (!match || !toClear.has(k)) continue;
-    if (k === resetKey && affected.some((p) => key(p) === k)) {
-      byKey.delete(k);
-      continue;
-    }
-    const participantA = resolve(m.participantA);
-    const participantB = resolve(m.participantB);
-    const status = participantA === null || participantB === null ? "pending" : "ready";
-    byKey.set(k, { ...match, participantA, participantB, status, result: null });
-  }
-  return matches.flatMap((m) => byKey.get(key(m.position)) ?? []);
+  const own = new Set(positions.map(key));
+  const later = new Set(affected.map(key));
+  const grandFinals = key({ side: "grandFinals", round: 1, position: 1 });
+  const reset = t.layout.grandFinalsReset && key(t.layout.grandFinalsReset.position);
+  const dropReset = own.has(grandFinals) || later.has(grandFinals);
+  return matches.flatMap((m): MatchState[] => {
+    const k = key(m.position);
+    if (dropReset && k === reset) return [];
+    if (!own.has(k) && !later.has(k)) return [m];
+    // A cleared Match at `positions` keeps its Participants, so it can take a report straight away.
+    // The settle that follows (reportResult or applyDqFromTournament) fills in every cleared
+    // Match's Participants from its sources again and sets Pending or Ready.
+    return [{ ...m, status: own.has(k) ? "ready" : "pending", result: null }];
+  });
 }
 
 const sameResult = (a: MatchResult | null, b: MatchResult | null) => JSON.stringify(a) === JSON.stringify(b);

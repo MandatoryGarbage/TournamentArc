@@ -494,6 +494,20 @@ describe("clearResults", () => {
     });
   });
 
+  it("removes the Grand Finals Reset when clearing Grand Finals along with it", () => {
+    const t = tournament("doubleElimination", 2);
+    const matches = playOut(t, ok(startStage(t, [], 1)), losersSideWinsGrandFinals);
+    const correction = clearResults(t, matches, [grandFinals, grandFinalsReset]);
+    const after = ok(correction);
+    expect(has(after, grandFinalsReset)).toBe(false);
+    expect(find(after, grandFinals)).toMatchObject({ participantA: 1, participantB: 2, status: "ready" });
+    expect(correction).toMatchObject({ updated: [grandFinals], removed: [grandFinalsReset] });
+    // Grand Finals now won by the Winners Bracket Participant completes the Tournament.
+    const done = win(t, after, grandFinals, 1);
+    expect(has(done, grandFinalsReset)).toBe(false);
+    expect(tournamentProgress(t, done).completed).toBe(true);
+  });
+
   it("is rejected when a cleared Match reached a later Stage that has already started", () => {
     const t = tournament("singleElimination", 8, [stage(4, 2), stage(null)]);
     const stage2 = ok(startStage(t, playOut(t, ok(startStage(t, [], 1))), 2));
