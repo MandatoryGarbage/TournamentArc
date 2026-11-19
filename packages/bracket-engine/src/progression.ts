@@ -152,11 +152,11 @@ export function reportResult(
   const index = matches.findIndex((m) => key(m.position) === key(position));
   const match = matches[index];
   if (!match) return reject("unknownMatch", `${name(position)} hasn't been created.`);
-  if (match.status !== "ready" && match.status !== "inProgress") {
+  const a = match.participantA;
+  const b = match.participantB;
+  if ((match.status !== "ready" && match.status !== "inProgress") || a === null || b === null) {
     return reject("matchNotReady", `${name(position)} is ${match.status}, so it can't take a result.`);
   }
-  const a = match.participantA!;
-  const b = match.participantB!;
   let result: MatchResult;
   if (reported.outcome === "played") {
     const { scoreA, scoreB } = reported;
@@ -318,13 +318,13 @@ function settle(
     }
   }
 
-  const createdKeys = new Set(matches.slice(given.length).map((m) => key(m.position)));
   return {
     status: "ok",
     matches,
     created: matches.slice(given.length).map((m) => m.position),
     updated: matches
-      .filter((m) => changed.has(key(m.position)) && !createdKeys.has(key(m.position)))
+      .slice(0, given.length)
+      .filter((m) => changed.has(key(m.position)))
       .map((m) => m.position),
   };
 }
