@@ -1,9 +1,9 @@
 import {
+  bracketSize,
   checkStages,
   type Format as EngineFormat,
   type StageCheck,
   type StageDefinition,
-  type StageProblem,
   type TournamentInput,
 } from "@tournamentarc/bracket-engine";
 import type { Format } from "@tournamentarc/db";
@@ -120,30 +120,40 @@ export async function runStageChecks(
 }
 
 /**
- * Reruns the Stage checks for a Format change. Throws StagesBlockedError if the new Format blocks
- * the Stages in a way the old one didn't. Problems the Stages already had (for example too few
- * Participants so far) don't stop the change, since changing Format wouldn't cause or fix them.
- * Returns the check under the new Format, or `null` when no Stages are defined.
+ * Checks a Tournament's structure on its own, for any number of Participants, so an Admin can plan
+ * Stages before everyone has registered.
+ *
+ * It runs the engine's checks with a planning count of Participants: the smallest Bracket in which
+ * every first-Stage Pool gets at least twice its Qualifiers. Problems that only come from how many
+ * Participants there are (too few, a Cut too large for them, a Pool too small) don't show up then,
+ * so anything blocked is wrong with the Stages themselves: a Cut the Bracket never passes through,
+ * Cuts that don't get smaller, Pools that aren't a power of two, a bad First To. Warnings that are
+ * left come from the Stages too, for example a Top 48 followed by a Top 32.
+ */
+export function checkStructure(format: Format, stages: readonly StageDefinition[]): StageCheck {
+  const cuts = stages.flatMap((s) => (s.cut !== null && Number.isInteger(s.cut) && s.cut > 0 ? [s.cut] : []));
+  const planningCount = bracketSize(Math.max(2, ...cuts.map((cut) => 2 * cut)));
+  const seeds = Array.from({ length: planningCount }, (_, i) => i + 1);
+  return checkStages({ format: toEngineFormat(format), seeds, stages });
+}
+
+/**
+ * Checks the stored Stages for a Format change. Throws StagesBlockedError if their structure doesn't
+ * work under the new Format (checkStructure), for example a Double Elimination Cut of Top 48 under
+ * Single Elimination. Problems that only come from the current Participants (for example too few so
+ * far) don't stop the change. Returns the check for the current Participants under the new Format,
+ * or `null` when no Stages are defined.
  */
 export async function checkFormatChange(
   tx: Tx,
   tournamentId: string,
-  from: Format,
   to: Format,
 ): Promise<StageCheck | null> {
   const { input } = await storedStages(tx, tournamentId);
   if (input.stages.length === 0) return null;
 
-  const before = checkStages({ ...input, format: toEngineFormat(from) });
-  const after = checkStages({ ...input, format: toEngineFormat(to) });
+  const structure = checkStructure(to, input.stages);
+  if (structure.blocked.length > 0) throw new StagesBlockedError(structure.blocked, structure.warnings);
 
-  const existing = new Set(before.blocked.map(problemKey));
-  const introduced = after.blocked.filter((p) => !existing.has(problemKey(p)));
-  if (introduced.length > 0) throw new StagesBlockedError(introduced);
-
-  return after;
-}
-
-function problemKey(problem: StageProblem): string {
-  return `${problem.code}:${problem.stage ?? ""}:${problem.pool ?? ""}`;
+  return checkStages({ ...input, format: toEngineFormat(to) });
 }

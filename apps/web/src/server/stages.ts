@@ -1,16 +1,25 @@
 import type { StageCheck } from "@tournamentarc/bracket-engine";
 import type { FirstToOverride, Pool, Stage } from "@tournamentarc/db";
 import { defineStagesInput, type DefineStagesInput } from "@tournamentarc/shared";
-import { StagesBlockedError, StageWarningsNotAcceptedError } from "./errors";
+import { StagesBlockedError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
-import { runStageChecks } from "./stage-checks";
+import { checkStructure, runStageChecks } from "./stage-checks";
 
 export type DefinedStage = Stage & { firstToOverrides: FirstToOverride[]; pools: Pool[] };
 
 export interface DefineStagesResult {
   /** In play order, each with its First To overrides (smallest Top first) and its Pools. */
   stages: DefinedStage[];
-  /** The Stage checks (spec §4.1). Nothing is blocked; any warnings were accepted. */
+  /**
+   * The checks on the structure alone (checkStructure). Nothing is blocked, but there may be
+   * warnings that hold for any number of Participants.
+   */
+  structureCheck: StageCheck;
+  /**
+   * The Stage checks (spec §4.1) for the Participants entered so far. These may be blocked, for
+   * example by too few Participants: that doesn't stop the Stages being saved, but Start Stage needs
+   * them to pass, and it's where the Admin accepts any warnings.
+   */
   stageCheck: StageCheck;
 }
 
@@ -18,35 +27,36 @@ export interface DefineStagesResult {
  * Admin only, while in Draft. Replaces every Stage with the given list, in play order, and creates
  * each Stage's Pools (numbered from 1).
  *
- * The Stages have to pass the checks in spec §4.1 against the current Format and Participants.
- * Blocked Stages are rejected with StagesBlockedError, carrying the engine's problems (and any warnings). Warnings are
- * rejected with StageWarningsNotAcceptedError unless `acceptWarnings` is set. Either way nothing is
- * saved.
+ * Stages can be planned before every Participant has registered, so only their structure has to be
+ * valid under the Tournament's Format, whatever the number of Participants (checkStructure). A broken
+ * structure is rejected with StagesBlockedError, carrying the engine's problems, and nothing is
+ * saved. Problems that only come from the Participants entered so far come back in `stageCheck`.
  */
 export async function defineStages(
   db: Db,
   actingUserId: string,
   input: DefineStagesInput,
 ): Promise<DefineStagesResult> {
-  const { tournamentId, stages, acceptWarnings } = parseInput(defineStagesInput, input);
+  const { tournamentId, stages } = parseInput(defineStagesInput, input);
+  const definitions = stages.map((s) => ({
+    cut: s.cut,
+    pools: s.poolCount,
+    firstTo: s.defaultFirstTo,
+    firstToOverrides: s.firstToOverrides,
+  }));
 
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
 
-    const stageCheck = await runStageChecks(
-      tx,
-      tournamentId,
-      stages.map((s) => ({
-        cut: s.cut,
-        pools: s.poolCount,
-        firstTo: s.defaultFirstTo,
-        firstToOverrides: s.firstToOverrides,
-      })),
-    );
-    if (stageCheck.blocked.length > 0) throw new StagesBlockedError(stageCheck.blocked, stageCheck.warnings);
-    if (stageCheck.warnings.length > 0 && !acceptWarnings) {
-      throw new StageWarningsNotAcceptedError(stageCheck.warnings);
+    const { format } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { format: true },
+    });
+    const structureCheck = checkStructure(format, definitions);
+    if (structureCheck.blocked.length > 0) {
+      throw new StagesBlockedError(structureCheck.blocked, structureCheck.warnings);
     }
+    const stageCheck = await runStageChecks(tx, tournamentId, definitions);
 
     // Overrides and Pools go with their Stage.
     await tx.stage.deleteMany({ where: { tournamentId } });
@@ -72,6 +82,6 @@ export async function defineStages(
       );
     }
 
-    return { stages: defined, stageCheck };
+    return { stages: defined, structureCheck, stageCheck };
   });
 }

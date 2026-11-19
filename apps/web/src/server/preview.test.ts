@@ -126,7 +126,7 @@ describe("previewBracket", () => {
     expect(preview.stages[0]!.pools[0]!.participantsInPool).toHaveLength(4);
   });
 
-  it("returns the warnings the Admin accepted, apart from any blocked problems", async () => {
+  it("returns the warnings for the current Participants, apart from any blocked problems", async () => {
     const { tournament, admin } = await setUpTournament();
     await enterParticipants(tournament.id, 12);
     await defineStages(db, admin.id, {
@@ -135,7 +135,6 @@ describe("previewBracket", () => {
         { name: "Bracket", cut: 8, poolCount: 1, defaultFirstTo: 2 },
         { name: "Top 8", cut: null, poolCount: 1, defaultFirstTo: 3 },
       ],
-      acceptWarnings: true,
     });
 
     const preview = expectOk(await previewBracket(db, admin.id, { tournamentId: tournament.id }));
@@ -154,6 +153,19 @@ describe("previewBracket", () => {
       warnings: [],
     });
     expect(noStages.participants).toHaveLength(3);
+
+    // Stages planned for more Participants than are entered so far.
+    await defineStages(db, admin.id, {
+      tournamentId: tournament.id,
+      stages: [
+        { name: "Pools", cut: 8, poolCount: 2, defaultFirstTo: 2 },
+        { name: "Top 8", cut: null, poolCount: 1, defaultFirstTo: 3 },
+      ],
+    });
+    expect(await previewBracket(db, admin.id, { tournamentId: tournament.id })).toMatchObject({
+      status: "blocked",
+      blocked: [expect.objectContaining({ code: "cutTooLarge", stage: 1 })],
+    });
   });
 
   it("rejects Organizers", async () => {

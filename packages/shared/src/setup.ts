@@ -63,8 +63,8 @@ export type RemoveParticipantInput = z.input<typeof removeParticipantInput>;
 
 // Whole numbers only. Their ranges (powers of two, at least 1, a Cut the Bracket passes through…)
 // are left to the bracket engine's Stage checks, so an Admin gets the engine's reasons. The cap
-// only keeps values inside a database integer.
-const count = z.number().int().min(-1_000_000).max(1_000_000);
+// keeps values well inside a database integer and the planning Bracket the checks lay out small.
+const count = z.number().int().min(-100_000).max(100_000);
 
 export const firstToOverrideInput = z.object({
   /** Applies to the Stage's Top `top` Matches. */
@@ -85,8 +85,6 @@ export const stageDefinitionInput = z.object({
 export const defineStagesInput = z.object({
   tournamentId: id,
   stages: z.array(stageDefinitionInput),
-  /** Saves the Stages even though the checks gave warnings. Blocked problems can't be accepted. */
-  acceptWarnings: z.boolean().default(false),
 });
 export type DefineStagesInput = z.input<typeof defineStagesInput>;
 

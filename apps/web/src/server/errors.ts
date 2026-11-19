@@ -44,7 +44,6 @@ export type Rule =
   | "ALREADY_STAFF"
   | "PLAYER_ALREADY_PARTICIPANT"
   | "STAGES_BLOCKED"
-  | "STAGE_WARNINGS_NOT_ACCEPTED"
   | "SEEDS_INCOMPLETE";
 
 export class RuleViolationError extends OperationError {
@@ -68,19 +67,5 @@ export class StagesBlockedError extends RuleViolationError {
     readonly warnings: readonly StageProblem[] = [],
   ) {
     super("STAGES_BLOCKED", `The Stages would be blocked: ${problems.map((p) => p.message).join("; ")}`);
-  }
-}
-
-/**
- * The Stage checks gave warnings (spec §4.1 rule 6) and the Admin hasn't accepted them. Unlike
- * StagesBlockedError, retrying with the warnings accepted succeeds.
- */
-export class StageWarningsNotAcceptedError extends RuleViolationError {
-  override name = "StageWarningsNotAcceptedError";
-  constructor(readonly warnings: readonly StageProblem[]) {
-    super(
-      "STAGE_WARNINGS_NOT_ACCEPTED",
-      `The Stages have warnings to accept: ${warnings.map((p) => p.message).join("; ")}`,
-    );
   }
 }

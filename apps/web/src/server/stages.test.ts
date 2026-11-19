@@ -1,11 +1,7 @@
 import type { DefineStagesInput } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
-import {
-  ForbiddenError,
-  InvalidInputError,
-  StagesBlockedError,
-  StageWarningsNotAcceptedError,
-} from "./errors";
+import { ForbiddenError, InvalidInputError, StagesBlockedError } from "./errors";
+import { addParticipant } from "./participants";
 import { defineStages } from "./stages";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
@@ -13,7 +9,7 @@ import { enterParticipants, setTournamentStatus, setUpTournament } from "./testi
 
 type Stages = DefineStagesInput["stages"];
 
-/** 32 Participants in Double Elimination: 4 Pools of 8, each sending 2 + 2 on to Top 16. */
+/** For 32 Participants in Double Elimination: 4 Pools of 8, each sending 2 + 2 on to Top 16. */
 const poolsThenTop16: Stages = [
   { name: "Pools", cut: 16, poolCount: 4, defaultFirstTo: 2 },
   {
@@ -128,91 +124,104 @@ describe("defineStages", () => {
 
   it("rejects an empty list of Stages", async () => {
     const { tournament, admin } = await setUpTournament();
-    await enterParticipants(tournament.id, 4);
 
     const error = await rejectionOf(defineStages(db, admin.id, { tournamentId: tournament.id, stages: [] }));
 
     expect((error as StagesBlockedError).problems).toEqual([expect.objectContaining({ code: "noStages" })]);
   });
 
-  it("needs the Participants entered first, since the checks count them", async () => {
-    const { tournament, admin } = await setUpTournament();
-    await enterParticipants(tournament.id, 1);
-
-    const error = await rejectionOf(
-      defineStages(db, admin.id, { tournamentId: tournament.id, stages: poolsThenTop16 }),
-    );
-
-    expect((error as StagesBlockedError).problems).toEqual([
-      expect.objectContaining({ code: "tooFewParticipants" }),
-    ]);
-  });
-
-  describe("warnings", () => {
-    // 12 Participants for a Top 8 (4 + 4) in 1 Pool: fewer than twice as many as Qualifiers.
-    const top8Of12: Stages = [
-      { name: "Bracket", cut: 8, poolCount: 1, defaultFirstTo: 2 },
-      { name: "Top 8", cut: null, poolCount: 1, defaultFirstTo: 3 },
-    ];
-
-    it("rejects Stages with warnings the Admin hasn't accepted, kept apart from blocked problems", async () => {
+  describe("planning before the Participants are in", () => {
+    it("saves Stages before any Participant is entered, reporting what the current ones block", async () => {
       const { tournament, admin } = await setUpTournament();
-      await enterParticipants(tournament.id, 12);
 
-      const error = await rejectionOf(
-        defineStages(db, admin.id, { tournamentId: tournament.id, stages: top8Of12 }),
-      );
-
-      expect(error).toBeInstanceOf(StageWarningsNotAcceptedError);
-      expect(error).not.toBeInstanceOf(StagesBlockedError);
-      const { rule, warnings } = error as StageWarningsNotAcceptedError;
-      expect(rule).toBe("STAGE_WARNINGS_NOT_ACCEPTED");
-      expect(warnings).toEqual([
-        expect.objectContaining({ code: "poolUnderTwiceQualifiers", stage: 1, pool: 1 }),
-      ]);
-      expect(await db.stage.count({ where: { tournamentId: tournament.id } })).toBe(0);
-    });
-
-    it("saves the Stages once the Admin accepts the warnings, and returns them", async () => {
-      const { tournament, admin } = await setUpTournament();
-      await enterParticipants(tournament.id, 12);
-
-      const { stages, stageCheck } = await defineStages(db, admin.id, {
+      const { stages, structureCheck, stageCheck } = await defineStages(db, admin.id, {
         tournamentId: tournament.id,
-        stages: top8Of12,
-        acceptWarnings: true,
+        stages: poolsThenTop16,
       });
 
       expect(stages).toHaveLength(2);
-      expect(stageCheck.blocked).toEqual([]);
-      expect(stageCheck.warnings).toEqual([expect.objectContaining({ code: "poolUnderTwiceQualifiers" })]);
+      expect(structureCheck).toEqual({ blocked: [], warnings: [] });
+      expect(stageCheck.blocked).toEqual([expect.objectContaining({ code: "tooFewParticipants" })]);
     });
 
-    it("reports warnings alongside blocked problems", async () => {
+    it("lets the checks catch up as Participants are entered", async () => {
       const { tournament, admin } = await setUpTournament();
       await enterParticipants(tournament.id, 12);
+
+      // 12 Participants in 4 Pools for a Top 16: too few for the Cut.
+      const { stageCheck } = await defineStages(db, admin.id, {
+        tournamentId: tournament.id,
+        stages: poolsThenTop16,
+      });
+      expect(stageCheck.blocked).toEqual([expect.objectContaining({ code: "cutTooLarge", stage: 1 })]);
+
+      await enterParticipants(tournament.id, 19);
+      const { stageCheck: after } = await addParticipant(db, admin.id, {
+        tournamentId: tournament.id,
+        player: { name: "Thirty-second" },
+        entryName: "Thirty-second",
+      });
+      expect(after).toEqual({ blocked: [], warnings: [] });
+    });
+
+    it("returns warnings for the current Participants without asking to accept them", async () => {
+      // 12 Participants for a Top 8 (4 + 4) in 1 Pool: fewer than twice as many as Qualifiers.
+      const { tournament, admin } = await setUpTournament();
+      await enterParticipants(tournament.id, 12);
+
+      const { stages, structureCheck, stageCheck } = await defineStages(db, admin.id, {
+        tournamentId: tournament.id,
+        stages: [
+          { name: "Bracket", cut: 8, poolCount: 1, defaultFirstTo: 2 },
+          { name: "Top 8", cut: null, poolCount: 1, defaultFirstTo: 3 },
+        ],
+      });
+
+      expect(stages).toHaveLength(2);
+      expect(structureCheck.warnings).toEqual([]);
+      expect(stageCheck).toEqual({
+        blocked: [],
+        warnings: [expect.objectContaining({ code: "poolUnderTwiceQualifiers", stage: 1, pool: 1 })],
+      });
+    });
+  });
+
+  describe("warnings from the structure itself", () => {
+    // Top 48 then Top 32: 48 Participants for 32 Qualifiers, whatever the number entered.
+    const top48ThenTop32: Stages = [
+      { name: "Pools", cut: 48, poolCount: 1, defaultFirstTo: 2 },
+      { name: "Top 48", cut: 32, poolCount: 1, defaultFirstTo: 2 },
+      { name: "Top 32", cut: null, poolCount: 1, defaultFirstTo: 3 },
+    ];
+
+    it("are returned, kept apart from blocked problems, and don't stop the save", async () => {
+      const { tournament, admin } = await setUpTournament();
+
+      const { stages, structureCheck } = await defineStages(db, admin.id, {
+        tournamentId: tournament.id,
+        stages: top48ThenTop32,
+      });
+
+      expect(stages).toHaveLength(3);
+      expect(structureCheck).toEqual({
+        blocked: [],
+        warnings: [expect.objectContaining({ code: "poolUnderTwiceQualifiers", stage: 2 })],
+      });
+    });
+
+    it("come back alongside blocked problems", async () => {
+      const { tournament, admin } = await setUpTournament();
 
       const error = await rejectionOf(
         defineStages(db, admin.id, {
           tournamentId: tournament.id,
-          stages: [top8Of12[0]!, { ...top8Of12[1]!, cut: 4 }],
+          stages: [top48ThenTop32[0]!, top48ThenTop32[1]!, { ...top48ThenTop32[2]!, cut: 8 }],
         }),
       );
 
-      expect(error).toBeInstanceOf(StagesBlockedError);
       const { problems, warnings } = error as StagesBlockedError;
-      expect(problems).toEqual([expect.objectContaining({ code: "lastStageHasCut", stage: 2 })]);
-      expect(warnings).toEqual([expect.objectContaining({ code: "poolUnderTwiceQualifiers", stage: 1 })]);
-    });
-
-    it("can't accept blocked problems", async () => {
-      const { tournament, admin } = await setUpTournament();
-      await enterParticipants(tournament.id, 8);
-
-      await expectRuleViolation(
-        defineStages(db, admin.id, { tournamentId: tournament.id, stages: top8Of12, acceptWarnings: true }),
-        "STAGES_BLOCKED",
-      );
+      expect(problems).toEqual([expect.objectContaining({ code: "lastStageHasCut", stage: 3 })]);
+      expect(warnings).toEqual([expect.objectContaining({ code: "poolUnderTwiceQualifiers", stage: 2 })]);
     });
   });
 
