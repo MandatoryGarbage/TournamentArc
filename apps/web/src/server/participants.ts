@@ -1,3 +1,4 @@
+import type { StageCheck } from "@tournamentarc/bracket-engine";
 import type { Participant } from "@tournamentarc/db";
 import {
   addParticipantInput,
@@ -9,9 +10,25 @@ import {
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
+import { recheckStages } from "./stage-checks";
 
 // Participants can only change while the Tournament is in Draft: once the first Stage starts,
 // its Participants are locked (docs/specs/tournament-core.md §4.2).
+//
+// Adding or removing a Participant reruns the Stage checks (spec §4.1) and returns them, but never
+// fails because of them: Participants arrive over time, so Stages are often blocked by too few
+// Participants until registration closes. Start Stage is where the checks have to pass.
+
+/**
+ * The Stage checks rerun for the new number of Participants, or `null` when no Stages are defined.
+ * Blocked problems and warnings are kept apart, as the engine reports them.
+ */
+export type ParticipantStageCheck = StageCheck | null;
+
+export interface AddParticipantResult {
+  participant: Participant;
+  stageCheck: ParticipantStageCheck;
+}
 
 /**
  * Admin only. Picks an existing Player, or types a name to create a new one. A Player can be at
@@ -21,7 +38,7 @@ export async function addParticipant(
   db: Db,
   actingUserId: string,
   input: AddParticipantInput,
-): Promise<Participant> {
+): Promise<AddParticipantResult> {
   const { tournamentId, player, entryName } = parseInput(addParticipantInput, input);
 
   return db.$transaction(async (tx) => {
@@ -46,7 +63,8 @@ export async function addParticipant(
       playerId = (await tx.player.create({ data: { name: player.name } })).id;
     }
 
-    return tx.participant.create({ data: { tournamentId, playerId, entryName } });
+    const participant = await tx.participant.create({ data: { tournamentId, playerId, entryName } });
+    return { participant, stageCheck: await recheckStages(tx, tournamentId) };
   });
 }
 
@@ -66,19 +84,23 @@ export async function editParticipant(
   });
 }
 
-/** Admin only, while in Draft. The Player stays, so they can be added again later. */
+/**
+ * Admin only, while in Draft. The Player stays, so they can be added again later. The other
+ * Participants keep their Seeds, so there may be a gap. Returns the rerun Stage checks.
+ */
 export async function removeParticipant(
   db: Db,
   actingUserId: string,
   input: RemoveParticipantInput,
-): Promise<void> {
+): Promise<{ stageCheck: ParticipantStageCheck }> {
   const { tournamentId, participantId } = parseInput(removeParticipantInput, input);
 
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
     await requireParticipant(tx, tournamentId, participantId);
 
     await tx.participant.delete({ where: { id: participantId } });
+    return { stageCheck: await recheckStages(tx, tournamentId) };
   });
 }
 

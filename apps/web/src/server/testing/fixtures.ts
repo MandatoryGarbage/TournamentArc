@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { Format, Player, Title, Tournament, TournamentStatus, User } from "@tournamentarc/db";
+import type {
+  Format,
+  Participant,
+  Player,
+  Title,
+  Tournament,
+  TournamentStatus,
+  User,
+} from "@tournamentarc/db";
 import { addStaff } from "../staff";
 import { createTournament } from "../tournaments";
 import { db } from "./db";
@@ -46,17 +54,23 @@ export async function setUpTournament(options: { format?: Format } = {}): Promis
   return { tournament, title, admin, organizer, outsider };
 }
 
-/** Enters `count` new Players as Participants, writing the rows directly for speed. */
-export async function enterParticipants(tournamentId: string, count: number): Promise<void> {
+/**
+ * Enters `count` new Players as Participants, writing the rows directly for speed. Returns them in
+ * the order given, unseeded.
+ */
+export async function enterParticipants(tournamentId: string, count: number): Promise<Participant[]> {
   const players = await db.player.createManyAndReturn({
     data: Array.from({ length: count }, (_, i) => ({ name: `Player ${i + 1}` })),
   });
-  await db.participant.createMany({
+  return db.participant.createManyAndReturn({
     data: players.map((p) => ({ tournamentId, playerId: p.id, entryName: p.name })),
   });
 }
 
-/** Writes Stage rows directly, in play order. A stand-in until Define Stages exists. */
+/**
+ * Writes Stage rows directly, in play order, skipping the checks Define Stages runs. For Stages that
+ * Define Stages would reject now, such as ones blocked by too few Participants.
+ */
 export async function createStages(
   tournamentId: string,
   stages: { name: string; cut: number | null; poolCount: number; defaultFirstTo: number }[],
