@@ -17,7 +17,7 @@ export class InvalidInputError extends OperationError {
   }
 }
 
-export type Entity = "Tournament" | "Title" | "User" | "Player" | "Participant" | "Staff role";
+export type Entity = "Tournament" | "Title" | "User" | "Player" | "Participant" | "Staff role" | "Stage";
 
 export class NotFoundError extends OperationError {
   override name = "NotFoundError";
@@ -44,7 +44,11 @@ export type Rule =
   | "ALREADY_STAFF"
   | "PLAYER_ALREADY_PARTICIPANT"
   | "STAGES_BLOCKED"
-  | "SEEDS_INCOMPLETE";
+  | "SEEDS_INCOMPLETE"
+  | "PARTICIPANTS_UNSEEDED"
+  | "STAGE_NOT_DRAFT"
+  | "PREVIOUS_STAGE_NOT_COMPLETED"
+  | "STAGE_WARNINGS_NOT_ACCEPTED";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -67,5 +71,19 @@ export class StagesBlockedError extends RuleViolationError {
     readonly warnings: readonly StageProblem[] = [],
   ) {
     super("STAGES_BLOCKED", `The Stages would be blocked: ${problems.map((p) => p.message).join("; ")}`);
+  }
+}
+
+/**
+ * Starting Stage 1 would mean going ahead with warnings from the Stage checks (spec §4.1 rule 6)
+ * that the Admin hasn't accepted. Nothing is blocked: starting again with `acceptWarnings` goes ahead.
+ */
+export class StageWarningsNotAcceptedError extends RuleViolationError {
+  override name = "StageWarningsNotAcceptedError";
+  constructor(readonly warnings: readonly StageProblem[]) {
+    super(
+      "STAGE_WARNINGS_NOT_ACCEPTED",
+      `The Admin has to accept the Stages' warnings first: ${warnings.map((w) => w.message).join("; ")}`,
+    );
   }
 }
