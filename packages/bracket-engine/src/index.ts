@@ -5,6 +5,8 @@ export { checkStages, tournamentLayout } from "./stages";
 export { applyDqFromTournament, reportResult, startStage, tournamentProgress } from "./progression";
 export { clearResults, correctionImpact, correctResult } from "./correction";
 export type { Correction, CorrectionImpact, CorrectionProblemCode } from "./correction";
+export { tournamentPlacements } from "./placements";
+export type { ParticipantPlacement } from "./placements";
 export type {
   MatchResult,
   MatchState,

@@ -8,6 +8,8 @@ import type {
   TournamentStatus,
   User,
 } from "@tournamentarc/db";
+import { reportResult, type MatchState, type ReportedResult } from "@tournamentarc/bracket-engine";
+import { loadBracket, positionKey, saveProgression } from "../bracket-state";
 import { addStaff } from "../staff";
 import { createTournament } from "../tournaments";
 import { db } from "./db";
@@ -79,9 +81,44 @@ export async function createStages(
 }
 
 /**
- * Moves a Tournament out of Draft directly. A stand-in until Start Stage exists, so tests can check
- * the rules that only apply in Draft.
+ * Moves a Tournament out of Draft directly, without the Seeds and Stages Start Stage needs, so tests
+ * can check the rules that only apply in Draft.
  */
 export async function setTournamentStatus(tournamentId: string, status: TournamentStatus): Promise<void> {
   await db.tournament.update({ where: { id: tournamentId }, data: { status } });
+}
+
+/**
+ * Reports a result for every Match of Stage `stage` until none is left Ready, through the engine
+ * and saveProgression, and marks the Stage Completed. A stand-in until Report result exists.
+ * `decide` picks each result: by default Participant A wins every Match by the most it can.
+ */
+export async function playStage(
+  tournamentId: string,
+  stage: number,
+  reportedById: string,
+  decide: (match: MatchState) => ReportedResult = (m) => ({
+    outcome: "played",
+    scoreA: m.firstTo,
+    scoreB: 0,
+  }),
+): Promise<void> {
+  for (;;) {
+    const bracket = await loadBracket(db, tournamentId);
+    if (bracket.status !== "ok") throw new Error("The Stages are blocked");
+    const inStage = new Set(
+      bracket.running.layout.matches.filter((m) => m.stage === stage).map((m) => positionKey(m.position)),
+    );
+    const next = bracket.matches.find((m) => m.status === "ready" && inStage.has(positionKey(m.position)));
+    if (!next) break;
+    const progression = reportResult(bracket.running, bracket.matches, next.position, decide(next));
+    if (progression.status !== "ok") throw new Error(progression.message);
+    await saveProgression(db, bracket, progression, {
+      reportedBy: { position: next.position, userId: reportedById },
+    });
+  }
+  await db.stage.update({
+    where: { tournamentId_position: { tournamentId, position: stage } },
+    data: { status: "COMPLETED" },
+  });
 }
