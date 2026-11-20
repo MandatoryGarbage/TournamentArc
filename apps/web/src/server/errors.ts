@@ -3,7 +3,8 @@ import type { Role } from "@tournamentarc/db";
 
 /**
  * Every error an operation throws on purpose. Anything else is a bug or an infrastructure failure.
- * A route handler can map the subclasses to responses: 400, 404, 403 and 409.
+ * A route handler can map the subclasses to responses: 400, 404, 403 and 409 (a RuleViolationError
+ * or a StaleMatchVersionError).
  */
 export abstract class OperationError extends Error {}
 
@@ -17,7 +18,8 @@ export class InvalidInputError extends OperationError {
   }
 }
 
-export type Entity = "Tournament" | "Title" | "User" | "Player" | "Participant" | "Staff role" | "Stage";
+export type Entity =
+  "Tournament" | "Title" | "User" | "Player" | "Participant" | "Staff role" | "Stage" | "Match";
 
 export class NotFoundError extends OperationError {
   override name = "NotFoundError";
@@ -37,6 +39,25 @@ export class ForbiddenError extends OperationError {
   }
 }
 
+/**
+ * Optimistic locking (ADR-0001): the Match has changed since the acting User last saw it, so their
+ * Call, Uncall or report is rejected instead of being applied to a Match they haven't seen. Most
+ * likely another Organizer got there first. The User should reload the Match and decide again.
+ */
+export class StaleMatchVersionError extends OperationError {
+  override name = "StaleMatchVersionError";
+  constructor(
+    readonly matchId: string,
+    readonly expectedVersion: number,
+    readonly currentVersion: number,
+  ) {
+    super(
+      `Match ${matchId} has changed since it was loaded (version ${expectedVersion}, now ` +
+        `${currentVersion}). Reload it and try again.`,
+    );
+  }
+}
+
 /** A rule from docs/specs/tournament-core.md that the operation would break. */
 export type Rule =
   | "TOURNAMENT_NOT_DRAFT"
@@ -48,7 +69,10 @@ export type Rule =
   | "PARTICIPANTS_UNSEEDED"
   | "STAGE_NOT_DRAFT"
   | "PREVIOUS_STAGE_NOT_COMPLETED"
-  | "STAGE_WARNINGS_NOT_ACCEPTED";
+  | "STAGE_WARNINGS_NOT_ACCEPTED"
+  | "MATCH_NOT_READY"
+  | "MATCH_NOT_IN_PROGRESS"
+  | "INVALID_SCORE";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";

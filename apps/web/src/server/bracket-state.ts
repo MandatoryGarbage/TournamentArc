@@ -10,6 +10,7 @@ import {
   type StageProblem,
 } from "@tournamentarc/bracket-engine";
 import type { BracketSide, Match, MatchStatus, Prisma } from "@tournamentarc/db";
+import { StaleMatchVersionError } from "./errors";
 import type { Tx } from "./operation";
 import { storedStages, toEngineFormat, type SeededParticipant, type StoredStages } from "./stage-checks";
 
@@ -280,14 +281,32 @@ export async function saveProgression(
     const row = bracket.rows.get(positionKey(position));
     if (!row) throw new Error(`${positionKey(position)} isn't stored, so it can't be updated`);
     const columns = toMatchColumns(state, bracket.seeds);
-    // The Tournament is locked, so the version can't have moved since loadBracket read it.
-    updated.push(
-      await tx.match.update({
-        where: { id: row.id, version: row.version },
-        data: { ...columns, ...reporting(state, columns, row), version: { increment: 1 } },
-      }),
-    );
+    updated.push(await writeMatch(tx, row, { ...columns, ...reporting(state, columns, row) }));
   }
 
   return [...inserted, ...updated];
+}
+
+/**
+ * Writes one Match only if its version is still `row.version`, and increments it (ADR-0001).
+ * Throws StaleMatchVersionError, writing nothing, if the Match has changed since `row` was read.
+ *
+ * Every operation that writes Matches holds its Tournament's lock (lockTournament) from before it
+ * reads them, so between operations this can't fail. It guards the rule "never overwrite a Match
+ * you haven't seen" in the database itself, so a write that skips the lock can't silently lose
+ * another Organizer's report.
+ */
+export async function writeMatch(
+  tx: Tx,
+  row: Pick<Match, "id" | "version">,
+  data: Omit<Prisma.MatchUncheckedUpdateManyInput, "version">,
+): Promise<Match> {
+  const [written] = await tx.match.updateManyAndReturn({
+    where: { id: row.id, version: row.version },
+    data: { ...data, version: { increment: 1 } },
+  });
+  if (written) return written;
+  const current = await tx.match.findUnique({ where: { id: row.id }, select: { version: true } });
+  if (!current) throw new Error(`Match ${row.id} was deleted while it was being written`);
+  throw new StaleMatchVersionError(row.id, row.version, current.version);
 }

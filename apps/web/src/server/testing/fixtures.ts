@@ -8,8 +8,11 @@ import type {
   TournamentStatus,
   User,
 } from "@tournamentarc/db";
-import { reportResult, type MatchState, type ReportedResult } from "@tournamentarc/bracket-engine";
-import { loadBracket, positionKey, saveProgression } from "../bracket-state";
+import type { MatchState } from "@tournamentarc/bracket-engine";
+import { loadBracket, positionKey } from "../bracket-state";
+import { reportResult } from "../matches";
+import { setSeeds } from "../seeds";
+import { defineStages } from "../stages";
 import { addStaff } from "../staff";
 import { createTournament } from "../tournaments";
 import { db } from "./db";
@@ -69,6 +72,41 @@ export async function enterParticipants(tournamentId: string, count: number): Pr
   });
 }
 
+export type StageInput = { name: string; cut: number | null; poolCount: number; defaultFirstTo: number };
+
+/**
+ * A Draft Tournament with `count` Participants seeded in the order entered ("Player 1" is Seed 1)
+ * and the given Stages. Returns the Stage ids in play order.
+ */
+export async function setUpSeeded(options: { format: Format; count: number; stages: StageInput[] }) {
+  const setup = await setUpTournament({ format: options.format });
+  const { tournament, admin } = setup;
+  const participants = await enterParticipants(tournament.id, options.count);
+  const { stages } = await defineStages(db, admin.id, {
+    tournamentId: tournament.id,
+    stages: options.stages,
+  });
+  await setSeeds(db, admin.id, {
+    tournamentId: tournament.id,
+    participantIds: participants.map((p) => p.id),
+  });
+  return { ...setup, participants, stageIds: stages.map((s) => s.id) };
+}
+
+/** `side round.position: A v B (status)`, with Participants by Entry Name, in Bracket order. */
+export async function describeMatches(tournamentId: string, poolIds?: string[]): Promise<string[]> {
+  const matches = await db.match.findMany({
+    where: { tournamentId, ...(poolIds && { poolId: { in: poolIds } }) },
+    include: { participantA: true, participantB: true },
+    orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
+  });
+  return matches.map(
+    (m) =>
+      `${m.side} ${m.round}.${m.position}: ${m.participantA?.entryName ?? "?"} v ` +
+      `${m.participantB?.entryName ?? "?"} (${m.status})`,
+  );
+}
+
 /**
  * Writes Stage rows directly, in play order, skipping the checks Define Stages runs. For Stages that
  * Define Stages would reject now, such as ones blocked by too few Participants.
@@ -89,16 +127,15 @@ export async function setTournamentStatus(tournamentId: string, status: Tourname
 }
 
 /**
- * Reports a result for every Match of Stage `stage` until none is left Ready, through the engine
- * and saveProgression, and marks the Stage Completed. A stand-in until Report result exists.
- * `decide` picks each result: by default Participant A wins every Match by the most it can.
+ * Reports a result for every Match of Stage `stage` with Report result, one at a time until none is
+ * left Ready, which completes the Stage. `decide` picks each Score from the Match as the engine
+ * sees it (Participants by Seed): by default Participant A wins every Match by the most it can.
  */
 export async function playStage(
   tournamentId: string,
   stage: number,
   reportedById: string,
-  decide: (match: MatchState) => ReportedResult = (m) => ({
-    outcome: "played",
+  decide: (match: MatchState) => { scoreA: number; scoreB: number } = (m) => ({
     scoreA: m.firstTo,
     scoreB: 0,
   }),
@@ -111,14 +148,12 @@ export async function playStage(
     );
     const next = bracket.matches.find((m) => m.status === "ready" && inStage.has(positionKey(m.position)));
     if (!next) break;
-    const progression = reportResult(bracket.running, bracket.matches, next.position, decide(next));
-    if (progression.status !== "ok") throw new Error(progression.message);
-    await saveProgression(db, bracket, progression, {
-      reportedBy: { position: next.position, userId: reportedById },
+    const row = bracket.rows.get(positionKey(next.position))!;
+    await reportResult(db, reportedById, {
+      tournamentId,
+      matchId: row.id,
+      version: row.version,
+      ...decide(next),
     });
   }
-  await db.stage.update({
-    where: { tournamentId_position: { tournamentId, position: stage } },
-    data: { status: "COMPLETED" },
-  });
 }
