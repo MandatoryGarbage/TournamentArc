@@ -22,7 +22,7 @@ export type StartStageInput = z.input<typeof startStageInput>;
 const version = z.number().int().nonnegative();
 const games = z.number().int().nonnegative();
 
-/** Call Match (Ready → In Progress) and Uncall Match (In Progress → Ready). */
+/** Call Match (Ready → In Progress). */
 export const callMatchInput = z.object({ tournamentId: id, matchId: id, version });
 export type CallMatchInput = z.input<typeof callMatchInput>;
 
@@ -35,3 +35,7 @@ export const reportResultInput = z.object({
   scoreB: games,
 });
 export type ReportResultInput = z.input<typeof reportResultInput>;
+
+/** Uncall Match (In Progress → Ready) takes the same input as Call Match. */
+export const uncallMatchInput = callMatchInput;
+export type UncallMatchInput = CallMatchInput;

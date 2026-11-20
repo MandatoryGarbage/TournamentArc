@@ -256,7 +256,7 @@ describe("reportResult", () => {
       });
     });
 
-    it("completes the Tournament when the final is won", async () => {
+    it("completes the Tournament when its last Round's Match is won", async () => {
       const { tournament, organizer, stageIds, match } = await setUpStarted({
         format: "SINGLE_ELIMINATION",
         count: 4,
@@ -339,6 +339,9 @@ describe("reportResult", () => {
 
   describe("concurrency", () => {
     // Separate clients, so the reports run on separate connections, as from separate Organizers.
+    // They really do overlap: with the FOR UPDATE removed from lockTournament, the first test fails
+    // with StaleMatchVersionError on a next Match (the version check refusing to overwrite), instead
+    // of both reports landing. With the lock they queue and both land.
     const clients = Array.from({ length: 4 }, () => createPrismaClient(testDatabaseUrl()));
     afterAll(() => Promise.all(clients.map((c) => c.$disconnect())));
 

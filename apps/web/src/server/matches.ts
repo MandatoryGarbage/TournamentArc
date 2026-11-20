@@ -6,8 +6,10 @@ import {
 import type { Match, MatchStatus, Stage } from "@tournamentarc/db";
 import {
   callMatchInput,
+  uncallMatchInput,
   reportResultInput,
   type CallMatchInput,
+  type UncallMatchInput,
   type ReportResultInput,
 } from "@tournamentarc/shared";
 import { loadBracket, saveProgression, toMatchState, writeMatch, type LoadedBracket } from "./bracket-state";
@@ -71,8 +73,8 @@ export async function callMatch(db: Db, actingUserId: string, input: CallMatchIn
  * StaleMatchVersionError if the Match has changed since `version`, and with MATCH_NOT_IN_PROGRESS
  * unless it's In Progress.
  */
-export async function uncallMatch(db: Db, actingUserId: string, input: CallMatchInput): Promise<Match> {
-  const { tournamentId, matchId, version } = parseInput(callMatchInput, input);
+export async function uncallMatch(db: Db, actingUserId: string, input: UncallMatchInput): Promise<Match> {
+  const { tournamentId, matchId, version } = parseInput(uncallMatchInput, input);
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const match = await findMatch(tx, tournamentId, matchId, version);
@@ -185,15 +187,24 @@ async function saveCompletion(
       }
     }
     if (stage.status === "completed" && was.status !== "completed") {
-      completedStages.push(
-        await tx.stage.update({ where: { id: stored.id }, data: { status: "COMPLETED" } }),
-      );
+      // Only a Started Stage can complete: anything else means the stored status has drifted.
+      const [completed] = await tx.stage.updateManyAndReturn({
+        where: { id: stored.id, status: "STARTED" },
+        data: { status: "COMPLETED" },
+      });
+      if (!completed) throw new Error(`${stored.name} completed but wasn't stored as Started`);
+      completedStages.push(completed);
     }
   }
 
   const tournamentCompleted = after.completed && !before.completed;
   if (tournamentCompleted) {
-    await tx.tournament.update({ where: { id: bracket.tournamentId }, data: { status: "COMPLETED" } });
+    const { count } = await tx.tournament.updateMany({
+      where: { id: bracket.tournamentId, status: "STARTED" },
+      data: { status: "COMPLETED" },
+    });
+    if (count === 0)
+      throw new Error(`Tournament ${bracket.tournamentId} completed but wasn't stored as Started`);
   }
   return { completedPoolIds, completedStages, tournamentCompleted };
 }
