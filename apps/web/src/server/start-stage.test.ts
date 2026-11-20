@@ -9,47 +9,14 @@ import { defineStages } from "./stages";
 import { startStage } from "./start-stage";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
-import { enterParticipants, playStage, setUpTournament } from "./testing/fixtures";
+import {
+  describeMatches,
+  enterParticipants,
+  playStage,
+  setUpSeeded,
+  setUpTournament,
+} from "./testing/fixtures";
 import { editTournamentSettings } from "./tournaments";
-
-type StageInput = { name: string; cut: number | null; poolCount: number; defaultFirstTo: number };
-
-/**
- * A Draft Tournament with `count` Participants seeded in the order entered ("Player 1" is Seed 1)
- * and the given Stages. Returns the Stage ids in play order.
- */
-async function setUpSeeded(options: {
-  format: "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
-  count: number;
-  stages: StageInput[];
-}) {
-  const setup = await setUpTournament({ format: options.format });
-  const { tournament, admin } = setup;
-  const participants = await enterParticipants(tournament.id, options.count);
-  const { stages } = await defineStages(db, admin.id, {
-    tournamentId: tournament.id,
-    stages: options.stages,
-  });
-  await setSeeds(db, admin.id, {
-    tournamentId: tournament.id,
-    participantIds: participants.map((p) => p.id),
-  });
-  return { ...setup, participants, stageIds: stages.map((s) => s.id) };
-}
-
-/** `side round.position: A v B (status)`, with Participants by Entry Name, in Bracket order. */
-async function describeMatches(tournamentId: string, poolIds?: string[]): Promise<string[]> {
-  const matches = await db.match.findMany({
-    where: { tournamentId, ...(poolIds && { poolId: { in: poolIds } }) },
-    include: { participantA: true, participantB: true },
-    orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
-  });
-  return matches.map(
-    (m) =>
-      `${m.side} ${m.round}.${m.position}: ${m.participantA?.entryName ?? "?"} v ` +
-      `${m.participantB?.entryName ?? "?"} (${m.status})`,
-  );
-}
 
 const singleStage = [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }];
 const poolsThenTop4 = [
@@ -277,9 +244,7 @@ describe("startStage", () => {
       await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! });
       // Seed 5 beats Seed 4. Everyone else wins as the higher Seed.
       await playStage(tournament.id, 1, admin.id, (m) =>
-        m.participantA === 4
-          ? { outcome: "played", scoreA: 0, scoreB: 2 }
-          : { outcome: "played", scoreA: 2, scoreB: 1 },
+        m.participantA === 4 ? { scoreA: 0, scoreB: 2 } : { scoreA: 2, scoreB: 1 },
       );
 
       const result = await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[1]! });
