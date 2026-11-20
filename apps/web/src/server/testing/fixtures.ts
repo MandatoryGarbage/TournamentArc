@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  BracketSide,
   Format,
   Participant,
   Player,
@@ -14,7 +15,8 @@ import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";
 import { defineStages } from "../stages";
 import { addStaff } from "../staff";
-import { createTournament } from "../tournaments";
+import { startStage } from "../start-stage";
+import { createTournament, editTournamentSettings } from "../tournaments";
 import { db } from "./db";
 
 // Builders for integration tests. Every row gets a unique name or email, so tests never collide.
@@ -156,4 +158,30 @@ export async function playStage(
       ...decide(next),
     });
   }
+}
+
+/**
+ * Like setUpSeeded, with Stage 1 started (and Grand Finals Reset set first, if given). `match` reads
+ * the stored Match at a position in the Bracket, as it is now.
+ */
+export async function setUpStartedStage(options: {
+  format: Format;
+  count: number;
+  stages: StageInput[];
+  grandFinalsReset?: boolean;
+}) {
+  const setup = await setUpSeeded(options);
+  const { tournament, admin, stageIds } = setup;
+  if (options.grandFinalsReset !== undefined) {
+    await editTournamentSettings(db, admin.id, {
+      tournamentId: tournament.id,
+      grandFinalsReset: options.grandFinalsReset,
+    });
+  }
+  await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! });
+  const match = (side: BracketSide, round: number, position: number) =>
+    db.match.findUniqueOrThrow({
+      where: { tournamentId_side_round_position: { tournamentId: tournament.id, side, round, position } },
+    });
+  return { ...setup, match };
 }
