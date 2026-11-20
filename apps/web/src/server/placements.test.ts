@@ -173,6 +173,15 @@ describe("storing Placements when the Tournament completes", () => {
       { participantId: seed3!.id, number: 3, byDq: false },
     ]);
     expect(await storedPlacements(tournament.id)).toEqual(await enginePlacements(tournament.id));
+    // reportDq doesn't store completion, which Report result and the DQ operations do.
+    await setTournamentStatus(tournament.id, "COMPLETED");
+    expect(
+      (await placementsForTournament(db, { tournamentId: tournament.id })).map((p) => [p.number, p.byDq]),
+    ).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+    ]);
   });
 
   it("replaces the stored Placements when run again, and clears them if the Tournament is no longer complete", async () => {

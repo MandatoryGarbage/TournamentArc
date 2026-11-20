@@ -15,6 +15,12 @@ import { parseInput, type Db, type Tx } from "./operation";
 // every Tournament's Bracket.
 
 /**
+ * The reads run in one repeatable-read transaction, so a Tournament's status and its Placements come
+ * from one snapshot even if Prisma splits the query, and a correction can't change them in between.
+ */
+const snapshot = { isolationLevel: "RepeatableRead" } as const;
+
+/**
  * Replaces the Tournament's stored Placements with the engine's, for `matches` (every Match of the
  * Tournament, as they now are). While the Tournament isn't complete it stores none. Running it again
  * on the same Matches gives the same rows, so it's safe to call after any write that might complete
@@ -62,17 +68,21 @@ export async function placementsForTournament(
 ): Promise<TournamentPlacement[]> {
   const { tournamentId } = parseInput(tournamentPlacementsInput, input);
 
-  const tournament = await db.tournament.findUnique({
-    where: { id: tournamentId },
-    select: {
-      status: true,
-      participants: {
-        where: { placement: { isNot: null } },
-        select: { id: true, playerId: true, entryName: true, placement: true },
-        orderBy: [{ placement: { number: "asc" } }, { seed: "asc" }],
-      },
-    },
-  });
+  const tournament = await db.$transaction(
+    (tx) =>
+      tx.tournament.findUnique({
+        where: { id: tournamentId },
+        select: {
+          status: true,
+          participants: {
+            where: { placement: { isNot: null } },
+            select: { id: true, playerId: true, entryName: true, placement: true },
+            orderBy: [{ placement: { number: "asc" } }, { seed: "asc" }],
+          },
+        },
+      }),
+    snapshot,
+  );
   if (!tournament) throw new NotFoundError("Tournament", tournamentId);
   if (tournament.status !== "COMPLETED") return [];
 
@@ -109,29 +119,33 @@ export interface PlayerPlacement {
 export async function placementsForPlayer(db: Db, input: PlayerPlacementsInput): Promise<PlayerPlacement[]> {
   const { playerId } = parseInput(playerPlacementsInput, input);
 
-  const player = await db.player.findUnique({
-    where: { id: playerId },
-    select: {
-      participants: {
-        where: { placement: { isNot: null }, tournament: { status: "COMPLETED" } },
+  const player = await db.$transaction(
+    (tx) =>
+      tx.player.findUnique({
+        where: { id: playerId },
         select: {
-          id: true,
-          entryName: true,
-          placement: true,
-          tournament: {
+          participants: {
+            where: { placement: { isNot: null }, tournament: { status: "COMPLETED" } },
             select: {
               id: true,
-              name: true,
-              format: true,
-              title: { select: { id: true, name: true } },
-              _count: { select: { participants: true } },
+              entryName: true,
+              placement: true,
+              tournament: {
+                select: {
+                  id: true,
+                  name: true,
+                  format: true,
+                  title: { select: { id: true, name: true } },
+                  _count: { select: { participants: true } },
+                },
+              },
             },
+            orderBy: [{ tournament: { createdAt: "asc" } }, { tournamentId: "asc" }],
           },
         },
-        orderBy: [{ tournament: { createdAt: "asc" } }, { tournamentId: "asc" }],
-      },
-    },
-  });
+      }),
+    snapshot,
+  );
   if (!player) throw new NotFoundError("Player", playerId);
 
   return player.participants.map(({ tournament, placement, ...p }) => ({
