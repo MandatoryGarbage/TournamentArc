@@ -15,6 +15,7 @@ import {
 import { loadBracket, saveProgression, toMatchState, writeMatch, type LoadedBracket } from "./bracket-state";
 import { NotFoundError, RuleViolationError, StaleMatchVersionError } from "./errors";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
+import { storePlacements } from "./placements";
 
 // Running Matches (spec §3.2): Call Match, Uncall Match and Report result.
 //
@@ -161,6 +162,7 @@ export async function reportResult(
     });
     const after = tournamentProgress(bracket.running, progression.matches);
     const completion = await saveCompletion(tx, bracket, before, after);
+    if (completion.tournamentCompleted) await storePlacements(tx, bracket, progression.matches);
 
     return { match: matches.find((m) => m.id === row.id)!, matches, ...completion };
   });

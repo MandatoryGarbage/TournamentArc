@@ -283,11 +283,16 @@ model Match {
   @@index([reportedById])
 }
 
-/// A Participant's finishing position. Derived from Match results; stored once the Tournament completes.
+/// A Participant's finishing position. Derived from Match results; stored once the Tournament
+/// completes, and replaced if it completes again after a correction. A Participant who never played
+/// a Match gets no Placement, so has no row.
 model Placement {
-  participantId String @id
+  participantId String  @id
   /// 1 + the number of Participants who finished above this Participant's Round.
   number        Int
+  /// Whether the Match that decided it was a DQ: the one the Participant was knocked out in, or for
+  /// the Tournament winner, the one that decided the Tournament. Rankings can leave these out.
+  byDq          Boolean
 
   participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
 }
