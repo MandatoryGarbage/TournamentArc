@@ -1,6 +1,7 @@
 import {
   reportResult as engineReportResult,
   tournamentProgress,
+  type MatchState,
   type ReportedResult,
   type TournamentProgress,
 } from "@tournamentarc/bracket-engine";
@@ -25,6 +26,7 @@ import {
 } from "./bracket-state";
 import { NotFoundError, RuleViolationError, StaleMatchVersionError } from "./errors";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
+import { storePlacements } from "./placements";
 
 // Running Matches (spec §3.2): Call Match, Uncall Match, Report result and DQ in a Match.
 //
@@ -221,7 +223,7 @@ async function applyReport(
     reportedBy: { position, userId: actingUserId },
   });
   const after = tournamentProgress(bracket.running, progression.matches);
-  const completion = await saveCompletion(tx, bracket, before, after);
+  const completion = await saveCompletion(tx, bracket, before, after, progression.matches);
 
   return { match: matches.find((m) => m.id === row.id)!, matches, ...completion };
 }
@@ -241,14 +243,19 @@ export async function loadStartedBracket(tx: Tx, tournamentId: string): Promise<
 }
 
 /**
- * Stores what the report completed. Pool completion is derived, so only Stages and the Tournament
- * have a status to update. Placements are stored separately.
+ * Stores what a report or correction completed. Pool completion is derived, so only Stages and the
+ * Tournament have a status to update. `matches` is every Match state after the write.
+ *
+ * Placements are kept in step whenever the Tournament was or is complete: stored when it completes,
+ * deleted when a correction reopens it, and recomputed when a correction leaves it complete (a new
+ * winner, or a DQ undone). storePlacements replaces them, so this is the one place they're written.
  */
 export async function saveCompletion(
   tx: Tx,
   bracket: LoadedBracket,
   before: TournamentProgress,
   after: TournamentProgress,
+  matches: readonly MatchState[],
 ): Promise<Omit<ReportResultResult, "match" | "matches">> {
   const completedPoolIds: string[] = [];
   const completedStages: Stage[] = [];
@@ -280,5 +287,6 @@ export async function saveCompletion(
     if (count === 0)
       throw new Error(`Tournament ${bracket.tournamentId} completed but wasn't stored as Started`);
   }
+  if (before.completed || after.completed) await storePlacements(tx, bracket, matches);
   return { completedPoolIds, completedStages, tournamentCompleted };
 }

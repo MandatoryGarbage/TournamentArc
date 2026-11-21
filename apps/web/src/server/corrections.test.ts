@@ -26,6 +26,12 @@ const report = (userId: string, match: Match, scoreA: number, scoreB: number) =>
 const preview = (userId: string, match: Match) =>
   correctionPreview(db, userId, { tournamentId: match.tournamentId, matchId: match.id });
 
+/** The Tournament's stored Placements by Participant id: the number, with " DQ" if a DQ decided it. */
+async function storedPlacements(tournamentId: string): Promise<Record<string, string>> {
+  const rows = await db.placement.findMany({ where: { participant: { tournamentId } } });
+  return Object.fromEntries(rows.map((p) => [p.participantId, `${p.number}${p.byDq ? " DQ" : ""}`]));
+}
+
 const confirmationOf = (matches: Match[]) => matches.map((m) => ({ matchId: m.id, version: m.version }));
 
 /** Corrects the Match as it is now to a played Score, confirming `confirmedClears` if given. */
@@ -327,6 +333,86 @@ describe("correctResult", () => {
       expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).status).toBe(
         "STARTED",
       );
+    });
+
+    describe("stored Placements", () => {
+      it("are deleted when a correction sends the Tournament back to Started", async () => {
+        const { tournament, organizer, match } = await setUpResetPlayed();
+        expect(Object.keys(await storedPlacements(tournament.id))).toHaveLength(4);
+        const first = await match("WINNERS", 1, 1);
+        const { clears } = await preview(organizer.id, first);
+
+        await correct(organizer.id, first, 0, 2, clears);
+
+        expect(await storedPlacements(tournament.id)).toEqual({});
+      });
+
+      it("are stored when the corrected result completes the Tournament", async () => {
+        const setup = await setUpStartedStage({
+          format: "DOUBLE_ELIMINATION",
+          count: 4,
+          stages: singleStage,
+        });
+        const { tournament, organizer, match } = setup;
+        // The Losers Bracket Participant wins Grand Finals, so the Reset is created but not played.
+        await playStage(tournament.id, 1, organizer.id, (m) =>
+          m.position.side === "grandFinals"
+            ? { scoreA: 0, scoreB: m.firstTo }
+            : { scoreA: m.firstTo, scoreB: 0 },
+        );
+        const grandFinals = await match("GRAND_FINALS", 1, 1);
+        expect(await storedPlacements(tournament.id)).toEqual({});
+        const { clears } = await preview(organizer.id, grandFinals);
+
+        // Corrected, the Winners Bracket Participant wins Grand Finals, which completes the Tournament.
+        const result = await correct(organizer.id, grandFinals, 2, 0, clears);
+
+        expect(result.tournamentCompleted).toBe(true);
+        const placements = await storedPlacements(tournament.id);
+        expect(placements[grandFinals.participantAId!]).toBe("1");
+        expect(placements[grandFinals.participantBId!]).toBe("2");
+      });
+
+      it("are recomputed when a correction changes the winner of a Tournament that stays Completed", async () => {
+        const { tournament, organizer, reset } = await setUpResetPlayed();
+        expect(await storedPlacements(tournament.id)).toMatchObject({
+          [reset.participantAId!]: "1",
+          [reset.participantBId!]: "2",
+        });
+
+        const result = await correct(organizer.id, reset, 0, 2);
+
+        expect(result).toMatchObject({ winnerChanged: true, tournamentReopened: false });
+        expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).status).toBe(
+          "COMPLETED",
+        );
+        expect(await storedPlacements(tournament.id)).toMatchObject({
+          [reset.participantAId!]: "2",
+          [reset.participantBId!]: "1",
+        });
+      });
+
+      it("are recomputed when a DQ in a Completed Tournament is undone", async () => {
+        const { tournament, organizer, participants, match } = await setUpStartedStage({
+          format: "SINGLE_ELIMINATION",
+          count: 4,
+          stages: singleStage,
+        });
+        const first = await match("WINNERS", 1, 1);
+        const { match: dqd } = await dqInMatch(db, organizer.id, {
+          tournamentId: tournament.id,
+          matchId: first.id,
+          version: first.version,
+          dqParticipantId: participants[3]!.id,
+        });
+        await playStage(tournament.id, 1, organizer.id);
+        // Player 4 never played a Match, so gets no Placement.
+        expect(await storedPlacements(tournament.id)).not.toHaveProperty(participants[3]!.id);
+
+        await correct(organizer.id, dqd, 2, 1);
+
+        expect(await storedPlacements(tournament.id)).toMatchObject({ [participants[3]!.id]: "3" });
+      });
     });
   });
 

@@ -148,7 +148,7 @@ export async function correctResult(
       reportedBy: { position, userId: actingUserId },
     });
     const after = tournamentProgress(bracket.running, correction.matches);
-    const completion = await saveCompletion(tx, bracket, before, after);
+    const completion = await saveCompletion(tx, bracket, before, after, correction.matches);
     const reopening = await saveReopening(tx, bracket, before, after);
 
     return {
