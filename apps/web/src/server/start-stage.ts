@@ -8,6 +8,12 @@ import {
   StagesBlockedError,
   StageWarningsNotAcceptedError,
 } from "./errors";
+import {
+  livePublisher,
+  publishAfterCommit,
+  startStageEvents,
+  type LiveUpdatePublisher,
+} from "./live-updates";
 import { lockTournament, parseInput, type Db } from "./operation";
 
 export interface StartStageResult {
@@ -34,15 +40,18 @@ const previousStageNotCompleted = (position: number) =>
  * problems are rejected with StagesBlockedError, and warnings with StageWarningsNotAcceptedError
  * unless the Admin passes `acceptWarnings`. Starting Stage 1 starts the Tournament, which locks its
  * Participants, Seeds and Stage definitions, since every setup operation needs the Tournament in Draft.
+ *
+ * After commit, publishes `stage.started` and a `match.updated` for each of its Matches.
  */
 export async function startStage(
   db: Db,
   actingUserId: string,
   input: StartStageInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<StartStageResult> {
   const { tournamentId, stageId, acceptWarnings } = parseInput(startStageInput, input);
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
 
     const stage = await tx.stage.findFirst({ where: { id: stageId, tournamentId } });
@@ -96,4 +105,6 @@ export async function startStage(
 
     return { stage: started, matches, acceptedWarnings };
   });
+  await publishAfterCommit(publisher, startStageEvents(tournamentId, result));
+  return result;
 }

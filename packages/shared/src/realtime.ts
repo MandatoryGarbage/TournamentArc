@@ -10,3 +10,116 @@ export const joinTournamentPayload = z.object({
   tournamentId: z.string().min(1),
 });
 export type JoinTournamentPayload = z.infer<typeof joinTournamentPayload>;
+
+// Live-update events (docs/specs/tournament-core.md §3.4, ADR-0001 "Live-update flow"). The web app
+// publishes each one to `liveUpdatesChannel` in Redis after its transaction commits. The realtime
+// service validates it with `liveUpdateEvent` and emits it to `tournamentRoom(tournamentId)` under
+// its `type` as the Socket.IO event name. Rooms are public, so events carry no User ids.
+
+/** The Redis channel the web app publishes live-update events to, one JSON event per message. */
+export const liveUpdatesChannel = "tournamentarc:live-updates";
+
+const id = z.string().min(1);
+const timestamp = z.iso.datetime();
+
+/** A Match as live updates carry it. */
+export const liveMatch = z.object({
+  id,
+  poolId: id,
+  side: z.enum(["WINNERS", "LOSERS", "GRAND_FINALS"]),
+  round: z.number().int(),
+  position: z.number().int(),
+  participantAId: id.nullable(),
+  participantBId: id.nullable(),
+  status: z.enum(["PENDING", "READY", "IN_PROGRESS", "COMPLETED"]),
+  firstTo: z.number().int().positive(),
+  winnerId: id.nullable(),
+  outcome: z.enum(["PLAYED", "DQ"]).nullable(),
+  scoreA: z.number().int().nonnegative().nullable(),
+  scoreB: z.number().int().nonnegative().nullable(),
+  dqParticipantId: id.nullable(),
+  reportedAt: timestamp.nullable(),
+  /**
+   * The Match's optimistic-locking version (ADR-0001). Events from different operations can arrive
+   * out of order, so a client keeps whichever copy of a Match has the highest version.
+   */
+  version: z.number().int().nonnegative(),
+});
+export type LiveMatch = z.infer<typeof liveMatch>;
+
+/** A Stage as live updates carry it. */
+export const liveStage = z.object({
+  id,
+  position: z.number().int().positive(),
+  name: z.string(),
+  status: z.enum(["DRAFT", "STARTED", "COMPLETED"]),
+});
+export type LiveStage = z.infer<typeof liveStage>;
+
+/** A Participant as live updates carry it. */
+export const liveParticipant = z.object({
+  id,
+  entryName: z.string(),
+  seed: z.number().int().positive().nullable(),
+  /** When they were DQ'd from the Tournament, or null if they aren't. */
+  tournamentDqAt: timestamp.nullable(),
+});
+export type LiveParticipant = z.infer<typeof liveParticipant>;
+
+/**
+ * A Match's Participants, status or result changed. A correction emits one for every Match it
+ * affected. `removed` is set when the Match no longer exists: Grand Finals Reset, once a correction
+ * means Grand Finals no longer calls for it. `match` is then the Match as it was, at the version a
+ * client already has, so a removal applies whatever the version.
+ */
+export const matchUpdatedEvent = z.object({
+  type: z.literal("match.updated"),
+  tournamentId: id,
+  match: liveMatch,
+  removed: z.boolean(),
+});
+
+/** A Pool's Qualifiers are known. */
+export const poolCompletedEvent = z.object({
+  type: z.literal("pool.completed"),
+  tournamentId: id,
+  poolId: id,
+});
+
+/** A Stage started. Its Matches follow as `match.updated` events. */
+export const stageStartedEvent = z.object({
+  type: z.literal("stage.started"),
+  tournamentId: id,
+  stage: liveStage,
+});
+
+/** Every Pool in a Stage is complete. */
+export const stageCompletedEvent = z.object({
+  type: z.literal("stage.completed"),
+  tournamentId: id,
+  stage: liveStage,
+});
+
+/** The Tournament's last Stage completed. */
+export const tournamentCompletedEvent = z.object({
+  type: z.literal("tournament.completed"),
+  tournamentId: id,
+});
+
+/** DQ from the Tournament was applied to a Participant, or undone. */
+export const participantUpdatedEvent = z.object({
+  type: z.literal("participant.updated"),
+  tournamentId: id,
+  participant: liveParticipant,
+});
+
+export const liveUpdateEvent = z.discriminatedUnion("type", [
+  matchUpdatedEvent,
+  poolCompletedEvent,
+  stageStartedEvent,
+  stageCompletedEvent,
+  tournamentCompletedEvent,
+  participantUpdatedEvent,
+]);
+export type LiveUpdateEvent = z.infer<typeof liveUpdateEvent>;
+export type LiveUpdateEventType = LiveUpdateEvent["type"];

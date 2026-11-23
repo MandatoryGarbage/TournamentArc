@@ -12,7 +12,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # The web app's integration tests need Postgres. Same image and credentials as docker-compose.yml.
+    # The web app's integration tests need Postgres and Redis. Same images and credentials as docker-compose.yml.
     services:
       postgres:
         image: postgres:18-alpine
@@ -27,8 +27,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql://tournamentarc:tournamentarc@localhost:5432/tournamentarc
+      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v5
 
