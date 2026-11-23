@@ -108,3 +108,20 @@ export type ShuffleSeedsInput = z.input<typeof shuffleSeedsInput>;
 
 export const previewBracketInput = z.object({ tournamentId: id });
 export type PreviewBracketInput = z.input<typeof previewBracketInput>;
+
+/** Player type-ahead (docs/specs/ui-core.md §5.4): Players whose name matches `query`. */
+export const searchPlayersInput = z.object({
+  tournamentId: id,
+  query: name,
+  /** How many Players to return at most. */
+  limit: z.number().int().min(1).max(20).default(10),
+});
+export type SearchPlayersInput = z.input<typeof searchPlayersInput>;
+
+/** One Player offered by the type-ahead. */
+export interface PlayerSearchResult {
+  playerId: string;
+  name: string;
+  /** Whether this Player is already a Participant in the Tournament searched from. */
+  isParticipant: boolean;
+}

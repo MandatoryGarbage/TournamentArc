@@ -1,0 +1,190 @@
+# Spec: Events
+
+- **Status:** Draft
+- **Date:** 2026-11-23
+- **Vocabulary:** every capitalised term is defined in [`CONTEXT.md`](../../CONTEXT.md).
+- **Builds on:** [Tournament core](tournament-core.md), [UI core](ui-core.md) (this spec replaces its §9 "Later: Events")
+
+An Event is a collection of Tournaments run together, such as a monthly with five or six Tournaments across different Titles. This spec covers what an Event is, who runs it, how Players enter it, and its pages. Everything about a single Tournament inside an Event works as in the Tournament core and UI core specs unless this spec says otherwise.
+
+## 1. Scope
+
+**In scope:** creating, editing, publishing and deleting an Event; its branding; Event staff; Registrations, as far as they're shaped by Events; the Event page, the URLs under `/e/{event}` and moving between an Event's Tournaments; Placements across an Event.
+
+**Deferred** (each needs its own requirements session):
+
+| Item                                    | Notes                                                                                                                                                                                         |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Registration and check-in**           | How Players register themselves: opening and closing, caps, waitlists, check-in, adding Participants in bulk. Covers standalone Tournaments as well as Events. §5 is the part that's settled. |
+| **Entry fees**                          | Some Events charge one. It will limit when a Player can change their Registration (§5.2).                                                                                                     |
+| **Scheduling conflict resolver**        | See §8 for what's settled. Brings Tournament start times, a number of setups per Tournament, and Match-length estimates.                                                                      |
+| **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                                                                         |
+| **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                                                                         |
+| **Deleting Tournaments**                | Not specced anywhere yet.                                                                                                                                                                     |
+
+**Not supported:** anything combined across an Event's Tournaments, such as points, standings or an Event champion. Rankings are a separate, later feature.
+
+## 2. The Event
+
+### 2.1 Fields
+
+- **Name.**
+- **Slug:** suggested from the name, unique among Events, editable only while the Event is Unpublished.
+- **Start date** and optional **end date** (for weekend Events). Dates only, no times.
+- **Location:** free text.
+- **Description:** optional, short.
+- **Branding** (§2.2).
+
+An Event has no Title, Format or First To. Those stay on each Tournament. Two Tournaments in an Event can share a Title (for example SF6 and an SF6 amateur bracket).
+
+### 2.2 Branding
+
+- A **banner image**, a **main color** and an **accent color**.
+- No contrast checks: Admins choose, see the result and change it if it doesn't look good. Light and dark themes both use the chosen colors.
+- Applies to **public pages only**: the Event page and every public page of its Tournaments. Staff screens (`/manage`) are never branded.
+- The banner is the Event's image in link previews (Open Graph), for the Event page and its Tournaments' pages.
+
+### 2.3 Published and Unpublished
+
+- A new Event is **Unpublished**: it's being set up and hasn't been announced. Its pages are a **404** for anyone who isn't staff of the Event or of one of its Tournaments.
+- An Event Admin **Publishes** it to announce it. Registration (once built) opens only on a Published Event.
+- An Unpublished Event's Tournaments can't be seen, whatever their own state. **Publishing a Tournament, or starting its Stage 1, publishes its Event automatically.**
+- An Event can go back to Unpublished only while none of its Tournaments is Published.
+- A Published Event can hold Unpublished Tournaments, for example a side bracket added late. They stay hidden until they're Published.
+
+### 2.4 Status
+
+Never set or stored. It's worked out from the Event's Tournaments:
+
+- **Upcoming:** none of its Tournaments has started.
+- **In Progress:** at least one has started and not all are Completed.
+- **Completed:** every Tournament in it is Completed.
+
+It's shown as a badge and used for ordering on Home (§6.4). It never gates an action.
+
+### 2.5 Operations
+
+| Operation                            | Who                                                 | Rules                                                                                                                                                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Create Event**                     | any User                                            | The creator becomes its first Event Admin. It starts Unpublished.                                                                                                                                                                                                        |
+| **Edit Event**                       | Event Admin                                         | Any time. The slug only while Unpublished.                                                                                                                                                                                                                               |
+| **Publish / Unpublish**              | Event Admin                                         | §2.3.                                                                                                                                                                                                                                                                    |
+| **Create a Tournament in the Event** | Event Admin                                         | The usual fields (UI core §5.1). It starts Unpublished. Its slug must be unique within the Event.                                                                                                                                                                        |
+| **Move a Tournament in**             | Event Admin who is also an Admin of that Tournament | The Tournament must be standalone and Unpublished. If its slug is taken in the Event, the move asks for a new one. Registrations follow (§5.3).                                                                                                                          |
+| **Move a Tournament out**            | Event Admin                                         | The Tournament must be Unpublished. It needs an Admin of its own afterwards: if it has none, the move asks which Event Admin stays on as its Admin, defaulting to the person moving it. Its slug must be free among standalone Tournaments. Registrations follow (§5.3). |
+| **Delete Event**                     | Event Admin                                         | Only while Unpublished, and only once every Tournament has been moved out.                                                                                                                                                                                               |
+
+Because Tournaments only move while Unpublished, no shared link ever changes.
+
+## 3. Staff
+
+### 3.1 Roles
+
+- **Event Admin:** an Admin of every Tournament in the Event, including ones added later, and the only role that manages the Event itself (§2.5, §3.2).
+- **Event Organizer:** an Organizer of every Tournament in the Event. Meant for floating bracket runners.
+- **Tournament staff** (Admin, Organizer) work as in the Tournament core and only cover their Tournament.
+- An Event role **can't be narrowed** to some of the Event's Tournaments. Someone who should run only some of them gets Tournament roles in those instead.
+
+### 3.2 Holding several roles
+
+- A User can hold an Event role and a Tournament role at the same time. Both are stored. In a given Tournament, the **higher one applies**.
+- The staff list shows both, for example "Event Organizer · Admin here".
+- Removing one leaves the other.
+
+### 3.3 Invites and removal
+
+- **Event Staff Invites:** an Event Admin creates an invite for Event Admin or Event Organizer from the Event dashboard. Same rules as Tournament Staff Invites (UI core §5.7): single use, expires after 7 days, can be revoked, Discord sign-in.
+- An Event Admin can also create Tournament invites for any of the Event's Tournaments, as an Admin of each.
+- An Event always has **at least one Event Admin**. A Tournament in an Event needs no Admin of its own, because its Event Admins count.
+- Removing an Event role takes effect in every Tournament at once, including while they run. Any Tournament role the User holds stays.
+
+## 4. Who sees what
+
+| URL                         | Who                                                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/e/{event}`                | Anyone once the Event is Published. Before that, staff of the Event or of any of its Tournaments. Tournament-only staff see only their own Tournament on it. |
+| `/e/{event}/manage`         | Event Admins. Event Organizers can open it to see the Players list but can't change anything. Tournament-only staff get a 404.                               |
+| `/e/{event}/{tournament}/…` | As for a standalone Tournament (UI core §3), and hidden while the Event is Unpublished.                                                                      |
+
+## 5. Registrations
+
+Only the parts that Events decide. How Players register themselves is deferred (§1).
+
+### 5.1 What a Registration is
+
+- One **Registration** per Player per Event, listing every Tournament of the Event that Player has entered. Each listed Tournament has exactly one Participant for that Player, with its own Entry Name (defaulting to the Player's name) and Seed.
+- It **belongs to the Player**, not to a User. If the Player is linked to a User, that User manages it. A Player created by an Admin typing a name has a Registration with no User behind it, and linking Players to Users stays deferred.
+
+### 5.2 Changing it
+
+- Tournaments can be added to or dropped from a Registration while each Tournament is in Draft. Dropping one removes that Participant only.
+- Once a Tournament starts, its Participants are locked (Tournament core §4.2), and only DQ from the Tournament applies.
+- An entry fee will restrict this later (§1).
+- A Registration with no Tournaments left is removed.
+
+### 5.3 How Registrations are created
+
+- **The Player registers** (deferred flow).
+- **An Admin adds a Participant** to one of the Event's Tournaments (UI core §5.4). This creates the Player's Registration, or adds the Tournament to it.
+- **A Tournament is moved in:** each Participant's Tournament is added to their Player's Registration, which is created if needed.
+- **A Tournament is moved out:** it's removed from every Registration, and its Participants stay in the Tournament untouched. Registrations left empty are removed.
+
+So every Participant in one of an Event's Tournaments has a Registration.
+
+## 6. Pages and navigation
+
+### 6.1 URLs
+
+| URL                                               | Page                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| `/e/{event}`                                      | Event page (§6.2)                                          |
+| `/e/{event}/manage`                               | Event dashboard (§6.3)                                     |
+| `/e/{event}/{tournament}` and everything under it | The same pages as `/t/{tournament}/…`, including `/manage` |
+
+- Tournament slugs are unique within their Event. `manage` is reserved.
+- Standalone Tournaments stay at `/t/{tournament}`.
+
+### 6.2 The Event page
+
+From top to bottom:
+
+1. **Header:** banner, name, dates, location, description and status.
+2. **Tournaments:** a card for each Published Tournament, with Title, Format, status and number of Participants. While it's running, the card shows where it is, for example "Top 8 · 3 on now". Once it's Completed, the card shows its top 8 Placements.
+3. **Players:** one row per Registration, with the Player's name and the Tournaments they entered. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
+4. **Register:** once self-registration exists.
+
+It updates live from its Tournaments' live updates.
+
+### 6.3 The Event dashboard
+
+Sections for **Settings** (§2.1), **Branding** (§2.2), **Tournaments** (create, move in, move out, and each one's status, linking to its `/manage`), **Staff** (§3) and **Players** (Registrations). Like Tournament setup, each section saves on its own and isn't live.
+
+### 6.4 Navigation
+
+- **A Tournament page inside an Event** uses the Event's branding. Its header links back to the Event ("FGC Monthly #12 › SF6"), and a **switcher** jumps to the Event's other Published Tournaments. Otherwise it's the same as a standalone Tournament page.
+- **Staff:** the `/manage` navigation (UI core §4) has a **Tournament switcher** for staff with roles in more than one of the Event's Tournaments. It opens the same screen (Queue, Bracket, Participants, Setup) in the other Tournament.
+- **Home:** a Published Event is **one card**, with its Published Tournaments nested inside. It's ordered with standalone Tournaments by when its first Tournament started, or by its start date while Upcoming. Its Tournaments aren't listed again on their own.
+- **My Tournaments:** an Event where the User has an Event role shows as one card. A Tournament where they only have a Tournament role shows on its own, with the Event's name on it.
+
+## 7. Placements across an Event
+
+- Each Tournament's Placements work as in Tournament core §4.6. Nothing is combined across Tournaments.
+- The Event page shows each Completed Tournament's top 8 (§6.2), and each Registration's Placements across the Event's Tournaments (§6.2).
+
+## 8. Scheduling conflict resolver (settled so far)
+
+It's a separate, larger feature with its own requirements session. Settled already:
+
+- **Goal:** before the Tournaments start, find points where one Player would have to play Matches in two of the Event's Tournaments at the same time, so the Admins can change things before it happens.
+- **Projection:** assumes the better Seed wins every Match.
+- **It only suggests.** It never changes Seeds, times or anything else on its own.
+- **A conflict is a warning.** It never blocks starting a Stage.
+- Likely ingredients, to be decided there: Tournament start times, a number of setups per Tournament, how long a Match takes, re-projecting once Tournaments have started, live "busy" flags in the Match queue, and the Event-wide Match queue (§1).
+
+## 9. What needs adding
+
+- **Event:** the fields in §2, Published / Unpublished, and an optional link from each Tournament to its Event. Tournament slugs unique per Event, and among standalone Tournaments.
+- **Event staff roles** (Event Admin, Event Organizer) and **Event Staff Invites**, and working out a User's effective role in a Tournament from both levels.
+- **Registration:** Player, Event, and the Tournaments it covers through their Participants, kept in step by §5.3.
+- **Image upload** for the banner.
+- **Reads:** the Event page (Tournaments, statuses, top 8s, Registrations with Placements), the Event dashboard, Home and My Tournaments with Event cards.
