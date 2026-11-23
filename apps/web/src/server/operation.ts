@@ -46,6 +46,15 @@ export async function lockTournament(
   return tournament;
 }
 
+export function requireStarted(tournament: LockedTournament): void {
+  if (tournament.status !== "STARTED") {
+    throw new RuleViolationError(
+      "TOURNAMENT_NOT_STARTED",
+      "This can only be done while the Tournament is Started",
+    );
+  }
+}
+
 export function requireDraft(tournament: LockedTournament): void {
   if (tournament.status !== "DRAFT") {
     throw new RuleViolationError(
