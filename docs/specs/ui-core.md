@@ -13,27 +13,27 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 **Deferred** (separate tickets; the requirements leave room for them):
 
-| Item | Notes |
-| --- | --- |
-| **Events** | See §9 and [events.md](events.md). |
-| Creating Titles by typing | v1 uses a fixed, seeded list of Titles. |
-| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves. |
-| Scheduling conflict resolver | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9). |
-| Live setup | Setup screens updating live for every Admin. Long term. |
-| Offline reporting | Queuing reports while the connection is down and sending them later. |
-| Generated Bracket images for link previews | v1 has text-only Open Graph tags. |
-| Player page and "my next Match" | Needs Players linked to Users. |
-| Tournament date and time | Belongs with registration and check-in. |
-| Assigning Organizers to Pools | v1 uses a Pool filter instead. |
-| Notifying Players when a Match is called | Needs Players linked to Users. |
+| Item                                           | Notes                                                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Events**                                     | See §9 and [events.md](events.md).                                                                       |
+| Creating Titles by typing                      | v1 uses a fixed, seeded list of Titles.                                                                  |
+| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves.                                           |
+| Scheduling conflict resolver                   | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9). |
+| Live setup                                     | Setup screens updating live for every Admin. Long term.                                                  |
+| Offline reporting                              | Queuing reports while the connection is down and sending them later.                                     |
+| Generated Bracket images for link previews     | v1 has text-only Open Graph tags.                                                                        |
+| Player page and "my next Match"                | Needs Players linked to Users.                                                                           |
+| Tournament date and time                       | Belongs with registration and check-in.                                                                  |
+| Assigning Organizers to Pools                  | v1 uses a Pool filter instead.                                                                           |
+| Notifying Players when a Match is called       | Needs Players linked to Users.                                                                           |
 
 ## 2. Who uses what
 
-| Who | Signs in? | Main screens | Main device |
-| --- | --- | --- | --- |
-| Spectator, Player | No | Home, Tournament page, Stage and Pool pages | Phone |
-| Organizer | Yes | Match queue, Bracket with the Match panel, Participants | Phone, or a laptop at the bracket table |
-| Admin | Yes | Everything an Organizer has, plus Setup | Desktop for setup, phone or laptop while running |
+| Who               | Signs in? | Main screens                                            | Main device                                      |
+| ----------------- | --------- | ------------------------------------------------------- | ------------------------------------------------ |
+| Spectator, Player | No        | Home, Tournament page, Stage and Pool pages             | Phone                                            |
+| Organizer         | Yes       | Match queue, Bracket with the Match panel, Participants | Phone, or a laptop at the bracket table          |
+| Admin             | Yes       | Everything an Organizer has, plus Setup                 | Desktop for setup, phone or laptop while running |
 
 **Organizers' experience is the priority.** Every running screen (Match queue, Match panel, Participant panel) must be fully usable one-handed on a phone and at a laptop. Setup screens are desktop first but must still work on a tablet. Public pages are mobile first.
 
@@ -47,17 +47,17 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 ## 4. URLs and navigation
 
-| URL | Page |
-| --- | --- |
-| `/` | Home |
-| `/t/{tournament}` | Tournament page |
-| `/t/{tournament}/{stage}` | Stage page. For a Stage with one Pool, this is the Bracket. |
-| `/t/{tournament}/{stage}/{pool}` | Pool page (its label, or else its number) |
-| `/t/{tournament}/manage` | Staff area: Setup (Admins), and the start screen while in Draft |
-| `/t/{tournament}/manage/queue` | Match queue, the start screen once Started |
-| `/t/{tournament}/manage/bracket` | Bracket with staff controls |
-| `/t/{tournament}/manage/participants` | Participants, with the Participant panel |
-| `/invite/{token}` | Accepting a Staff Invite |
+| URL                                   | Page                                                            |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `/`                                   | Home                                                            |
+| `/t/{tournament}`                     | Tournament page                                                 |
+| `/t/{tournament}/{stage}`             | Stage page. For a Stage with one Pool, this is the Bracket.     |
+| `/t/{tournament}/{stage}/{pool}`      | Pool page (its label, or else its number)                       |
+| `/t/{tournament}/manage`              | Staff area: Setup (Admins), and the start screen while in Draft |
+| `/t/{tournament}/manage/queue`        | Match queue, the start screen once Started                      |
+| `/t/{tournament}/manage/bracket`      | Bracket with staff controls                                     |
+| `/t/{tournament}/manage/participants` | Participants, with the Participant panel                        |
+| `/invite/{token}`                     | Accepting a Staff Invite                                        |
 
 - **The Tournament slug** is suggested from its name. It's unique among standalone Tournaments, and the Admin can edit it only while the Tournament is Unpublished, so shared links never break.
 - **Stage slugs** come from Stage names and are fixed when the Tournament starts.
