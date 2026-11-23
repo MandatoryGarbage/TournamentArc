@@ -1,5 +1,5 @@
 import type { StageProblem } from "@tournamentarc/bracket-engine";
-import type { Role } from "@tournamentarc/db";
+import type { Match, Role } from "@tournamentarc/db";
 
 /**
  * Every error an operation throws on purpose. Anything else is a bug or an infrastructure failure.
@@ -41,7 +41,7 @@ export class ForbiddenError extends OperationError {
 
 /**
  * Optimistic locking (ADR-0001): the Match has changed since the acting User last saw it, so their
- * Call, Uncall or report is rejected instead of being applied to a Match they haven't seen. Most
+ * Call, Uncall, report, DQ or correction (including a Match it confirmed clearing) is rejected instead of being applied to a Match they haven't seen. Most
  * likely another Organizer got there first. The User should reload the Match and decide again.
  */
 export class StaleMatchVersionError extends OperationError {
@@ -72,6 +72,10 @@ export type Rule =
   | "STAGE_WARNINGS_NOT_ACCEPTED"
   | "MATCH_NOT_READY"
   | "MATCH_NOT_IN_PROGRESS"
+  | "MATCH_NOT_COMPLETED"
+  | "PARTICIPANT_NOT_IN_MATCH"
+  | "LATER_STAGE_STARTED"
+  | "WINNER_CHANGE_NOT_CONFIRMED"
   | "INVALID_SCORE";
 
 export class RuleViolationError extends OperationError {
@@ -81,6 +85,23 @@ export class RuleViolationError extends OperationError {
     message: string,
   ) {
     super(message);
+  }
+}
+
+/**
+ * A winner-changing correction (spec §4.4) would clear later Matches that the Organizer hasn't
+ * confirmed: no confirmation was given, or the Matches it would clear aren't the ones confirmed
+ * (another result reached them since the preview). `clears` is what it would clear now, so the
+ * Organizer can check them and confirm again.
+ */
+export class WinnerChangeNotConfirmedError extends RuleViolationError {
+  override name = "WinnerChangeNotConfirmedError";
+  constructor(readonly clears: readonly Match[]) {
+    super(
+      "WINNER_CHANGE_NOT_CONFIRMED",
+      `Changing the winner clears ${clears.length} later Match${clears.length === 1 ? "" : "es"}, ` +
+        `which the Organizer has to confirm first`,
+    );
   }
 }
 

@@ -1,23 +1,34 @@
 import {
   reportResult as engineReportResult,
   tournamentProgress,
+  type MatchState,
+  type ReportedResult,
   type TournamentProgress,
 } from "@tournamentarc/bracket-engine";
 import type { Match, MatchStatus, Stage } from "@tournamentarc/db";
 import {
   callMatchInput,
+  dqInMatchInput,
   uncallMatchInput,
   reportResultInput,
   type CallMatchInput,
+  type DqInMatchInput,
   type UncallMatchInput,
   type ReportResultInput,
 } from "@tournamentarc/shared";
-import { loadBracket, saveProgression, toMatchState, writeMatch, type LoadedBracket } from "./bracket-state";
+import {
+  loadBracket,
+  saveProgression,
+  toMatchState,
+  writeMatch,
+  type LoadedBracket,
+  type SeedMap,
+} from "./bracket-state";
 import { NotFoundError, RuleViolationError, StaleMatchVersionError } from "./errors";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 import { storePlacements } from "./placements";
 
-// Running Matches (spec §3.2): Call Match, Uncall Match and Report result.
+// Running Matches (spec §3.2): Call Match, Uncall Match, Report result and DQ in a Match.
 //
 // Concurrency (ADR-0001). Several Organizers report at the same time, so two layers keep them from
 // overwriting each other:
@@ -35,14 +46,19 @@ import { storePlacements } from "./placements";
 //      lock held, a version check on a next Match can't fail.
 
 /** A Match of this Tournament, checked against the version the acting User saw. */
-async function findMatch(tx: Tx, tournamentId: string, matchId: string, version: number): Promise<Match> {
+export async function findMatch(
+  tx: Tx,
+  tournamentId: string,
+  matchId: string,
+  version: number,
+): Promise<Match> {
   const match = await tx.match.findFirst({ where: { id: matchId, tournamentId } });
   if (!match) throw new NotFoundError("Match", matchId);
   if (match.version !== version) throw new StaleMatchVersionError(match.id, version, match.version);
   return match;
 }
 
-const statusNames: Record<MatchStatus, string> = {
+export const statusNames: Record<MatchStatus, string> = {
   PENDING: "Pending",
   READY: "Ready",
   IN_PROGRESS: "In Progress",
@@ -129,54 +145,117 @@ export async function reportResult(
   input: ReportResultInput,
 ): Promise<ReportResultResult> {
   const { tournamentId, matchId, version, scoreA, scoreB } = parseInput(reportResultInput, input);
-
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const row = await findMatch(tx, tournamentId, matchId, version);
-
-    const bracket = await loadBracket(tx, tournamentId);
-    // A Match exists, so Stage 1 has started, which needed the Stages to pass.
-    if (bracket.status !== "ok") throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
-    const { position } = toMatchState(row, bracket.seeds);
-
-    const progression = engineReportResult(bracket.running, bracket.matches, position, {
-      outcome: "played",
-      scoreA,
-      scoreB,
-    });
-    if (progression.status === "rejected") {
-      if (progression.code === "matchNotReady") {
-        throw new RuleViolationError(
-          "MATCH_NOT_READY",
-          `Only a Ready or In Progress Match can take a result, and this one is ${statusNames[row.status]}`,
-        );
-      }
-      if (progression.code === "invalidScore")
-        throw new RuleViolationError("INVALID_SCORE", progression.message);
-      throw new Error(`The engine refused the result: ${progression.message}`);
-    }
-
-    const before = tournamentProgress(bracket.running, bracket.matches);
-    const matches = await saveProgression(tx, bracket, progression, {
-      reportedBy: { position, userId: actingUserId },
-    });
-    const after = tournamentProgress(bracket.running, progression.matches);
-    const completion = await saveCompletion(tx, bracket, before, after);
-    if (completion.tournamentCompleted) await storePlacements(tx, bracket, progression.matches);
-
-    return { match: matches.find((m) => m.id === row.id)!, matches, ...completion };
+    return applyReport(tx, actingUserId, row, () => ({ outcome: "played", scoreA, scoreB }));
   });
 }
 
 /**
- * Stores what the report completed. Pool completion is derived, so only Stages and the Tournament
- * have a status to update. Placements are stored separately.
+ * Organizer (or Admin). DQ in a Match (spec §4.5): completes a Ready or In Progress Match as a DQ
+ * loss for `dqParticipantId`, recorded as reported by the acting User. The opponent wins and no
+ * Score is recorded. After that it moves Participants on like any other result (see reportResult):
+ * in Double Elimination, a Participant DQ'd in the Winners Bracket drops into the Losers Bracket and
+ * can still play there. Undoing it is a correction (correctResult).
+ *
+ * Rejected like reportResult (MATCH_NOT_READY, StaleMatchVersionError), and with
+ * PARTICIPANT_NOT_IN_MATCH unless `dqParticipantId` is one of the Match's two Participants.
  */
-async function saveCompletion(
+export async function dqInMatch(
+  db: Db,
+  actingUserId: string,
+  input: DqInMatchInput,
+): Promise<ReportResultResult> {
+  const { tournamentId, matchId, version, dqParticipantId } = parseInput(dqInMatchInput, input);
+  return db.$transaction(async (tx) => {
+    await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
+    const row = await findMatch(tx, tournamentId, matchId, version);
+    if (row.status !== "READY" && row.status !== "IN_PROGRESS") throw matchNotReady(row);
+    return applyReport(tx, actingUserId, row, (seeds) => ({
+      outcome: "dq",
+      dq: participantSeed(row, dqParticipantId, seeds),
+    }));
+  });
+}
+
+/**
+ * The stored Seed of `participantId`, who has to be one of the Match's Participants
+ * (PARTICIPANT_NOT_IN_MATCH otherwise).
+ */
+export function participantSeed(
+  row: Pick<Match, "participantAId" | "participantBId">,
+  participantId: string,
+  seeds: SeedMap,
+): number {
+  if (participantId !== row.participantAId && participantId !== row.participantBId) {
+    throw new RuleViolationError(
+      "PARTICIPANT_NOT_IN_MATCH",
+      `Participant ${participantId} isn't playing in this Match`,
+    );
+  }
+  return seeds.seedOf(participantId);
+}
+
+/**
+ * Reports a result for the Match at `row`, already checked against the version the acting User
+ * saw, as Report result describes. `reported` gives the result in the engine's terms.
+ */
+async function applyReport(
+  tx: Tx,
+  actingUserId: string,
+  row: Match,
+  reported: (seeds: SeedMap) => ReportedResult,
+): Promise<ReportResultResult> {
+  const bracket = await loadStartedBracket(tx, row.tournamentId);
+  const { position } = toMatchState(row, bracket.seeds);
+
+  const progression = engineReportResult(bracket.running, bracket.matches, position, reported(bracket.seeds));
+  if (progression.status === "rejected") {
+    if (progression.code === "matchNotReady") throw matchNotReady(row);
+    if (progression.code === "invalidScore")
+      throw new RuleViolationError("INVALID_SCORE", progression.message);
+    throw new Error(`The engine refused the result: ${progression.message}`);
+  }
+
+  const before = tournamentProgress(bracket.running, bracket.matches);
+  const matches = await saveProgression(tx, bracket, progression, {
+    reportedBy: { position, userId: actingUserId },
+  });
+  const after = tournamentProgress(bracket.running, progression.matches);
+  const completion = await saveCompletion(tx, bracket, before, after, progression.matches);
+
+  return { match: matches.find((m) => m.id === row.id)!, matches, ...completion };
+}
+
+const matchNotReady = (row: Match) =>
+  new RuleViolationError(
+    "MATCH_NOT_READY",
+    `Only a Ready or In Progress Match can take a result, and this one is ${statusNames[row.status]}`,
+  );
+
+/** The Bracket of a Tournament that has Matches, so Stage 1 has started. */
+export async function loadStartedBracket(tx: Tx, tournamentId: string): Promise<LoadedBracket> {
+  const bracket = await loadBracket(tx, tournamentId);
+  // A Match exists, so Stage 1 has started, which needed the Stages to pass.
+  if (bracket.status !== "ok") throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
+  return bracket;
+}
+
+/**
+ * Stores what a report or correction completed. Pool completion is derived, so only Stages and the
+ * Tournament have a status to update. `matches` is every Match state after the write.
+ *
+ * Placements are kept in step whenever the Tournament was or is complete: stored when it completes,
+ * deleted when a correction reopens it, and recomputed when a correction leaves it complete (a new
+ * winner, or a DQ undone). storePlacements replaces them, so this is the one place they're written.
+ */
+export async function saveCompletion(
   tx: Tx,
   bracket: LoadedBracket,
   before: TournamentProgress,
   after: TournamentProgress,
+  matches: readonly MatchState[],
 ): Promise<Omit<ReportResultResult, "match" | "matches">> {
   const completedPoolIds: string[] = [];
   const completedStages: Stage[] = [];
@@ -208,5 +287,6 @@ async function saveCompletion(
     if (count === 0)
       throw new Error(`Tournament ${bracket.tournamentId} completed but wasn't stored as Started`);
   }
+  if (before.completed || after.completed) await storePlacements(tx, bracket, matches);
   return { completedPoolIds, completedStages, tournamentCompleted };
 }

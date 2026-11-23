@@ -39,3 +39,32 @@ export type ReportResultInput = z.input<typeof reportResultInput>;
 /** Uncall Match (In Progress → Ready) takes the same input as Call Match. */
 export const uncallMatchInput = callMatchInput;
 export type UncallMatchInput = CallMatchInput;
+
+/** DQ in a Match (spec §4.5): completes the Match as a DQ loss for `dqParticipantId`, with no Score. */
+export const dqInMatchInput = z.object({ tournamentId: id, matchId: id, version, dqParticipantId: id });
+export type DqInMatchInput = z.input<typeof dqInMatchInput>;
+
+/** Correction preview (spec §3.3): a read, so it takes no version. */
+export const correctionPreviewInput = z.object({ tournamentId: id, matchId: id });
+export type CorrectionPreviewInput = z.input<typeof correctionPreviewInput>;
+
+/** A Match's corrected result: a played result with a Score, or a DQ of one of its Participants. */
+export const correctedResult = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("PLAYED"), scoreA: games, scoreB: games }),
+  z.object({ outcome: z.literal("DQ"), dqParticipantId: id }),
+]);
+
+/** Correct result (spec §4.4). */
+export const correctResultInput = z.object({
+  tournamentId: id,
+  matchId: id,
+  version,
+  result: correctedResult,
+  /**
+   * Confirms a winner-changing correction: the later Matches it will clear, each at the version the
+   * Organizer saw in the correction preview. Rejected unless they're exactly the Matches it would
+   * clear now, unchanged. Not needed when the winner stays the same or nothing would be cleared.
+   */
+  confirmedClears: z.array(z.object({ matchId: id, version })).optional(),
+});
+export type CorrectResultInput = z.input<typeof correctResultInput>;

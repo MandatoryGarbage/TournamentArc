@@ -1,6 +1,7 @@
 import {
   tournamentLayout,
   type BracketSide as EngineSide,
+  type Correction,
   type MatchPosition,
   type MatchResult,
   type MatchState,
@@ -308,5 +309,37 @@ export async function writeMatch(
   if (written) return written;
   const current = await tx.match.findUnique({ where: { id: row.id }, select: { version: true } });
   if (!current) throw new Error(`Match ${row.id} was deleted while it was being written`);
+  throw new StaleMatchVersionError(row.id, row.version, current.version);
+}
+
+/**
+ * Writes a correction back (spec §4.4) the way saveProgression writes a report, every changed Match
+ * version-checked, and also deletes each Match the correction removed: Grand Finals Reset, once
+ * Grand Finals no longer calls for it. Each delete is version-checked too. Returns the written rows
+ * as saveProgression does, and the rows that were deleted, as they were.
+ */
+export async function saveCorrection(
+  tx: Tx,
+  bracket: LoadedBracket,
+  correction: Extract<Correction, { status: "ok" }>,
+  options: SaveOptions = {},
+): Promise<{ written: Match[]; removed: Match[] }> {
+  const removed: Match[] = [];
+  // Deleted first, so a Match the correction removes never blocks one it creates in its place.
+  for (const position of correction.removed) {
+    const row = bracket.rows.get(positionKey(position));
+    if (!row) throw new Error(`${positionKey(position)} isn't stored, so it can't be removed`);
+    removed.push(await deleteMatch(tx, row));
+  }
+  const written = await saveProgression(tx, bracket, correction, options);
+  return { written, removed };
+}
+
+/** Deletes one Match only if its version is still `row.version` (ADR-0001), like writeMatch. */
+async function deleteMatch(tx: Tx, row: Match): Promise<Match> {
+  const { count } = await tx.match.deleteMany({ where: { id: row.id, version: row.version } });
+  if (count === 1) return row;
+  const current = await tx.match.findUnique({ where: { id: row.id }, select: { version: true } });
+  if (!current) throw new Error(`Match ${row.id} was deleted while it was being removed`);
   throw new StaleMatchVersionError(row.id, row.version, current.version);
 }
