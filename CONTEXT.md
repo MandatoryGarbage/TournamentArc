@@ -7,8 +7,13 @@ A platform where organizers run elimination tournaments, split into stages, whil
 ### Structure
 
 **Tournament**:
-A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed.
-_Avoid_: Event, competition
+A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically.
+A Tournament either stands alone or is one of the Tournaments in an Event.
+_Avoid_: Event (an Event holds Tournaments), competition, public/private (say Published/Unpublished), bracket (the scene often says "bracket" for a Tournament, but here Bracket means its structure)
+
+**Event**:
+A collection of Tournaments run together, such as a monthly Event with five or six Tournaments across different Titles. A Tournament belongs to at most one Event, and many are standalone. A Tournament can be moved into or out of an Event only while it's Unpublished. Players register for the Event once and choose which of its Tournaments to enter, becoming one Participant in each. An Event has its own Admins, who are Admins of every Tournament in it. Each Tournament can still have staff of its own, who only run that Tournament.
+_Avoid_: Series, weekly, monthly, meet
 
 **Title**:
 The video game a Tournament is played in. A Tournament is for exactly one Title.
@@ -21,6 +26,10 @@ _Avoid_: Type, mode, style
 **Bracket**:
 The one complete elimination bracket that holds every Participant in a Tournament. Stages and Pools are slices of it, not brackets of their own (see ADR-0002).
 _Avoid_: Full bracket, tree, draw
+
+**Projected Bracket**:
+The Bracket as it would be laid out from the current Participants, Seeds and Stages, before the first Stage starts. It shows Pools, Byes and every Participant's path, and can change until the Tournament starts. Admins see it through Preview Bracket, and everyone can see it once the Tournament is Published.
+_Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
 One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete.
@@ -67,6 +76,10 @@ A second Grand Finals Match, played when the Participant from the Losers Bracket
 _Avoid_: Bracket reset, true finals
 
 ### Matches
+
+**Match queue**:
+The Matches an Organizer can act on now: every Ready and In Progress Match in started Stages, earliest Round first, which can be narrowed to one Pool. Pending and Completed Matches aren't in it.
+_Avoid_: Call list, schedule, station queue
 
 **Match**:
 One contest between two Participants inside a Pool. It ends with a winner and either a Score or a DQ. A Match moves through **Pending** (waiting on an earlier Match for a Participant), **Ready** (both Participants known), optionally **In Progress** (called to play, set by an Organizer), and **Completed**.
@@ -121,3 +134,7 @@ _Avoid_: Owner, host, TO
 **Organizer**:
 A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.
 _Avoid_: Staff, reporter, bracket runner, TO
+
+**Staff Invite**:
+A link an Admin creates to make someone an Admin or Organizer of one Tournament. The first User to sign in through it gets that role, and the link can't be used again. It expires after 7 days, and an Admin can revoke it before then.
+_Avoid_: Invitation code, join link
