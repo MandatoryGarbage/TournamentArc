@@ -45,12 +45,16 @@ export async function startRealtimeServer(options: RealtimeOptions): Promise<Rea
       const parsed = joinTournamentPayload.safeParse(payload);
       if (!parsed.success) {
         socket.emit("error", { message: "Invalid tournament:join payload" });
+        if (typeof ack === "function") ack({ joined: false });
         return;
       }
       await socket.join(tournamentRoom(parsed.data.tournamentId));
       if (typeof ack === "function") ack({ joined: true });
     });
   });
+
+  // Listening first keeps /health up while Redis is still unreachable.
+  await new Promise<void>((resolve) => httpServer.listen(options.port, resolve));
 
   // A subscribed connection can't run other commands, so it's one of its own. It reconnects and
   // resubscribes by itself if Redis goes away.
@@ -75,8 +79,6 @@ export async function startRealtimeServer(options: RealtimeOptions): Promise<Rea
     const event = parsed.data;
     io.to(tournamentRoom(event.tournamentId)).emit(event.type, event);
   }
-
-  await new Promise<void>((resolve) => httpServer.listen(options.port, resolve));
 
   return {
     port: (httpServer.address() as AddressInfo).port,

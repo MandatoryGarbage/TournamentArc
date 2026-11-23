@@ -210,6 +210,26 @@ describe("publishing live-update events", () => {
   });
 });
 
+describe("redisPublisher", () => {
+  it("fails fast while Redis is unreachable, and at once on the next try", async () => {
+    const unreachable = redisPublisher("redis://127.0.0.1:1");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const event: LiveUpdateEvent = { type: "tournament.completed", tournamentId: "t" };
+    try {
+      let started = Date.now();
+      await expect(unreachable.publish([event])).rejects.toThrow();
+      expect(Date.now() - started).toBeLessThan(2_000);
+
+      started = Date.now();
+      await expect(unreachable.publish([event])).rejects.toThrow("not retrying yet");
+      expect(Date.now() - started).toBeLessThan(100);
+    } finally {
+      logged.mockRestore();
+      await unreachable.close();
+    }
+  });
+});
+
 describe("live updates end to end", () => {
   let realtime: RealtimeServer;
   const publisher = redisPublisher(redisUrl);

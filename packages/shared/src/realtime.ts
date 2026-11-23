@@ -69,7 +69,8 @@ export type LiveParticipant = z.infer<typeof liveParticipant>;
 /**
  * A Match's Participants, status or result changed. A correction emits one for every Match it
  * affected. `removed` is set when the Match no longer exists: Grand Finals Reset, once a correction
- * means Grand Finals no longer calls for it. `match` is then the Match as it was.
+ * means Grand Finals no longer calls for it. `match` is then the Match as it was, at the version a
+ * client already has, so a removal applies whatever the version.
  */
 export const matchUpdatedEvent = z.object({
   type: z.literal("match.updated"),

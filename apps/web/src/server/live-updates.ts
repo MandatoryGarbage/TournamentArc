@@ -41,25 +41,18 @@ export async function publishAfterCommit(
   }
 }
 
-function newClient(url: string) {
-  return createClient({
-    url,
-    disableOfflineQueue: true,
-    socket: {
-      connectTimeout: 2_000,
-      // Give up after a few tries. The next publish opens a new connection.
-      reconnectStrategy: (retries, cause) => (retries >= 3 ? cause : 100 * 2 ** retries),
-    },
-  });
-}
-type RedisClient = ReturnType<typeof newClient>;
+/** After a failed connect, publishes fail at once for this long instead of waiting on Redis. */
+const retryConnectAfterMs = 5_000;
 
 /**
  * Publishes to `liveUpdatesChannel` in Redis, one JSON event per message, in order. Connects on the
- * first publish. While Redis is unreachable, a publish fails at once rather than queueing.
+ * first publish. While Redis is unreachable, a publish fails within about a second rather than
+ * queueing or holding up the operation, and after a failed connect it fails at once for a few
+ * seconds before trying again.
  */
 export function redisPublisher(url: string): LiveUpdatePublisher & { close(): Promise<void> } {
-  let connecting: Promise<RedisClient> | undefined;
+  let connecting: Promise<RedisClient | undefined> | undefined;
+  let retryAt = 0;
 
   async function connect(): Promise<RedisClient> {
     const client = newClient(url);
@@ -70,25 +63,52 @@ export function redisPublisher(url: string): LiveUpdatePublisher & { close(): Pr
     return client;
   }
 
-  async function connection(): Promise<RedisClient> {
-    const current = connecting && (await connecting.catch(() => undefined));
-    if (current?.isOpen) return current;
-    connecting = connect();
+  /** The open connection, or a new one. Calls are chained, so concurrent publishes share one. */
+  function connection(): Promise<RedisClient | undefined> {
+    const previous = connecting;
+    connecting = (async () => {
+      const current = await previous?.catch(() => undefined);
+      if (current?.isOpen) return current;
+      if (Date.now() < retryAt) return undefined;
+      try {
+        return await connect();
+      } catch (error) {
+        retryAt = Date.now() + retryConnectAfterMs;
+        throw error;
+      }
+    })();
     return connecting;
   }
 
   return {
     async publish(events) {
       const client = await connection();
+      if (!client) throw new Error("Redis is unreachable; not retrying yet");
       await Promise.all(events.map((event) => client.publish(liveUpdatesChannel, JSON.stringify(event))));
     },
     async close() {
-      const current = connecting && (await connecting.catch(() => undefined));
+      const current = await connecting?.catch(() => undefined);
       connecting = undefined;
       if (current?.isOpen) await current.close();
     },
   };
 }
+
+function newClient(url: string) {
+  let ready = false;
+  const client = createClient({
+    url,
+    disableOfflineQueue: true,
+    socket: {
+      connectTimeout: 1_000,
+      // A connection that was working gets a few quick tries. A first connect gets none.
+      reconnectStrategy: (retries, cause) => (!ready || retries >= 3 ? cause : 100 * 2 ** retries),
+    },
+  });
+  client.on("ready", () => (ready = true));
+  return client;
+}
+type RedisClient = ReturnType<typeof newClient>;
 
 let defaultPublisher: LiveUpdatePublisher | undefined;
 
