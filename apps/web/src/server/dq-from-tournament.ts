@@ -22,6 +22,13 @@ import {
 import { impactOf, requireConfirmed, saveReopening, type CorrectResultResult } from "./corrections";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { loadStartedBracket, saveCompletion, type ReportResultResult } from "./matches";
+import {
+  dqFromTournamentEvents,
+  livePublisher,
+  publishAfterCommit,
+  undoDqFromTournamentEvents,
+  type LiveUpdatePublisher,
+} from "./live-updates";
 import { lockTournament, parseInput, requireStarted, type Db, type Tx } from "./operation";
 
 // DQ from the Tournament and its Undo (spec §3.2 and §4.5).
@@ -62,15 +69,17 @@ export interface DqFromTournamentResult extends Omit<ReportResultResult, "match"
  * When both Participants of a Match are DQ'd from the Tournament, the one DQ'd first takes the loss.
  *
  * Rejected with TOURNAMENT_NOT_STARTED unless the Tournament is Started, and with
- * ALREADY_DQ_FROM_TOURNAMENT if the Participant already is. Nothing is published here.
+ * ALREADY_DQ_FROM_TOURNAMENT if the Participant already is. After commit, publishes
+ * `participant.updated` and the events for every Match it wrote (see live-updates.ts).
  */
 export async function dqFromTournament(
   db: Db,
   actingUserId: string,
   input: DqFromTournamentInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<DqFromTournamentResult> {
   const { tournamentId, participantId } = parseInput(dqFromTournamentInput, input);
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     requireStarted(await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER"));
     const found = await findParticipant(tx, tournamentId, participantId);
     if (found.tournamentDqAt !== null) {
@@ -98,6 +107,8 @@ export async function dqFromTournament(
     const completion = await saveCompletion(tx, bracket, before, after, progression.matches);
     return { participant, matches, ...completion };
   });
+  await publishAfterCommit(publisher, dqFromTournamentEvents(tournamentId, result));
+  return result;
 }
 
 export interface UndoDqFromTournamentPreview {
@@ -165,16 +176,17 @@ export interface UndoDqFromTournamentResult extends Omit<CorrectResultResult, "m
  * LATER_STAGE_STARTED if any Match it would clear is in a later Stage that has already started.
  * When it would clear later Matches (see undoDqFromTournamentPreview), `confirmedClears` has to list
  * exactly those at their current versions: WinnerChangeNotConfirmedError (listing them) if it's
- * missing or names different Matches, StaleMatchVersionError if one has changed since. Nothing is
- * published here.
+ * missing or names different Matches, StaleMatchVersionError if one has changed since. After commit,
+ * publishes `participant.updated` and the events for every Match it wrote or removed.
  */
 export async function undoDqFromTournament(
   db: Db,
   actingUserId: string,
   input: UndoDqFromTournamentInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<UndoDqFromTournamentResult> {
   const { tournamentId, participantId, confirmedClears } = parseInput(undoDqFromTournamentInput, input);
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     await findMarkedParticipant(tx, tournamentId, participantId);
     const loaded = await loadStartedBracket(tx, tournamentId);
@@ -211,6 +223,8 @@ export async function undoDqFromTournament(
     const reopening = await saveReopening(tx, bracket, before, after);
     return { participant, matches: written, removedMatches: removed, ...completion, ...reopening };
   });
+  await publishAfterCommit(publisher, undoDqFromTournamentEvents(tournamentId, result));
+  return result;
 }
 
 async function findParticipant(tx: Tx, tournamentId: string, participantId: string): Promise<Participant> {

@@ -25,6 +25,13 @@ import {
   type SeedMap,
 } from "./bracket-state";
 import { NotFoundError, RuleViolationError, StaleMatchVersionError } from "./errors";
+import {
+  livePublisher,
+  matchEvents,
+  publishAfterCommit,
+  reportResultEvents,
+  type LiveUpdatePublisher,
+} from "./live-updates";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 import { storePlacements } from "./placements";
 
@@ -70,9 +77,14 @@ export const statusNames: Record<MatchStatus, string> = {
  * have been called to play. Rejected with StaleMatchVersionError if the Match has changed since
  * `version`, and with MATCH_NOT_READY unless it's Ready.
  */
-export async function callMatch(db: Db, actingUserId: string, input: CallMatchInput): Promise<Match> {
+export async function callMatch(
+  db: Db,
+  actingUserId: string,
+  input: CallMatchInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
+): Promise<Match> {
   const { tournamentId, matchId, version } = parseInput(callMatchInput, input);
-  return db.$transaction(async (tx) => {
+  const called = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const match = await findMatch(tx, tournamentId, matchId, version);
     if (match.status !== "READY") {
@@ -83,6 +95,8 @@ export async function callMatch(db: Db, actingUserId: string, input: CallMatchIn
     }
     return writeMatch(tx, match, { status: "IN_PROGRESS" });
   });
+  await publishAfterCommit(publisher, matchEvents(tournamentId, called));
+  return called;
 }
 
 /**
@@ -90,9 +104,14 @@ export async function callMatch(db: Db, actingUserId: string, input: CallMatchIn
  * StaleMatchVersionError if the Match has changed since `version`, and with MATCH_NOT_IN_PROGRESS
  * unless it's In Progress.
  */
-export async function uncallMatch(db: Db, actingUserId: string, input: UncallMatchInput): Promise<Match> {
+export async function uncallMatch(
+  db: Db,
+  actingUserId: string,
+  input: UncallMatchInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
+): Promise<Match> {
   const { tournamentId, matchId, version } = parseInput(uncallMatchInput, input);
-  return db.$transaction(async (tx) => {
+  const uncalled = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const match = await findMatch(tx, tournamentId, matchId, version);
     if (match.status !== "IN_PROGRESS") {
@@ -103,6 +122,8 @@ export async function uncallMatch(db: Db, actingUserId: string, input: UncallMat
     }
     return writeMatch(tx, match, { status: "READY" });
   });
+  await publishAfterCommit(publisher, matchEvents(tournamentId, uncalled));
+  return uncalled;
 }
 
 export interface ReportResultResult {
@@ -136,20 +157,22 @@ export interface ReportResultResult {
  * created. A Pool completes when its Qualifiers are known, a Stage when all its Pools are, and the
  * Tournament when its last Stage does.
  *
- * Nothing is published here: the caller publishes the events the result lists after the
- * transaction commits.
+ * After commit, publishes the events the result lists (see live-updates.ts).
  */
 export async function reportResult(
   db: Db,
   actingUserId: string,
   input: ReportResultInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<ReportResultResult> {
   const { tournamentId, matchId, version, scoreA, scoreB } = parseInput(reportResultInput, input);
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const row = await findMatch(tx, tournamentId, matchId, version);
     return applyReport(tx, actingUserId, row, () => ({ outcome: "played", scoreA, scoreB }));
   });
+  await publishAfterCommit(publisher, reportResultEvents(tournamentId, result));
+  return result;
 }
 
 /**
@@ -166,9 +189,10 @@ export async function dqInMatch(
   db: Db,
   actingUserId: string,
   input: DqInMatchInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<ReportResultResult> {
   const { tournamentId, matchId, version, dqParticipantId } = parseInput(dqInMatchInput, input);
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const row = await findMatch(tx, tournamentId, matchId, version);
     if (row.status !== "READY" && row.status !== "IN_PROGRESS") throw matchNotReady(row);
@@ -177,6 +201,8 @@ export async function dqInMatch(
       dq: participantSeed(row, dqParticipantId, seeds),
     }));
   });
+  await publishAfterCommit(publisher, reportResultEvents(tournamentId, result));
+  return result;
 }
 
 /**

@@ -28,6 +28,12 @@ import {
   statusNames,
   type ReportResultResult,
 } from "./matches";
+import {
+  correctResultEvents,
+  livePublisher,
+  publishAfterCommit,
+  type LiveUpdatePublisher,
+} from "./live-updates";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 
 // Correcting results (spec §3.2, §3.3 and §4.4): Correction preview and Correct result. Undoing a DQ
@@ -109,16 +115,18 @@ export interface CorrectResultResult extends ReportResultResult {
  *   Tournament that's no longer complete goes back to Started.
  *
  * Rejected with MATCH_NOT_COMPLETED unless the Match is Completed, and with StaleMatchVersionError
- * if it has changed since `version`. Nothing is published here.
+ * if it has changed since `version`. After commit, publishes a
+ * `match.updated` for every affected Match, and any completions (see live-updates.ts).
  */
 export async function correctResult(
   db: Db,
   actingUserId: string,
   input: CorrectResultInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<CorrectResultResult> {
   const { tournamentId, matchId, version, result, confirmedClears } = parseInput(correctResultInput, input);
 
-  return db.$transaction(async (tx) => {
+  const saved = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const row = await findMatch(tx, tournamentId, matchId, version);
     requireCompleted(row);
@@ -161,6 +169,8 @@ export async function correctResult(
       ...reopening,
     };
   });
+  await publishAfterCommit(publisher, correctResultEvents(tournamentId, saved));
+  return saved;
 }
 
 function requireCompleted(match: Match): void {

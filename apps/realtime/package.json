@@ -4,6 +4,9 @@
   "private": true,
   "description": "Socket.IO service that pushes live tournament updates to clients",
   "type": "module",
+  "exports": {
+    ".": "./src/server.ts"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
@@ -11,6 +14,7 @@
   },
   "dependencies": {
     "@tournamentarc/shared": "workspace:*",
+    "redis": "6.3.1",
     "socket.io": "4.8.4"
   },
   "devDependencies": {
