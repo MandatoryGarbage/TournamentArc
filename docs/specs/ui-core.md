@@ -15,7 +15,7 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 | Item | Notes |
 | --- | --- |
-| **Events** | See §9. Needs its own requirements session first. |
+| **Events** | See §9 and [events.md](events.md). |
 | Creating Titles by typing | v1 uses a fixed, seeded list of Titles. |
 | Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves. |
 | Scheduling conflict resolver | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9). |
@@ -207,7 +207,7 @@ Opens from the queue or by tapping a Match on the Bracket (in `/manage`, and on 
 
 ## 9. Later: Events
 
-Events aren't built in v1. These decisions are settled so v1 doesn't get in their way. The full requirements need their own session.
+Events aren't built in v1. These decisions are settled so v1 doesn't get in their way. The full requirements are in [events.md](events.md).
 
 - An **Event** is a collection of Tournaments, for example a monthly with five or six Tournaments. Many Tournaments stay standalone.
 - **URLs:** standalone Tournaments stay at `/t/{tournament}`. Tournaments in an Event are at `/e/{event}/{tournament}`, with slugs unique within the Event. The Event page is `/e/{event}`.
