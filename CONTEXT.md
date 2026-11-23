@@ -12,8 +12,17 @@ A Tournament either stands alone or is one of the Tournaments in an Event.
 _Avoid_: Event (an Event holds Tournaments), competition, public/private (say Published/Unpublished), bracket (the scene often says "bracket" for a Tournament, but here Bracket means its structure)
 
 **Event**:
-A collection of Tournaments run together, such as a monthly Event with five or six Tournaments across different Titles. A Tournament belongs to at most one Event, and many are standalone. A Tournament can be moved into or out of an Event only while it's Unpublished. Players register for the Event once and choose which of its Tournaments to enter, becoming one Participant in each. An Event has its own Admins, who are Admins of every Tournament in it. Each Tournament can still have staff of its own, who only run that Tournament.
-_Avoid_: Series, weekly, monthly, meet
+A collection of Tournaments run together, such as a monthly Event with five or six Tournaments across different Titles (two can share a Title). A Tournament belongs to at most one Event, and many are standalone. A Tournament can be moved into or out of an Event only while it's Unpublished. Players register for the Event once and choose which of its Tournaments to enter, becoming one Participant in each. An Event has its own Event Admins and Event Organizers. Each Tournament can still have staff of its own, who only run that Tournament.
+An Event is **Unpublished** while it's being set up and **Published** once it's announced. Its Tournaments can't be seen until it's Published, and Publishing one of its Tournaments, or starting one, publishes the Event too. Its status is never set, only worked out from its Tournaments: **Upcoming** until one of them starts, **In Progress** after that, and **Completed** once all of them are Completed.
+_Avoid_: Series, weekly, monthly, meet, Event champion (nothing is combined across an Event's Tournaments)
+
+**Event Admin**:
+A User who is an Admin of every Tournament in an Event, including ones added later, and who manages the Event itself. An Event Admin can't be narrowed to some of its Tournaments: someone who should run only some of them gets roles in those Tournaments instead.
+_Avoid_: Event owner, head TO
+
+**Event Organizer**:
+A User who is an Organizer of every Tournament in an Event, such as a floating bracket runner who helps wherever Matches are backing up.
+_Avoid_: Floater, event staff
 
 **Title**:
 The video game a Tournament is played in. A Tournament is for exactly one Title.
@@ -114,6 +123,10 @@ _Avoid_: Rank, standing, result
 **Participant**:
 One entry in one Tournament: whatever gets seeded, holds a slot in the Bracket and plays Matches. It has its own Entry Name. For now a Participant is always one Player. Later it can be a team. A Player can be at most one Participant in a given Tournament. Once a Stage starts, its Participants can't change.
 _Avoid_: Entrant, competitor, player (when you mean the slot-holder)
+
+**Registration**:
+One Player's entry into an Event, holding every Tournament of that Event they've entered. Each of those Tournaments has one Participant for them. A Player has at most one Registration per Event. It belongs to the Player, not to a User. A Player linked to a User manages it through that link. It's created when the Player registers, when an Admin adds them to one of the Event's Tournaments, or when a Tournament they're in is moved into the Event. Tournaments can be added to it or dropped from it until each one starts. A Registration with no Tournaments left is removed.
+_Avoid_: Sign-up, entry (a Participant is the entry in one Tournament), ticket
 
 **Entry Name**:
 The name a Participant appears under in one Tournament. The same Player can use different Entry Names in different Tournaments (a new tag or character).
