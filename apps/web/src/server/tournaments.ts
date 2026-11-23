@@ -3,8 +3,12 @@ import type { Tournament } from "@tournamentarc/db";
 import {
   createTournamentInput,
   editTournamentSettingsInput,
+  publishTournamentInput,
+  unpublishTournamentInput,
   type CreateTournamentInput,
   type EditTournamentSettingsInput,
+  type PublishTournamentInput,
+  type UnpublishTournamentInput,
 } from "@tournamentarc/shared";
 import { NotFoundError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
@@ -72,6 +76,42 @@ export async function editTournamentSettings(
 
     const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: settings });
     return { tournament, stageCheck };
+  });
+}
+
+/**
+ * Admin only (ui-core spec §5.3). Makes the Tournament visible to everyone. Publishing a Tournament
+ * that's already Published changes nothing. Allowed at any time, though once Stage 1 has started
+ * the Tournament is always Published already.
+ */
+export async function publishTournament(
+  db: Db,
+  actingUserId: string,
+  input: PublishTournamentInput,
+): Promise<Tournament> {
+  const { tournamentId } = parseInput(publishTournamentInput, input);
+
+  return db.$transaction(async (tx) => {
+    await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
+    return tx.tournament.update({ where: { id: tournamentId }, data: { published: true } });
+  });
+}
+
+/**
+ * Admin only, and only while the Tournament is in Draft (ui-core spec §5.3): once Stage 1 has
+ * started it stays Published. Hides it from everyone but its staff again. Unpublishing a
+ * Tournament that's already Unpublished changes nothing.
+ */
+export async function unpublishTournament(
+  db: Db,
+  actingUserId: string,
+  input: UnpublishTournamentInput,
+): Promise<Tournament> {
+  const { tournamentId } = parseInput(unpublishTournamentInput, input);
+
+  return db.$transaction(async (tx) => {
+    requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
+    return tx.tournament.update({ where: { id: tournamentId }, data: { published: false } });
   });
 }
 

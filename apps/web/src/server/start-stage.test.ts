@@ -16,7 +16,7 @@ import {
   setUpSeeded,
   setUpTournament,
 } from "./testing/fixtures";
-import { editTournamentSettings } from "./tournaments";
+import { editTournamentSettings, unpublishTournament } from "./tournaments";
 
 const singleStage = [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }];
 const poolsThenTop4 = [
@@ -121,6 +121,43 @@ describe("startStage", () => {
         () => editTournamentSettings(db, admin.id, { tournamentId: id, name: "Renamed" }),
       ];
       for (const edit of edits) await expectRuleViolation(edit(), "TOURNAMENT_NOT_DRAFT");
+    });
+
+    it("publishes an Unpublished Tournament, which can't then be Unpublished", async () => {
+      const { tournament, admin, stageIds } = await setUpSeeded({
+        format: "SINGLE_ELIMINATION",
+        count: 4,
+        stages: singleStage,
+      });
+      const id = tournament.id;
+      expect(tournament.published).toBe(false);
+
+      await startStage(db, admin.id, { tournamentId: id, stageId: stageIds[0]! });
+
+      expect(await db.tournament.findUniqueOrThrow({ where: { id } })).toMatchObject({ published: true });
+      await expectRuleViolation(
+        unpublishTournament(db, admin.id, { tournamentId: id }),
+        "TOURNAMENT_NOT_DRAFT",
+      );
+      expect(await db.tournament.findUniqueOrThrow({ where: { id } })).toMatchObject({ published: true });
+    });
+
+    it("leaves the Tournament Unpublished when it's refused", async () => {
+      const { tournament, admin, stageIds } = await setUpSeeded({
+        format: "SINGLE_ELIMINATION",
+        count: 4,
+        stages: singleStage,
+      });
+      await enterParticipants(tournament.id, 1);
+
+      await expectRuleViolation(
+        startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! }),
+        "PARTICIPANTS_UNSEEDED",
+      );
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        status: "DRAFT",
+        published: false,
+      });
     });
 
     it("requires every Participant to be seeded", async () => {

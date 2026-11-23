@@ -114,6 +114,10 @@ model Tournament {
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
+  /// Published: anyone can see it. Unpublished: only its staff can (ui-core spec §5.3). A new
+  /// Tournament starts Unpublished. Starting Stage 1 publishes it, and it can go back to
+  /// Unpublished only while it's in Draft.
+  published        Boolean          @default(false)
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
