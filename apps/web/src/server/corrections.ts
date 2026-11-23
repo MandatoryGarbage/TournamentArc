@@ -186,7 +186,7 @@ function impactOf(bracket: LoadedBracket, match: Match): Pick<CorrectionPreview,
  * Checks that the Organizer confirmed clearing exactly `clears`, each at the version they saw.
  * Nothing needs confirming when nothing would be cleared, so any confirmation is then ignored.
  */
-function requireConfirmed(
+export function requireConfirmed(
   clears: readonly Match[],
   confirmed: readonly { matchId: string; version: number }[] | undefined,
 ): void {
@@ -209,7 +209,7 @@ function requireConfirmed(
  * Stores what the correction un-completed: a Completed Stage that's no longer complete goes back to
  * Started, and so does the Tournament. Pool completion is derived, so Pools are only reported.
  */
-async function saveReopening(
+export async function saveReopening(
   tx: Tx,
   bracket: LoadedBracket,
   before: TournamentProgress,

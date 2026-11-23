@@ -68,3 +68,27 @@ export const correctResultInput = z.object({
   confirmedClears: z.array(z.object({ matchId: id, version })).optional(),
 });
 export type CorrectResultInput = z.input<typeof correctResultInput>;
+
+/**
+ * DQ from the Tournament (spec §4.5), and its Undo preview: both act on a Participant, not on a
+ * Match the Organizer saw, so they take no version.
+ */
+export const dqFromTournamentInput = z.object({ tournamentId: id, participantId: id });
+export type DqFromTournamentInput = z.input<typeof dqFromTournamentInput>;
+
+export const undoDqFromTournamentPreviewInput = dqFromTournamentInput;
+export type UndoDqFromTournamentPreviewInput = DqFromTournamentInput;
+
+/** Undo DQ from the Tournament (spec §4.5). */
+export const undoDqFromTournamentInput = z.object({
+  tournamentId: id,
+  participantId: id,
+  /**
+   * Confirms the later Matches the Undo will clear, beyond the Participant's own DQ-decided ones,
+   * each at the version the Organizer saw in the Undo preview, as for a winner-changing correction.
+   * Rejected unless they're exactly the Matches it would clear now, unchanged. Not needed when it
+   * clears nothing else.
+   */
+  confirmedClears: z.array(z.object({ matchId: id, version })).optional(),
+});
+export type UndoDqFromTournamentInput = z.input<typeof undoDqFromTournamentInput>;

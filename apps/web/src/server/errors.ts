@@ -61,6 +61,7 @@ export class StaleMatchVersionError extends OperationError {
 /** A rule from docs/specs/tournament-core.md that the operation would break. */
 export type Rule =
   | "TOURNAMENT_NOT_DRAFT"
+  | "TOURNAMENT_NOT_STARTED"
   | "LAST_ADMIN"
   | "ALREADY_STAFF"
   | "PLAYER_ALREADY_PARTICIPANT"
@@ -76,6 +77,8 @@ export type Rule =
   | "PARTICIPANT_NOT_IN_MATCH"
   | "LATER_STAGE_STARTED"
   | "WINNER_CHANGE_NOT_CONFIRMED"
+  | "ALREADY_DQ_FROM_TOURNAMENT"
+  | "NOT_DQ_FROM_TOURNAMENT"
   | "INVALID_SCORE";
 
 export class RuleViolationError extends OperationError {
