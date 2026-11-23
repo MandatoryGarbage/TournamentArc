@@ -13,14 +13,14 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 
 **Deferred** (each needs its own requirements session):
 
-| Item | Notes |
-| --- | --- |
-| **Registration and check-in** | How Players register themselves: opening and closing, caps, waitlists, check-in, adding Participants in bulk. Covers standalone Tournaments as well as Events. §5 is the part that's settled. |
-| **Entry fees** | Some Events charge one. It will limit when a Player can change their Registration (§5.2). |
-| **Scheduling conflict resolver** | See §8 for what's settled. Brings Tournament start times, a number of setups per Tournament, and Match-length estimates. |
-| **Event-wide Match queue** | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags. |
-| **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later. |
-| **Deleting Tournaments** | Not specced anywhere yet. |
+| Item                                    | Notes                                                                                                                                                                                         |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Registration and check-in**           | How Players register themselves: opening and closing, caps, waitlists, check-in, adding Participants in bulk. Covers standalone Tournaments as well as Events. §5 is the part that's settled. |
+| **Entry fees**                          | Some Events charge one. It will limit when a Player can change their Registration (§5.2).                                                                                                     |
+| **Scheduling conflict resolver**        | See §8 for what's settled. Brings Tournament start times, a number of setups per Tournament, and Match-length estimates.                                                                      |
+| **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                                                                         |
+| **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                                                                         |
+| **Deleting Tournaments**                | Not specced anywhere yet.                                                                                                                                                                     |
 
 **Not supported:** anything combined across an Event's Tournaments, such as points, standings or an Event champion. Rankings are a separate, later feature.
 
@@ -64,15 +64,15 @@ It's shown as a badge and used for ordering on Home (§6.4). It never gates an a
 
 ### 2.5 Operations
 
-| Operation | Who | Rules |
-| --- | --- | --- |
-| **Create Event** | any User | The creator becomes its first Event Admin. It starts Unpublished. |
-| **Edit Event** | Event Admin | Any time. The slug only while Unpublished. |
-| **Publish / Unpublish** | Event Admin | §2.3. |
-| **Create a Tournament in the Event** | Event Admin | The usual fields (UI core §5.1). It starts Unpublished. Its slug must be unique within the Event. |
-| **Move a Tournament in** | Event Admin who is also an Admin of that Tournament | The Tournament must be standalone and Unpublished. If its slug is taken in the Event, the move asks for a new one. Registrations follow (§5.3). |
-| **Move a Tournament out** | Event Admin | The Tournament must be Unpublished. It needs an Admin of its own afterwards: if it has none, the move asks which Event Admin stays on as its Admin, defaulting to the person moving it. Its slug must be free among standalone Tournaments. Registrations follow (§5.3). |
-| **Delete Event** | Event Admin | Only while Unpublished, and only once every Tournament has been moved out. |
+| Operation                            | Who                                                 | Rules                                                                                                                                                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Create Event**                     | any User                                            | The creator becomes its first Event Admin. It starts Unpublished.                                                                                                                                                                                                        |
+| **Edit Event**                       | Event Admin                                         | Any time. The slug only while Unpublished.                                                                                                                                                                                                                               |
+| **Publish / Unpublish**              | Event Admin                                         | §2.3.                                                                                                                                                                                                                                                                    |
+| **Create a Tournament in the Event** | Event Admin                                         | The usual fields (UI core §5.1). It starts Unpublished. Its slug must be unique within the Event.                                                                                                                                                                        |
+| **Move a Tournament in**             | Event Admin who is also an Admin of that Tournament | The Tournament must be standalone and Unpublished. If its slug is taken in the Event, the move asks for a new one. Registrations follow (§5.3).                                                                                                                          |
+| **Move a Tournament out**            | Event Admin                                         | The Tournament must be Unpublished. It needs an Admin of its own afterwards: if it has none, the move asks which Event Admin stays on as its Admin, defaulting to the person moving it. Its slug must be free among standalone Tournaments. Registrations follow (§5.3). |
+| **Delete Event**                     | Event Admin                                         | Only while Unpublished, and only once every Tournament has been moved out.                                                                                                                                                                                               |
 
 Because Tournaments only move while Unpublished, no shared link ever changes.
 
@@ -100,11 +100,11 @@ Because Tournaments only move while Unpublished, no shared link ever changes.
 
 ## 4. Who sees what
 
-| URL | Who |
-| --- | --- |
-| `/e/{event}` | Anyone once the Event is Published. Before that, staff of the Event or of any of its Tournaments. Tournament-only staff see only their own Tournament on it. |
-| `/e/{event}/manage` | Event Admins. Event Organizers can open it to see the Players list but can't change anything. Tournament-only staff get a 404. |
-| `/e/{event}/{tournament}/…` | As for a standalone Tournament (UI core §3), and hidden while the Event is Unpublished. |
+| URL                         | Who                                                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/e/{event}`                | Anyone once the Event is Published. Before that, staff of the Event or of any of its Tournaments. Tournament-only staff see only their own Tournament on it. |
+| `/e/{event}/manage`         | Event Admins. Event Organizers can open it to see the Players list but can't change anything. Tournament-only staff get a 404.                               |
+| `/e/{event}/{tournament}/…` | As for a standalone Tournament (UI core §3), and hidden while the Event is Unpublished.                                                                      |
 
 ## 5. Registrations
 
@@ -135,10 +135,10 @@ So every Participant in one of an Event's Tournaments has a Registration.
 
 ### 6.1 URLs
 
-| URL | Page |
-| --- | --- |
-| `/e/{event}` | Event page (§6.2) |
-| `/e/{event}/manage` | Event dashboard (§6.3) |
+| URL                                               | Page                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| `/e/{event}`                                      | Event page (§6.2)                                          |
+| `/e/{event}/manage`                               | Event dashboard (§6.3)                                     |
 | `/e/{event}/{tournament}` and everything under it | The same pages as `/t/{tournament}/…`, including `/manage` |
 
 - Tournament slugs are unique within their Event. `manage` is reserved.

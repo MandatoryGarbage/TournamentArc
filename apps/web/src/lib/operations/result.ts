@@ -1,0 +1,33 @@
+import type { StageProblem } from "@tournamentarc/bracket-engine";
+import type { Match, Role } from "@tournamentarc/db";
+import type { Entity, Rule } from "@/server/errors";
+
+/**
+ * Why an operation didn't go through, as plain data that can cross from a Server Action to the
+ * browser. One kind for each `OperationError` subclass in `src/server/errors.ts`, keeping the fields
+ * a screen needs to react (the Rule, the Matches a correction would clear, the Stage problems), plus
+ * three the server can't send: an unexpected server error, and the request failing or timing out.
+ */
+export type OperationFailure =
+  | { kind: "InvalidInputError"; issues: { path: string; message: string }[] }
+  | { kind: "NotFoundError"; entity: Entity; id: string }
+  | { kind: "ForbiddenError"; required: Role }
+  | { kind: "StaleMatchVersionError"; matchId: string; currentVersion: number }
+  | { kind: "RuleViolationError"; rule: Rule; message: string }
+  | { kind: "WinnerChangeNotConfirmedError"; rule: "WINNER_CHANGE_NOT_CONFIRMED"; clears: Match[] }
+  | {
+      kind: "StagesBlockedError";
+      rule: "STAGES_BLOCKED";
+      problems: StageProblem[];
+      warnings: StageProblem[];
+    }
+  | { kind: "StageWarningsNotAcceptedError"; rule: "STAGE_WARNINGS_NOT_ACCEPTED"; warnings: StageProblem[] }
+  /** Anything that isn't an OperationError: a bug or an infrastructure failure, logged on the server. */
+  | { kind: "UnexpectedError" }
+  /** The request didn't complete, for example because the device is offline. */
+  | { kind: "NetworkError" }
+  /** No answer within the timeout. The save may still have happened. */
+  | { kind: "TimeoutError" };
+
+/** What every Server Action returns: the operation's value once the server has confirmed it, or why not. */
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: OperationFailure };
