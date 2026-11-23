@@ -98,3 +98,39 @@ export const undoDqFromTournamentInput = z.object({
   confirmedClears,
 });
 export type UndoDqFromTournamentInput = z.input<typeof undoDqFromTournamentInput>;
+
+/** The Match queue (UI spec §6.1): a read, so it takes no version. `poolId` narrows it to one Pool. */
+export const matchQueueInput = z.object({ tournamentId: id, poolId: id.optional() });
+export type MatchQueueInput = z.input<typeof matchQueueInput>;
+
+/** One Participant of a Match in the Match queue. */
+export interface MatchQueueParticipant {
+  participantId: string;
+  entryName: string;
+  seed: number;
+}
+
+/**
+ * One row of the Match queue: a Ready or In Progress Match, with what the queue and the Score input
+ * need. `version` is what Call, Uncall, Report result and DQ in a Match take (ADR-0001).
+ */
+export interface MatchQueueRow {
+  matchId: string;
+  version: number;
+  status: "READY" | "IN_PROGRESS";
+  /** When the Match was called. Set only while it's In Progress. */
+  calledAt: Date | null;
+  stageId: string;
+  stageName: string;
+  poolId: string;
+  /** 1…number of Pools in the Stage. */
+  poolNumber: number;
+  poolLabel: string | null;
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  round: number;
+  /** The Match's place within its Round. */
+  position: number;
+  firstTo: number;
+  participantA: MatchQueueParticipant;
+  participantB: MatchQueueParticipant;
+}
