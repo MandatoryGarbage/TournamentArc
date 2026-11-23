@@ -22,6 +22,12 @@ export type StartStageInput = z.input<typeof startStageInput>;
 const version = z.number().int().nonnegative();
 const games = z.number().int().nonnegative();
 
+/**
+ * Confirms clearing later Matches (spec §4.4): each Match at the version the Organizer saw in the
+ * preview. Rejected unless they are exactly the Matches that would be cleared now, unchanged.
+ */
+const confirmedClears = z.array(z.object({ matchId: id, version })).optional();
+
 /** Call Match (Ready → In Progress). */
 export const callMatchInput = z.object({ tournamentId: id, matchId: id, version });
 export type CallMatchInput = z.input<typeof callMatchInput>;
@@ -65,7 +71,7 @@ export const correctResultInput = z.object({
    * Organizer saw in the correction preview. Rejected unless they're exactly the Matches it would
    * clear now, unchanged. Not needed when the winner stays the same or nothing would be cleared.
    */
-  confirmedClears: z.array(z.object({ matchId: id, version })).optional(),
+  confirmedClears,
 });
 export type CorrectResultInput = z.input<typeof correctResultInput>;
 
@@ -89,6 +95,6 @@ export const undoDqFromTournamentInput = z.object({
    * Rejected unless they're exactly the Matches it would clear now, unchanged. Not needed when it
    * clears nothing else.
    */
-  confirmedClears: z.array(z.object({ matchId: id, version })).optional(),
+  confirmedClears,
 });
 export type UndoDqFromTournamentInput = z.input<typeof undoDqFromTournamentInput>;

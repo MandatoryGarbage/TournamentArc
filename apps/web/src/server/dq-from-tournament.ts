@@ -1,9 +1,7 @@
 import {
   applyDqFromTournament as engineApplyDqFromTournament,
   clearResults,
-  correctionImpact,
   tournamentProgress,
-  type MatchPosition,
 } from "@tournamentarc/bracket-engine";
 import type { Match, Participant } from "@tournamentarc/db";
 import {
@@ -21,10 +19,10 @@ import {
   toMatchState,
   type LoadedBracket,
 } from "./bracket-state";
-import { requireConfirmed, saveReopening, type CorrectResultResult } from "./corrections";
+import { impactOf, requireConfirmed, saveReopening, type CorrectResultResult } from "./corrections";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { loadStartedBracket, saveCompletion, type ReportResultResult } from "./matches";
-import { lockTournament, parseInput, type Db, type Tx } from "./operation";
+import { lockTournament, parseInput, requireStarted, type Db, type Tx } from "./operation";
 
 // DQ from the Tournament and its Undo (spec §3.2 and §4.5).
 //
@@ -36,8 +34,10 @@ import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 // adds and removes the mark, writing through the same version-checked paths as Report result and
 // Correct result (saveProgression, saveCorrection) and the same completion path (saveCompletion).
 //
-// A Match the engine completed for DQ from the Tournament is stored with no reporter, which is how
-// Undo tells the Participant's DQ-decided Matches from a DQ in a Match an Organizer reported.
+// A Match the engine completed for DQ from the Tournament is stored with no reportedBy
+// (saveProgression only records the User whose report it is), and that is how Undo tells the
+// Participant's DQ-decided Matches from a DQ in a Match an Organizer reported. Any new path that
+// writes a DQ has to keep that true.
 
 export interface DqFromTournamentResult extends Omit<ReportResultResult, "match"> {
   /** The Participant, now marked. Publish `participant.updated` for it after commit (spec §3.4). */
@@ -55,7 +55,7 @@ export interface DqFromTournamentResult extends Omit<ReportResultResult, "match"
  * removed. The Participant is marked as DQ'd from the Tournament, recording when and by the acting
  * User. Their current Match (Ready or In Progress) is completed as a DQ loss, and so is every Match
  * they reach after that, as soon as their opponent is known, including Matches filled later by
- * other reports and Matches in Stages that haven't started yet. These DQs have no reporter.
+ * other reports and Matches in Stages that haven't started yet. No User is recorded as reporting them.
  * Everything else moves on as after any result, and a Pool, Stage or Tournament the DQs complete
  * is completed.
  *
@@ -71,18 +71,12 @@ export async function dqFromTournament(
 ): Promise<DqFromTournamentResult> {
   const { tournamentId, participantId } = parseInput(dqFromTournamentInput, input);
   return db.$transaction(async (tx) => {
-    const tournament = await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
+    requireStarted(await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER"));
     const found = await findParticipant(tx, tournamentId, participantId);
     if (found.tournamentDqAt !== null) {
       throw new RuleViolationError(
         "ALREADY_DQ_FROM_TOURNAMENT",
         `${found.entryName} is already DQ'd from the Tournament`,
-      );
-    }
-    if (tournament.status !== "STARTED") {
-      throw new RuleViolationError(
-        "TOURNAMENT_NOT_STARTED",
-        "A Participant can only be DQ'd from the Tournament while it's Started",
       );
     }
 
@@ -186,7 +180,8 @@ export async function undoDqFromTournament(
     const loaded = await loadStartedBracket(tx, tournamentId);
     const impact = undoImpact(loaded, participantId);
 
-    // Everything from here on sees the Participant as no longer marked.
+    // Everything from here on sees the Participant as no longer marked. Which Matches a result reached
+    // depends only on results, not on who is marked, so impact.clears is what clearResults clears.
     const seed = loaded.seeds.seedOf(participantId);
     const bracket: LoadedBracket = {
       ...loaded,
@@ -241,7 +236,7 @@ async function findMarkedParticipant(
 }
 
 /**
- * The Participant's DQ-decided Matches (Completed as a DQ loss for them, with no reporter, so by
+ * The Participant's DQ-decided Matches (Completed as a DQ loss for them, with no reportedBy, so by
  * DQ from the Tournament rather than by an Organizer), and the later Matches clearing them would
  * clear, all in Bracket order.
  */
@@ -265,13 +260,10 @@ function undoImpact(
   const own = new Set(matches.map((m) => m.id));
   const clears = new Map<string, Match>();
   const blockedBy = new Map<string, Match>();
-  const rowAt = (p: MatchPosition) => bracket.rows.get(positionKey(p))!;
   for (const match of matches) {
-    const impact = correctionImpact(bracket.running, bracket.matches, positionOf(bracket, match));
-    // The Match is Completed, so the engine can always work out its impact.
-    if (impact.status === "rejected") throw new Error(`The engine refused the preview: ${impact.message}`);
-    for (const row of impact.affected.map(rowAt)) if (!own.has(row.id)) clears.set(row.id, row);
-    for (const row of impact.blockedBy.map(rowAt)) blockedBy.set(row.id, row);
+    const impact = impactOf(bracket, match);
+    for (const row of impact.clears) if (!own.has(row.id)) clears.set(row.id, row);
+    for (const row of impact.blockedBy) blockedBy.set(row.id, row);
   }
   return {
     matches,

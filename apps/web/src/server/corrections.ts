@@ -173,7 +173,10 @@ function requireCompleted(match: Match): void {
 }
 
 /** The stored rows of the Matches a winner-changing correction of `match` would clear. */
-function impactOf(bracket: LoadedBracket, match: Match): Pick<CorrectionPreview, "clears" | "blockedBy"> {
+export function impactOf(
+  bracket: LoadedBracket,
+  match: Match,
+): Pick<CorrectionPreview, "clears" | "blockedBy"> {
   const { position } = toMatchState(match, bracket.seeds);
   const impact = engineCorrectionImpact(bracket.running, bracket.matches, position);
   // The Match is Completed, so the engine can always work out its impact.

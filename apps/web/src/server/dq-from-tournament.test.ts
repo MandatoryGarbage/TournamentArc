@@ -55,7 +55,7 @@ async function storedPlacements(tournamentId: string): Promise<Record<string, st
 }
 
 describe("dqFromTournament", () => {
-  it("marks the Participant and completes their current Match as a DQ loss with no reporter", async () => {
+  it("marks the Participant and completes their current Match as a DQ loss reported by no one", async () => {
     const { tournament, organizer, participants, match } = await setUpStartedStage({
       format: "SINGLE_ELIMINATION",
       count: 4,
@@ -110,6 +110,11 @@ describe("dqFromTournament", () => {
       outcome: "DQ",
       dqParticipantId: participants[3]!.id,
     });
+
+    // Undone, it goes back to Ready rather than In Progress: the Organizer calls it again.
+    const { clears } = await previewUndo(organizer.id, participants[3]!);
+    await undo(organizer.id, participants[3]!, clears);
+    expect(await match("WINNERS", 1, 1)).toMatchObject({ status: "READY" });
   });
 
   describe("opponents never wait", () => {
@@ -230,6 +235,41 @@ describe("dqFromTournament", () => {
       for (const m of decided) {
         expect(m).toMatchObject({ status: "COMPLETED", outcome: "DQ", dqParticipantId: qualifierId });
       }
+    });
+  });
+
+  it("gives the loss to whoever was DQ'd from the Tournament first when both Participants were", async () => {
+    const { organizer, participants, match } = await setUpStartedStage({
+      format: "SINGLE_ELIMINATION",
+      count: 8,
+      stages: singleStage,
+    });
+    await report(organizer.id, await match("WINNERS", 1, 1), 2, 0);
+    await dqFrom(organizer.id, participants[0]!);
+    // Player 1 loses their next Match by DQ to the winner of the second Winners Bracket Round 1 Match.
+    const second = await report(organizer.id, await match("WINNERS", 1, 2), 2, 0);
+    const loserId = second.match.participantBId!;
+    // That Match's loser is knocked out, then DQ'd from the Tournament after Player 1.
+    await dqFrom(organizer.id, await db.participant.findUniqueOrThrow({ where: { id: loserId } }));
+    const { clears } = await correctionPreview(db, organizer.id, {
+      tournamentId: second.match.tournamentId,
+      matchId: second.match.id,
+    });
+
+    // Corrected, they meet Player 1 instead, and both are DQ'd from the Tournament.
+    await correctResult(db, organizer.id, {
+      tournamentId: second.match.tournamentId,
+      matchId: second.match.id,
+      version: second.match.version,
+      result: { outcome: "PLAYED", scoreA: 0, scoreB: 2 },
+      confirmedClears: clears.map((m) => ({ matchId: m.id, version: m.version })),
+    });
+
+    expect(await match("WINNERS", 2, 1)).toMatchObject({
+      status: "COMPLETED",
+      outcome: "DQ",
+      winnerId: loserId,
+      dqParticipantId: participants[0]!.id,
     });
   });
 
@@ -397,7 +437,7 @@ describe("undoDqFromTournament", () => {
     });
   });
 
-  it("sends a Tournament the DQs completed back to Started, and drops its Placements", async () => {
+  it("sends a Tournament the DQs completed back to Started, and deletes its Placements", async () => {
     const { tournament, organizer, participants, match } = await setUpStartedStage({
       format: "SINGLE_ELIMINATION",
       count: 4,
