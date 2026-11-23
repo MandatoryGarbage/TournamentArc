@@ -1,0 +1,234 @@
+# Spec: UI core
+
+- **Status:** Draft
+- **Date:** 2026-11-23
+- **Vocabulary:** every capitalised term is defined in [`CONTEXT.md`](../../CONTEXT.md).
+- **Builds on:** [Tournament core](tournament-core.md) (operations in §3, rules in §4), [ADR-0001 Tech stack](../decisions/0001-tech-stack.md), [ADR-0002 Pools are sections of one Bracket](../decisions/0002-pools-are-sections-of-one-bracket.md)
+
+This spec covers the first user interface on top of the tournament core: an Admin sets up a standalone Tournament, Organizers run it, and anyone follows it live. It says what each screen must do and how it behaves. It doesn't pick components or layouts beyond what a requirement needs.
+
+## 1. Scope
+
+**In scope:** the whole loop for one standalone Tournament of about 15–30 Participants: sign-in, creating and setting up a Tournament, Staff Invites, running every Stage, and the public live pages.
+
+**Deferred** (separate tickets; the requirements leave room for them):
+
+| Item | Notes |
+| --- | --- |
+| **Events** | See §9. Needs its own requirements session first. |
+| Creating Titles by typing | v1 uses a fixed, seeded list of Titles. |
+| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves. |
+| Scheduling conflict resolver | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9). |
+| Live setup | Setup screens updating live for every Admin. Long term. |
+| Offline reporting | Queuing reports while the connection is down and sending them later. |
+| Generated Bracket images for link previews | v1 has text-only Open Graph tags. |
+| Player page and "my next Match" | Needs Players linked to Users. |
+| Tournament date and time | Belongs with registration and check-in. |
+| Assigning Organizers to Pools | v1 uses a Pool filter instead. |
+| Notifying Players when a Match is called | Needs Players linked to Users. |
+
+## 2. Who uses what
+
+| Who | Signs in? | Main screens | Main device |
+| --- | --- | --- | --- |
+| Spectator, Player | No | Home, Tournament page, Stage and Pool pages | Phone |
+| Organizer | Yes | Match queue, Bracket with the Match panel, Participants | Phone, or a laptop at the bracket table |
+| Admin | Yes | Everything an Organizer has, plus Setup | Desktop for setup, phone or laptop while running |
+
+**Organizers' experience is the priority.** Every running screen (Match queue, Match panel, Participant panel) must be fully usable one-handed on a phone and at a laptop. Setup screens are desktop first but must still work on a tablet. Public pages are mobile first.
+
+## 3. Sign-in and access
+
+- **Sign-in** uses Better Auth with **Discord only** (ADR-0001). It's needed only to create a Tournament or to act as staff. Every public page works signed out.
+- **Any signed-in User** can create a Tournament and becomes its Admin.
+- Opening a `/manage` page while signed out goes to Discord sign-in, then back to the page.
+- A signed-in User who isn't staff of that Tournament gets a **404** on its `/manage` pages.
+- An **Unpublished** Tournament's pages are a **404** for everyone who isn't its staff, so nobody learns it exists.
+
+## 4. URLs and navigation
+
+| URL | Page |
+| --- | --- |
+| `/` | Home |
+| `/t/{tournament}` | Tournament page |
+| `/t/{tournament}/{stage}` | Stage page. For a Stage with one Pool, this is the Bracket. |
+| `/t/{tournament}/{stage}/{pool}` | Pool page (its label, or else its number) |
+| `/t/{tournament}/manage` | Staff area: Setup (Admins), and the start screen while in Draft |
+| `/t/{tournament}/manage/queue` | Match queue, the start screen once Started |
+| `/t/{tournament}/manage/bracket` | Bracket with staff controls |
+| `/t/{tournament}/manage/participants` | Participants, with the Participant panel |
+| `/invite/{token}` | Accepting a Staff Invite |
+
+- **The Tournament slug** is suggested from its name. It's unique among standalone Tournaments, and the Admin can edit it only while the Tournament is Unpublished, so shared links never break.
+- **Stage slugs** come from Stage names and are fixed when the Tournament starts.
+- **Home** (`/`) lists Published Tournaments that are in progress or recent, sorted by when they started (Draft ones by when they were created). For a signed-in User, a "My Tournaments" list of everything they're staff on sits above it. v1 has no search.
+- **Staff navigation:** on a phone, a bottom tab bar in `/manage` with **Queue · Bracket · Participants · Setup**. Setup is shown to Admins only. On desktop, the same sections sit in a sidebar. A Started Tournament opens on Queue, and a Draft one opens on Setup. _Re-evaluate this navigation once there's user feedback._
+- **Link previews:** every public page has Open Graph tags (Tournament and Stage name, Title, status and number of Participants), so links unfurl in Discord.
+- **Theme:** light and dark, following the system setting. Both are tested.
+
+## 5. Setting up a Tournament (Admin)
+
+### 5.1 Creating it
+
+Name, slug, Title (picked from the fixed list), Format, and Grand Finals Reset (on by default, shown only for Double Elimination). A new Tournament starts Unpublished and opens on the setup dashboard.
+
+### 5.2 The setup dashboard
+
+Setup isn't linear. Participants arrive until the deadline and Admins work in different orders, so it's **not a wizard**. It's one dashboard with sections for **Settings, Participants, Stages, Seeds, Staff and Projected Bracket**, and a **readiness checklist** that's always visible, for example:
+
+> 24 Participants ✓ · Stages valid ✓ · 1 warning ⚠ · Seeds complete ✓ · **Start Stage 1**
+
+- The checklist re-runs the Stage checks (core §4.1) after every change to Participants, Stages, Seeds or Format.
+- **Blocking problems** are red and disable Start. **Warnings** are amber and are accepted at Start (§5.8).
+- **Saving:** each section saves on its own. Last save wins: there's no setup version in v1. After each save the section reloads the saved state from the server. Setup screens don't update live.
+
+### 5.3 Publishing
+
+- A **Publish** toggle on the dashboard. A Tournament can go back to Unpublished only while it's in Draft. Starting Stage 1 publishes it automatically, and after that it stays Published.
+
+### 5.4 Participants
+
+- Added **one at a time**: type a name, and type-ahead offers existing Players. Pick one, or create a new Player with that name. The Entry Name defaults to the Player's name and can be edited.
+- Adding a Player who's already a Participant is refused with that reason.
+- Entry Names can be edited and Participants removed while the Tournament is in Draft.
+
+### 5.5 Stages
+
+For each Stage: name, Cut, number of Pools, default First To, and First To overrides as "Top N → First To M".
+
+As the Admin edits, the editor shows:
+
+- **Suggested Cuts:** the valid Cuts for the current number of Participants and Format, offered as a choice instead of a free number. In Double Elimination these are written as Winners + Losers, for example "Top 48 (16 + 32)".
+- **Qualifiers per Pool** on each side (Winners Bracket and Losers Bracket), worked out from the Cut and the number of Pools.
+- **Which Rounds each override covers**, for example "Top 3: winners finals, losers finals, Grand Finals".
+- **Problems inline**, next to the field they concern: blocking ones in red and warnings in amber, using the engine's own reasons (the problems and warnings in `StagesBlockedError`).
+
+### 5.6 Seeds
+
+- A list of Participants in Seed order. Drag to reorder, or type a Seed number to move someone.
+- **Shuffle** gives a random order.
+- **Next to every Participant, the Pool they'll land in at Stage 1**, updating as Seeds change. Moving someone to another Pool means changing their Seed (core §3.1).
+
+### 5.7 Staff and Staff Invites
+
+- A staff list with each User's role. An Admin can change a role or remove someone, but never the last Admin.
+- **Create invite** for a role (Admin or Organizer) gives a link to copy into Discord. Each link works once, expires after 7 days, and can be revoked. Pending invites are listed with when they expire.
+- Opening an invite asks the person to sign in with Discord, then gives them the role and takes them to `/manage`. An invite that's been used, has expired or was revoked says so.
+- Staff can be changed at any time, including while the Tournament runs (core §3.1).
+
+### 5.8 The Projected Bracket and starting
+
+- **Projected Bracket** draws the Bracket from the current Participants, Seeds and Stages using the same Bracket component as the public pages (§7), including Pools and Byes.
+- **Start Stage 1** sits at the bottom of the checklist. It's disabled while anything blocks. If there are warnings, the confirmation lists them for the Admin to accept (`acceptWarnings`). It also says that starting locks the Participants, Seeds and Stages.
+- **Later Stages:** each Stage's Start button is on the staff area's Bracket view for that Stage. It becomes available live as soon as the previous Stage completes. Organizers see the Stage's status but don't get the button.
+
+## 6. Running a Stage (Organizer)
+
+### 6.1 The Match queue
+
+- It shows the **Match queue**: In Progress Matches first, each with how long since it was called, then Ready Matches, **earliest Round first**. Pending and Completed Matches aren't shown.
+- A **Pool filter**, remembered on each device, so a pool runner sets it once.
+- **Reporting inline:** tapping a row expands it into the Score input (§6.3). Submitting collapses it and keeps the scroll position. Matches that become Ready slide in, marked "new". This supports how Organizers actually work: they call several Matches out loud and then enter the Scores in a batch.
+- Each row also has **Call** / **Uncall** and a way to open the full Match panel.
+
+### 6.2 Calling
+
+**Call Match is optional.** Reporting works from Ready or In Progress. Calling is one tap. It shows the Match as "on now" on the public Bracket and starts the timer in the queue. It doesn't notify anyone in v1.
+
+### 6.3 Entering a Score
+
+- **Tap the winner, then enter the Games for both sides.**
+- A Score that isn't valid (the winner must have exactly First To Games and the loser fewer) **can't be submitted**, so 2–1 in a First To 3 is refused. The First To is shown on the input.
+- The same input is used to report and to correct.
+
+### 6.4 The Match panel
+
+Opens from the queue or by tapping a Match on the Bracket (in `/manage`, and on the public pages for signed-in staff). It shows both Participants, their Seeds, status, First To and the current result, plus the actions the Match's status allows:
+
+- **Ready / In Progress:** Call or Uncall, report a Score, and **DQ [Entry Name]** for either Participant, each needing one confirmation.
+- **Completed:** **Correct result** (§6.5).
+- Tapping a Participant's name opens their **Participant panel** (§6.6).
+
+### 6.5 Corrections
+
+- **The winner stays the same:** saved straight away, with no preview.
+- **The winner changes:** the **correction preview** lists every Match that will be cleared, with its current result. The Organizer confirms or cancels.
+- **If the list changed** between the preview and the confirm (`WinnerChangeNotConfirmedError`), the preview is shown again with the new list.
+- **A later Stage has already started:** the winner can't be changed, and the panel says why. A Score-only correction is still allowed.
+- **Undoing a DQ in a Match** is a correction: the Organizer turns it into a played result or DQs the other Participant (core §4.4).
+
+### 6.6 DQ from the Tournament
+
+- On the **Participant panel**, opened from Participants or from a name in a Match panel. It's never next to the DQ-in-a-Match buttons.
+- It has a **stronger confirmation** that spells out the effect: "Ends their current Match and every later Match as a DQ".
+- **Undo** is on the same panel. It shows its own preview of what will be cleared, which works like a correction preview, including the Stage boundary.
+
+### 6.7 When another Organizer gets there first
+
+- Staff screens update live (§8), so an open Match panel or expanded queue row can change while it's in use.
+- If that Match changes, the panel shows a notice, for example **"This Match was just reported: 2–0 to [Entry Name]"**. It keeps what the Organizer entered and turns the action into **"Correct instead?"**, which they have to choose on purpose, or they can cancel.
+- The server's stale-version check (`StaleMatchVersionError`) is the safety net. If it rejects a save, the UI behaves exactly the same way. Nothing is ever overwritten silently.
+
+### 6.8 A poor connection
+
+- A save shows **"Saving…"** on its row or panel. **Nothing is shown as done until the server confirms it.**
+- On failure or timeout, what was entered is kept and a **Retry** is offered.
+- The Live indicator (§8) shows when the device is offline.
+
+## 7. Viewing the Bracket
+
+### 7.1 The Tournament page
+
+- **Header:** name, Title, Format and status.
+- **Stage tabs.** A Stage with several Pools shows a **grid of Pools**, each with its progress and Qualifiers so far. A Stage with one Pool shows its Bracket directly.
+- **Placements** fill in live as people are knocked out, labelled "so far" until the Tournament is Completed. Shared Placements are shown as shared (core §4.6).
+- **A Published Tournament in Draft** shows the Participant list in Seed order and the **Projected Bracket**, marked "Projected, may change". It doesn't update live, because setup publishes no events.
+
+### 7.2 Pool and Stage pages
+
+- A Pool page draws that Pool's section of the Bracket, Winners Bracket and Losers Bracket.
+- **It ends in Qualifier slots**, for example "→ Top 8 (Winners Bracket)", filled in as each Qualifier becomes known. That explains why a Pool looks unfinished (ADR-0002) and shows where each Qualifier goes next. Later Rounds are never drawn as empty Matches.
+
+### 7.3 Drawing the Bracket
+
+- **Two views:** the **tree**, which is the default on every device and scrolls and zooms on a phone, and a **Round-by-Round** view: one Round at a time as a list, swiped left and right, with tabs for the Winners Bracket and Losers Bracket. The choice is remembered on the device.
+- **Each Match shows:** Entry Names, Seeds, Score, its status ("on now" when In Progress) and the winner.
+- **Byes aren't drawn as Matches.** A Participant with a Bye is drawn feeding straight into their next Match.
+- **Grand Finals Reset:** while Reset is on but not yet needed, a faded "Reset (if needed)" slot. It disappears if the Winners Bracket Participant wins Grand Finals.
+- **DQs:** a Match decided by a DQ shows **"DQ"** in place of the DQ'd Participant's Score, with the winner marked. A Participant DQ'd from the Tournament has a **"DQ'd"** tag wherever their Entry Name appears.
+
+## 8. Live updates
+
+- Every Bracket, Match queue and Placements view updates live, signed in or not, from the Tournament's room (core §3.4). A client keeps whichever copy of a Match has the highest `version`.
+- **A changed Match flashes briefly**, including Matches cleared by a correction.
+- **A Live indicator** on every live page. When the connection drops, it shows "Reconnecting…". On reconnecting, the page **refetches its full state**, because events sent while offline are lost.
+- **Stage started:** a toast, and its Matches appear. **Stage, Pool or Tournament completed:** the matching status, Qualifier slots and Placements update.
+- Setup screens aren't live in v1 (§5.2).
+
+## 9. Later: Events
+
+Events aren't built in v1. These decisions are settled so v1 doesn't get in their way. The full requirements need their own session.
+
+- An **Event** is a collection of Tournaments, for example a monthly with five or six Tournaments. Many Tournaments stay standalone.
+- **URLs:** standalone Tournaments stay at `/t/{tournament}`. Tournaments in an Event are at `/e/{event}/{tournament}`, with slugs unique within the Event. The Event page is `/e/{event}`.
+- A Tournament can be **moved into or out of an Event only while it's Unpublished**, so no shared link ever moves.
+- **Registration:** a Player registers once for the Event and picks which Tournaments to enter, becoming one Participant in each, with its own Seed and Entry Name.
+- **Staff:** an Event has Admins who are Admins of every Tournament in it. Each Tournament can also have staff of its own, so one person can run one game without managing the rest.
+- The **scheduling conflict resolver** belongs here: it flags a Player whose Matches in different Tournaments of the same Event would hold each other up.
+
+## 10. What the core needs to add
+
+The UI needs these, and the tournament core doesn't have them yet:
+
+- **Tournament:** a slug, and Published / Unpublished (with the rules in §5.3).
+- **Staff Invite:** stored with its role, token, expiry, and whether it's been used or revoked. Operations to create it, revoke it and accept it.
+- **Better Auth** wired to the `User` model, with Discord.
+- **Reads:**
+  - the Tournament page (Stages, Pools, Matches, Participants and Placements so far);
+  - the Match queue, with a Pool filter;
+  - Player type-ahead by name;
+  - the list for the home page;
+  - "My Tournaments";
+  - the Titles list.
+- **Seeded Titles.**
+- A way to show "Saving…" and then a confirmation for every running operation. The typed errors in `apps/web/src/server/errors.ts` already give the UI what it needs to explain problems.
