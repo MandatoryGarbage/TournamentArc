@@ -1,0 +1,43 @@
+import { Card, CardContent } from "@/components/ui/card";
+import type { SetupPage } from "@/server/setup-page";
+import { saveSettingsAction, setPublishedAction } from "./actions";
+import { ParticipantsSection } from "./participants-section";
+import { ProjectedSection } from "./projected-section";
+import { PublishControl } from "./publish-control";
+import { ReadinessChecklistView } from "./readiness-checklist";
+import { SeedsSection } from "./seeds-section";
+import { SettingsSection } from "./settings-section";
+import { StaffSection } from "./staff-section";
+import { StagesSection } from "./stages-section";
+
+/**
+ * The setup dashboard (ui-core spec §5.2): one page, not a wizard. The readiness checklist stays at
+ * the top while you scroll; each section below saves on its own. Every section gets the same `setup`
+ * read (see section-props.ts), so a save that revalidates the page updates the checklist and all
+ * sections together. Last save wins, and nothing here is live.
+ */
+export function SetupDashboard({ setup }: { setup: SetupPage }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
+      <Card className="sticky top-0 z-10 shadow-sm" aria-label="Readiness">
+        <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <ReadinessChecklistView checklist={setup.checklist} />
+          <PublishControl
+            tournamentId={setup.tournamentId}
+            slug={setup.slug}
+            published={setup.published}
+            draft={setup.status === "DRAFT"}
+            action={setPublishedAction}
+          />
+        </CardContent>
+      </Card>
+      <SettingsSection setup={setup} action={saveSettingsAction} />
+      <ParticipantsSection setup={setup} />
+      <StagesSection setup={setup} />
+      <SeedsSection setup={setup} />
+      <StaffSection setup={setup} />
+      <ProjectedSection setup={setup} />
+    </div>
+  );
+}

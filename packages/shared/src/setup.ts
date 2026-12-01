@@ -133,6 +133,10 @@ export type SetSeedsInput = z.input<typeof setSeedsInput>;
 export const shuffleSeedsInput = z.object({ tournamentId: id });
 export type ShuffleSeedsInput = z.input<typeof shuffleSeedsInput>;
 
+/** The setup dashboard's read (docs/specs/ui-core.md §5.2). */
+export const setupPageInput = z.object({ tournamentId: id });
+export type SetupPageInput = z.input<typeof setupPageInput>;
+
 export const previewBracketInput = z.object({ tournamentId: id });
 export type PreviewBracketInput = z.input<typeof previewBracketInput>;
 
