@@ -1,0 +1,228 @@
+import type {
+  MatchPosition,
+  MatchSource,
+  MatchState,
+  MatchStatus,
+  TournamentMatch,
+} from "@tournamentarc/bracket-engine";
+import {
+  grandFinalsResetSlot,
+  matchName,
+  matchStates,
+  positionKey,
+  qualifierSlots,
+  resolveSource,
+  roundName,
+  sectionMatches,
+  sideName,
+  type MatchStates,
+  type QualifierSlot,
+} from "./section";
+import { treeRows, type TreeNode } from "./tree";
+import type { BracketData, BracketParticipant, BracketSection } from "./types";
+
+// Turns BracketData into what the Bracket component draws: for each side, its boxes placed on a
+// grid of columns (Rounds) and rows, and the lines between them. Pure, so it's unit-tested apart
+// from React.
+
+/** One of a Match's two Participant slots, or the Participant in a Qualifier slot. */
+export interface EntryView {
+  /** `null` until the Participant is known. */
+  participant: BracketParticipant | null;
+  /** What to show while `participant` is `null`, such as "Loser of Winners Round 2". `null` for a plain blank. */
+  placeholder: string | null;
+  /** The Games they won, "DQ" if they were DQ'd from this Match, or `null` before a result (and for a DQ's winner). */
+  score: string | null;
+  winner: boolean;
+}
+
+interface Placed {
+  /** Unique within the Bracket. */
+  key: string;
+  /** From 0, left to right. */
+  column: number;
+  /** From 0, top to bottom. Can be a half row: midway between the boxes that feed it. */
+  row: number;
+}
+
+export type NodeView =
+  | (Placed & {
+      kind: "match";
+      position: MatchPosition;
+      /** Such as "Winners Bracket Round 2 Match 3". */
+      name: string;
+      /** `null` for a Match that doesn't exist yet (its Stage hasn't started). */
+      status: MatchStatus | null;
+      entries: [EntryView, EntryView];
+    })
+  /** The faded "Reset (if needed)" slot. */
+  | (Placed & { kind: "resetIfNeeded" })
+  | (Placed & {
+      kind: "qualifier";
+      /** Such as "→ Top 8 (Winners Bracket)". */
+      label: string;
+      entry: EntryView;
+    });
+
+export interface SideView {
+  side: "winners" | "losers";
+  /** "Winners Bracket" or "Losers Bracket" in Double Elimination. `null` in Single Elimination. */
+  title: string | null;
+  /** Each column's heading, left to right. */
+  columns: string[];
+  rowCount: number;
+  nodes: NodeView[];
+  /** Lines from a box to the box it feeds, by key. */
+  edges: { from: string; to: string }[];
+}
+
+export interface BracketView {
+  /** The Winners Bracket (with Grand Finals at its end), then the Losers Bracket. Sides with nothing to draw are left out. */
+  sides: SideView[];
+}
+
+/** Lays out a section of the Bracket for drawing. Throws a RangeError for a Pool the layout doesn't have. */
+export function bracketView(data: BracketData, section: BracketSection = { kind: "bracket" }): BracketView {
+  const { layout } = data;
+  const states = matchStates(data.matches);
+  const bySeed = new Map(data.participants.map((p) => [p.seed, p]));
+  const participant = (seed: number | null): BracketParticipant | null =>
+    seed === null ? null : (bySeed.get(seed) ?? { seed, entryName: `Seed ${seed}` });
+
+  const matches = sectionMatches(layout, section);
+  const inSection = new Set(matches.map((m) => positionKey(m.position)));
+  const resetSlot = grandFinalsResetSlot(layout, section, states, data.reset);
+  const doubleElimination = layout.bracket.format === "doubleElimination";
+
+  const placeholder = (source: MatchSource): string | null => {
+    if (source.kind === "seed") return null;
+    if (!inSection.has(positionKey(source.of))) return "Qualifier";
+    if (source.kind === "winner") return null;
+    const { side, round } = source.of;
+    // Short enough to fit a Match box: "Winners Round 2" is the Round's name (see CONTEXT.md, Round).
+    return side === "grandFinals"
+      ? "Loser of Grand Finals"
+      : `Loser of ${side === "winners" ? "Winners" : "Losers"} Round ${round}`;
+  };
+
+  const matchNode = (m: TournamentMatch, column: number): NodeView => {
+    const state = states.get(positionKey(m.position)) ?? null;
+    return {
+      kind: "match",
+      key: positionKey(m.position),
+      column,
+      row: 0,
+      position: m.position,
+      name: matchName(m.position),
+      status: state?.status ?? null,
+      entries: [
+        matchEntry(state, m.participantA, "A", states, participant, placeholder),
+        matchEntry(state, m.participantB, "B", states, participant, placeholder),
+      ],
+    };
+  };
+
+  const stageName = (stage: number) => data.stageNames?.[stage - 1] ?? `Stage ${stage}`;
+  const qualifierNode = (slot: QualifierSlot, column: number): NodeView => {
+    const seed = resolveSource(slot.source, states);
+    return {
+      kind: "qualifier",
+      key: `qualifier:${positionKey(slot.destination.match)}:${slot.destination.participant}`,
+      column,
+      row: 0,
+      label: `→ ${stageName(slot.nextStage)}${doubleElimination ? ` (${sideName(slot.side)})` : ""}`,
+      entry: { participant: participant(seed), placeholder: null, score: null, winner: false },
+    };
+  };
+
+  const qualifiers = qualifierSlots(layout, section);
+  const sides: SideView[] = [];
+  for (const side of ["winners", "losers"] as const) {
+    const own = matches.filter((m) => m.position.side === side);
+    const ownQualifiers = qualifiers.filter((q) => q.side === side);
+    const minRound = Math.min(...own.map((m) => m.position.round));
+    const nodes: NodeView[] = own.map((m) => matchNode(m, m.position.round - minRound));
+    const columns = new Map<number, string>(nodes.map((n, i) => [n.column, roundName(own[i]!.position)]));
+    const feeders = new Map<string, string[]>(
+      own.map((m) => [positionKey(m.position), [m.participantA, m.participantB].flatMap(sourceKey)]),
+    );
+
+    let column = Math.max(-1, ...nodes.map((n) => n.column)) + 1;
+    if (side === "winners") {
+      const grandFinals = matches.find((m) => m.position.side === "grandFinals");
+      if (grandFinals) {
+        nodes.push(matchNode(grandFinals, column));
+        columns.set(column, roundName(grandFinals.position));
+        feeders.set(positionKey(grandFinals.position), sourceKey(grandFinals.participantA));
+        column++;
+        const reset = layout.grandFinalsReset!;
+        if (resetSlot !== "none") {
+          nodes.push(
+            resetSlot === "match"
+              ? matchNode(reset, column)
+              : { kind: "resetIfNeeded", key: positionKey(reset.position), column, row: 0 },
+          );
+          columns.set(column, roundName(reset.position));
+          feeders.set(positionKey(reset.position), [positionKey(grandFinals.position)]);
+          column++;
+        }
+      }
+    }
+    for (const slot of ownQualifiers) {
+      const node = qualifierNode(slot, column);
+      nodes.push(node);
+      feeders.set(node.key, slot.source.kind === "winner" ? sourceKey(slot.source) : []);
+    }
+    if (ownQualifiers.length > 0) columns.set(column, "Qualifiers");
+    if (nodes.length === 0) continue;
+
+    const keys = new Set(nodes.map((n) => n.key));
+    const tree: TreeNode[] = nodes.map((n) => ({
+      key: n.key,
+      feeders: (feeders.get(n.key) ?? []).filter((f) => keys.has(f)),
+    }));
+    const rows = treeRows(tree);
+    for (const n of nodes) n.row = rows.get(n.key)!;
+    const columnCount = Math.max(...nodes.map((n) => n.column)) + 1;
+
+    sides.push({
+      side,
+      title: doubleElimination ? sideName(side) : null,
+      columns: Array.from({ length: columnCount }, (_, i) => columns.get(i) ?? ""),
+      rowCount: Math.max(...nodes.map((n) => Math.floor(n.row))) + 1,
+      nodes,
+      edges: tree.flatMap((n) => n.feeders.map((from) => ({ from, to: n.key }))),
+    });
+  }
+  return { sides };
+}
+
+/** The node a winner source is drawn coming from. Losers drop in from another side, so no line. */
+const sourceKey = (source: MatchSource): string[] =>
+  source.kind === "winner" ? [positionKey(source.of)] : [];
+
+function matchEntry(
+  state: MatchState | null,
+  source: MatchSource,
+  which: "A" | "B",
+  states: MatchStates,
+  participant: (seed: number | null) => BracketParticipant | null,
+  placeholder: (source: MatchSource) => string | null,
+): EntryView {
+  // A Match that exists is the truth. One that doesn't yet is filled from its sources.
+  const seed = state
+    ? which === "A"
+      ? state.participantA
+      : state.participantB
+    : resolveSource(source, states);
+  const result = state?.result ?? null;
+  let score: string | null = null;
+  if (result?.outcome === "played") score = String(which === "A" ? result.scoreA : result.scoreB);
+  else if (result?.outcome === "dq" && seed !== null && result.dq === seed) score = "DQ";
+  return {
+    participant: participant(seed),
+    placeholder: seed === null ? placeholder(source) : null,
+    score,
+    winner: seed !== null && result?.winner === seed,
+  };
+}
