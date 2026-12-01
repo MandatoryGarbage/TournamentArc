@@ -1,0 +1,139 @@
+"use client";
+
+import type { MatchQueueRow } from "@tournamentarc/shared";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { QueueRow } from "./queue-row";
+
+export const POOL_FILTER_KEY = "tournamentarc:queue-pool:";
+const ALL = "all";
+
+export interface MatchQueueProps {
+  rows: MatchQueueRow[];
+  tournamentId: string;
+  slug: string;
+  /** Epoch ms when the server rendered, so the first paint and the server agree on the timers. */
+  renderedAt: number;
+  /** Wired to the Match panel by #59. Rows show the control disabled until then. */
+  onOpenMatchPanel?: (matchId: string) => void;
+}
+
+/** Holds the choice for this page view when storage refuses it, so the filter still works. */
+const unsaved = new Map<string, string>();
+
+function readFilter(slug: string): string {
+  try {
+    return localStorage.getItem(POOL_FILTER_KEY + slug) ?? unsaved.get(slug) ?? ALL;
+  } catch {
+    return unsaved.get(slug) ?? ALL;
+  }
+}
+
+function writeFilter(slug: string, value: string) {
+  try {
+    localStorage.setItem(POOL_FILTER_KEY + slug, value);
+    unsaved.delete(slug);
+  } catch {
+    // Storage off or full: the choice lasts until the page is reloaded.
+    unsaved.set(slug, value);
+  }
+  for (const listener of listeners) listener();
+}
+
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+/** The Match queue (ui-core spec §6.1): In Progress first, then Ready, with a remembered Pool filter. */
+export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPanel }: MatchQueueProps) {
+  // The remembered filter lives in the browser, so the server render (and hydration) shows All Pools.
+  const filter = useSyncExternalStore(
+    subscribe,
+    () => readFilter(slug),
+    () => ALL,
+  );
+  const [now, setNow] = useState(renderedAt);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const pools = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const r of rows) seen.set(r.poolId, `${r.stageName} · ${r.poolLabel ?? `Pool ${r.poolNumber}`}`);
+    return [...seen].map(([id, name]) => ({ id, name }));
+  }, [rows]);
+
+  // A remembered Pool with no Matches right now (or one that's gone) shows everything.
+  const active = pools.some((p) => p.id === filter) ? filter : ALL;
+  const shown = active === ALL ? rows : rows.filter((r) => r.poolId === active);
+
+  const list = (title: string, items: MatchQueueRow[]) =>
+    items.length > 0 && (
+      <section aria-label={title} className="space-y-2">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          {title} ({items.length})
+        </h2>
+        <ul className="space-y-2">
+          {items.map((row) => (
+            <QueueRow
+              key={row.matchId}
+              row={row}
+              tournamentId={tournamentId}
+              slug={slug}
+              now={now}
+              onOpenMatchPanel={onOpenMatchPanel}
+            />
+          ))}
+        </ul>
+      </section>
+    );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight">Match queue</h1>
+        {pools.length > 1 && (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Pool</span>
+            <select
+              value={active}
+              onChange={(e) => {
+                writeFilter(slug, e.target.value);
+              }}
+              className="h-10 rounded-md border border-input bg-background px-2 text-base md:text-sm dark:bg-input/30"
+            >
+              <option value={ALL}>All Pools</option>
+              {pools.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-muted-foreground">No Matches are ready to play.</p>
+      ) : (
+        <>
+          {list(
+            "In Progress",
+            shown.filter((r) => r.status === "IN_PROGRESS"),
+          )}
+          {list(
+            "Ready",
+            shown.filter((r) => r.status === "READY"),
+          )}
+        </>
+      )}
+    </div>
+  );
+}
