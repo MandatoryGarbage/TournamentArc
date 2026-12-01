@@ -5,6 +5,7 @@ import {
   NotFoundError,
   OperationError,
   RuleViolationError,
+  SlugTakenError,
   StaleMatchVersionError,
   StagesBlockedError,
   StageWarningsNotAcceptedError,
@@ -70,6 +71,9 @@ export function toOperationFailure(error: OperationError): OperationFailure {
       rule: "STAGE_WARNINGS_NOT_ACCEPTED",
       warnings: [...error.warnings],
     };
+  }
+  if (error instanceof SlugTakenError) {
+    return { kind: "SlugTakenError", rule: "SLUG_TAKEN", slug: error.slug, suggestion: error.suggestion };
   }
   if (error instanceof RuleViolationError) {
     return { kind: "RuleViolationError", rule: error.rule, message: error.message };

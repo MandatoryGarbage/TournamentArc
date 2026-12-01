@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slug } from "./slugs";
 
 // Inputs to the setup operations (docs/specs/tournament-core.md §3.1). Shared so forms can validate
 // with the same rules the server enforces.
@@ -11,6 +12,8 @@ export const role = z.enum(["ADMIN", "ORGANIZER"]);
 
 export const createTournamentInput = z.object({
   name,
+  /** Defaults to a free slug suggested from the name. */
+  slug: slug.optional(),
   titleId: id,
   format,
   grandFinalsReset: z.boolean().default(true),
@@ -21,6 +24,8 @@ export type CreateTournamentInput = z.input<typeof createTournamentInput>;
 export const editTournamentSettingsInput = z.object({
   tournamentId: id,
   name: name.optional(),
+  /** Only while the Tournament is Unpublished. */
+  slug: slug.optional(),
   titleId: id.optional(),
   format: format.optional(),
   grandFinalsReset: z.boolean().optional(),

@@ -28,6 +28,7 @@ const examples: errors.OperationError[] = [
   new errors.WinnerChangeNotConfirmedError([{ id: "m2" } as Match, { id: "m3" } as Match]),
   new errors.StagesBlockedError([problem], [warning]),
   new errors.StageWarningsNotAcceptedError([warning]),
+  new errors.SlugTakenError("weekly", "weekly-2"),
 ];
 
 function isOperationErrorClass(
@@ -64,6 +65,7 @@ describe("OperationError messages", () => {
       "Changing the winner clears 2 later Matches. Check them and confirm to go ahead.",
       "The Stages would be blocked: Stage 1's Cut is larger than the Stage",
       "Accept the Stages' warnings to go ahead: Pools in Stage 1 differ in size",
+      'Another Tournament already uses "weekly". Try "weekly-2" or pick another.',
     ]);
   });
 
@@ -77,6 +79,12 @@ describe("OperationError messages", () => {
       clears: [{ id: "m2" }, { id: "m3" }],
     });
     expect(toOperationFailure(examples[7]!)).toMatchObject({ problems: [problem], warnings: [warning] });
+    expect(toOperationFailure(examples[9]!)).toEqual({
+      kind: "SlugTakenError",
+      rule: "SLUG_TAKEN",
+      slug: "weekly",
+      suggestion: "weekly-2",
+    });
   });
 
   it("has messages for failures that don't come from an OperationError", () => {

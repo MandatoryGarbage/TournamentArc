@@ -22,6 +22,7 @@ export type OperationFailure =
       warnings: StageProblem[];
     }
   | { kind: "StageWarningsNotAcceptedError"; rule: "STAGE_WARNINGS_NOT_ACCEPTED"; warnings: StageProblem[] }
+  | { kind: "SlugTakenError"; rule: "SLUG_TAKEN"; slug: string; suggestion: string }
   /** Anything that isn't an OperationError: a bug or an infrastructure failure, logged on the server. */
   | { kind: "UnexpectedError" }
   /** The request didn't complete, for example because the device is offline. */
