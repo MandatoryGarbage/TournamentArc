@@ -38,6 +38,32 @@ pnpm db:seed      # add the fixed list of Titles
 pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4000
 ```
 
+### Demo data
+
+To look at the app by hand before you can set up a Tournament in it, fill your local database with
+demo Tournaments:
+
+```bash
+pnpm db:seed:demo                # or: pnpm db:seed:demo --user <User id>
+```
+
+It adds the Titles, then builds four Tournaments through the same server operations the app uses:
+
+- **Demo: Pools to Top 8** (`/t/demo-pools-to-top-8`): Double Elimination, 24 Participants, a "Pools"
+  Stage with 4 Pools and a Cut to "Top 8", Started, with some Matches Completed (one by DQ), one In
+  Progress and the rest Ready or Pending.
+- **Demo: Single Elimination** (`/t/demo-single-elimination`): 13 Participants, so there are Byes,
+  Started and partly played.
+- **Demo: Published Draft** (`/t/demo-published-draft`): Participants and Seeds set, so the Projected
+  Bracket shows.
+- **Demo: Unpublished Draft** (`/t/demo-unpublished-draft`): only its staff can see it.
+
+The User who signed in most recently (or the one given with `--user`) becomes Admin of all four, and
+a placeholder "Demo Organizer" User their Organizer. If nobody has signed in yet, a placeholder "Demo
+Admin" is used instead: sign in once with Discord (see below), then run it again. It's safe to rerun:
+it first deletes every Tournament whose slug starts with `demo-`, then creates them again. It refuses
+to run when `NODE_ENV` is `production`.
+
 ## Sign-in with Discord
 
 Signing in uses Discord through [Better Auth](https://www.better-auth.com). Everything else works
@@ -57,14 +83,15 @@ Tests never talk to Discord, so they don't need any of this.
 
 ## Scripts
 
-| Command          | What it does                                    |
-| ---------------- | ----------------------------------------------- |
-| `pnpm dev`       | Run all apps in watch mode                      |
-| `pnpm build`     | Production build                                |
-| `pnpm test`      | Unit and integration tests (needs `pnpm db:up`) |
-| `pnpm typecheck` | Type-check every package                        |
-| `pnpm lint`      | ESLint across the repo                          |
-| `pnpm format`    | Format with Prettier                            |
-| `pnpm db:up`     | Start Postgres and Redis (Docker Compose)       |
-| `pnpm db:down`   | Stop them                                       |
-| `pnpm db:seed`   | Add the fixed list of Titles (safe to rerun)    |
+| Command             | What it does                                    |
+| ------------------- | ----------------------------------------------- |
+| `pnpm dev`          | Run all apps in watch mode                      |
+| `pnpm build`        | Production build                                |
+| `pnpm test`         | Unit and integration tests (needs `pnpm db:up`) |
+| `pnpm typecheck`    | Type-check every package                        |
+| `pnpm lint`         | ESLint across the repo                          |
+| `pnpm format`       | Format with Prettier                            |
+| `pnpm db:up`        | Start Postgres and Redis (Docker Compose)       |
+| `pnpm db:down`      | Stop them                                       |
+| `pnpm db:seed`      | Add the fixed list of Titles (safe to rerun)    |
+| `pnpm db:seed:demo` | Replace the demo Tournaments (development only) |
