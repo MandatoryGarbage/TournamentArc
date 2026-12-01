@@ -1,0 +1,191 @@
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { renderWithTheme } from "@/test/render";
+import type { ReadinessChecklist, SetupPage } from "@/server/setup-page";
+import { PublishControl } from "./publish-control";
+import { ReadinessChecklistView } from "./readiness-checklist";
+import { SettingsSection } from "./settings-section";
+
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+
+const checklist: ReadinessChecklist = {
+  participantCount: 24,
+  seededCount: 24,
+  stageCount: 2,
+  blocked: [],
+  warnings: [],
+  hasEnoughParticipants: true,
+  stagesValid: true,
+  seedsComplete: true,
+  ready: true,
+};
+
+const setup: SetupPage = {
+  tournamentId: "t1",
+  name: "Weekly 12",
+  slug: "weekly-12",
+  title: { titleId: "title2", name: "Tekken 8" },
+  titles: [
+    { titleId: "title1", name: "Street Fighter 6" },
+    { titleId: "title2", name: "Tekken 8" },
+  ],
+  format: "DOUBLE_ELIMINATION",
+  grandFinalsReset: true,
+  status: "DRAFT",
+  published: false,
+  participants: [],
+  stages: [],
+  staff: [],
+  checklist,
+};
+
+const saved = () => vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-12" } }));
+
+describe("ReadinessChecklistView", () => {
+  it("shows a ready Tournament as all clear", () => {
+    renderWithTheme(<ReadinessChecklistView checklist={checklist} />);
+    const items = within(screen.getByRole("list", { name: "Readiness checklist" })).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent)).toEqual([
+      "24 Participants",
+      "Stages valid",
+      "No warnings",
+      "Seeds complete",
+    ]);
+    expect(items.every((i) => i.dataset.level === "ok")).toBe(true);
+  });
+
+  it("shows blocking problems red and warnings amber, with their messages", () => {
+    renderWithTheme(
+      <ReadinessChecklistView
+        checklist={{
+          ...checklist,
+          seededCount: 20,
+          seedsComplete: false,
+          stagesValid: false,
+          ready: false,
+          blocked: [{ code: "cutTooLarge", stage: 1, message: "Stage 1's Cut is too large" }],
+          warnings: [{ code: "poolUnderTwiceQualifiers", stage: 1, pool: 2, message: "Pool 2 is small" }],
+        }}
+      />,
+      { colorScheme: "dark" },
+    );
+    const items = within(screen.getByRole("list", { name: "Readiness checklist" })).getAllByRole("listitem");
+    expect(items.map((i) => [i.textContent, i.dataset.level])).toEqual([
+      ["24 Participants", "ok"],
+      ["1 Stage problem", "blocked"],
+      ["1 warning", "warning"],
+      ["4 Participants without a Seed", "blocked"],
+    ]);
+    expect(screen.getByText("Stage 1's Cut is too large")).toHaveClass("text-destructive");
+    expect(screen.getByText("Pool 2 is small")).toHaveClass("text-amber-700");
+  });
+
+  it("says when there are no Stages", () => {
+    renderWithTheme(
+      <ReadinessChecklistView
+        checklist={{
+          ...checklist,
+          stageCount: 0,
+          stagesValid: false,
+          blocked: [{ code: "noStages", message: "Define at least one Stage" }],
+        }}
+      />,
+    );
+    expect(screen.getByText("No Stages")).toBeVisible();
+  });
+});
+
+describe("PublishControl", () => {
+  const props = { tournamentId: "t1", slug: "weekly-12" };
+  const action = () => vi.fn(async (input: { published: boolean }) => ({ ok: true as const, value: input }));
+
+  it("publishes an Unpublished Tournament", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published={false} draft action={act} />);
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: true });
+  });
+
+  it("offers Unpublish while Published in Draft", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published draft action={act} />);
+    await user.click(screen.getByRole("button", { name: "Unpublish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: false });
+  });
+
+  it("has no Unpublish once the Tournament has started", () => {
+    renderWithTheme(<PublishControl {...props} published draft={false} action={action()} />);
+    expect(screen.getByText("Published")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Unpublish" })).not.toBeInTheDocument();
+  });
+});
+
+describe("SettingsSection", () => {
+  it("saves only what changed", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />);
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Weekly 13");
+    await user.selectOptions(screen.getByLabelText("Format"), "SINGLE_ELIMINATION");
+    expect(screen.queryByLabelText("Grand Finals Reset")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(action).toHaveBeenCalledWith({
+      tournamentId: "t1",
+      currentSlug: "weekly-12",
+      name: "Weekly 13",
+      format: "SINGLE_ELIMINATION",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Settings saved");
+  });
+
+  it("moves to the new address after the slug changes", async () => {
+    const action = vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-13" } }));
+    const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />);
+    await user.clear(screen.getByLabelText("Slug"));
+    await user.type(screen.getByLabelText("Slug"), "weekly-13");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(replace).toHaveBeenCalledWith("/t/weekly-13/manage?setup");
+  });
+
+  it("can't edit the slug once Published", () => {
+    renderWithTheme(<SettingsSection setup={{ ...setup, published: true }} action={saved()} />);
+    expect(screen.getByLabelText("Slug")).toBeDisabled();
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+  });
+
+  it("is locked once the Tournament has started", () => {
+    renderWithTheme(
+      <SettingsSection setup={{ ...setup, status: "STARTED", published: true }} action={saved()} />,
+    );
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.getByLabelText("Format")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  });
+
+  it("keeps the input and offers the suggestion when the slug is taken", async () => {
+    const action = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "SlugTakenError" as const,
+        rule: "SLUG_TAKEN" as const,
+        slug: "weekly",
+        suggestion: "weekly-2",
+      },
+    }));
+    const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />, {
+      colorScheme: "dark",
+    });
+    await user.clear(screen.getByLabelText("Slug"));
+    await user.type(screen.getByLabelText("Slug"), "weekly");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/already uses "weekly"/);
+    expect(screen.getByLabelText("Slug")).toHaveValue("weekly");
+    await user.click(screen.getByRole("button", { name: 'Use "weekly-2"' }));
+    expect(screen.getByLabelText("Slug")).toHaveValue("weekly-2");
+  });
+});
