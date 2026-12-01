@@ -1,0 +1,330 @@
+import {
+  tournamentPlacements,
+  tournamentProgress,
+  type MatchPosition,
+  type Qualifiers,
+  type StageProblem,
+} from "@tournamentarc/bracket-engine";
+import type {
+  BracketSide,
+  Format,
+  MatchOutcome,
+  MatchStatus,
+  Role,
+  StageStatus,
+  TournamentStatus,
+} from "@tournamentarc/db";
+import { tournamentPageInput, type TournamentPageInput } from "@tournamentarc/shared";
+import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
+import type { BracketData, BracketSection } from "@/components/bracket/types";
+import { loadBracket, toMatchState, seedMap } from "./bracket-state";
+import { NotFoundError } from "./errors";
+import { parseInput, type Db } from "./operation";
+import { visibleTo, type ViewerId } from "./visibility";
+
+// The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
+// the Tournament page, the Stage and Pool pages and the staff Bracket view draw from, in one
+// snapshot.
+//
+// The result type lives here rather than in @tournamentarc/shared because it's built on the bracket
+// engine's types (the layout and Match states the Bracket component draws), and the shared package
+// doesn't depend on the engine.
+
+/** A Participant as the page lists them. */
+export interface PageParticipant {
+  participantId: string;
+  playerId: string;
+  entryName: string;
+  /** The stored Seed. `null` in Draft for a Participant who hasn't been seeded yet. */
+  seed: number | null;
+  /** DQ'd from the Tournament (spec §4.5). */
+  dqFromTournament: boolean;
+}
+
+/** One of a Match's Participants. */
+export interface PageMatchParticipant {
+  participantId: string;
+  entryName: string;
+  seed: number;
+}
+
+/** A Completed Match's result. */
+export type PageMatchResult =
+  | { outcome: Extract<MatchOutcome, "PLAYED">; winnerId: string; scoreA: number; scoreB: number }
+  | { outcome: Extract<MatchOutcome, "DQ">; winnerId: string; dqParticipantId: string };
+
+/** A Match that exists, with what staff need to act on it. */
+export interface PageMatch {
+  matchId: string;
+  /** Pass it back to any operation on the Match (ADR-0001). */
+  version: number;
+  stageId: string;
+  poolId: string;
+  /** The Match's place in the Bracket, as the engine and the Bracket component name it. */
+  position: MatchPosition;
+  side: BracketSide;
+  round: number;
+  status: MatchStatus;
+  firstTo: number;
+  /** `null` until an earlier Match supplies them. */
+  participantA: PageMatchParticipant | null;
+  participantB: PageMatchParticipant | null;
+  /** `null` unless the Match is Completed. */
+  result: PageMatchResult | null;
+}
+
+/** A Participant this Pool has sent on to the next Stage. */
+export interface PageQualifier extends PageMatchParticipant {
+  /** The side of the Bracket they start the next Stage on. */
+  side: "winners" | "losers";
+  /** The Stage they go on to, from 1. */
+  nextStage: number;
+}
+
+export interface PagePool {
+  poolId: string;
+  /** From 1, within its Stage. */
+  number: number;
+  label: string | null;
+  /** Complete once its Qualifiers (in the last Stage, the Tournament winner) are all known. */
+  complete: boolean;
+  /** How many Qualifiers it sends on, from each side. `null` in the last Stage, or if not laid out. */
+  qualifierCount: Qualifiers | null;
+  /** The Qualifiers known so far, Winners Bracket first. Always empty before its Stage starts. */
+  qualifiers: PageQualifier[];
+  /** Pass to `<Bracket section={...}>` to draw only this Pool. */
+  section: Extract<BracketSection, { kind: "pool" }>;
+}
+
+export interface PageStage {
+  stageId: string;
+  name: string;
+  slug: string;
+  /** From 1, in play order. */
+  number: number;
+  status: StageStatus;
+  /** `null` for the last Stage. */
+  cut: number | null;
+  pools: PagePool[];
+}
+
+/** A Participant's Placement, once they're knocked out (or have won). */
+export interface PagePlacement {
+  participantId: string;
+  entryName: string;
+  seed: number;
+  /** 1 for the winner. Everyone knocked out in the same Round shares one. */
+  number: number;
+  /** Whether a DQ decided it. */
+  byDq: boolean;
+}
+
+export interface TournamentPage {
+  tournamentId: string;
+  name: string;
+  slug: string;
+  title: { titleId: string; name: string };
+  format: Format;
+  status: TournamentStatus;
+  published: boolean;
+  grandFinalsReset: boolean;
+  /** The viewer's Staff role in this Tournament, or `null` (signed out, or not staff). */
+  viewerRole: Role | null;
+  stages: PageStage[];
+  /** Every Participant, in Seed order. Unseeded ones (only possible in Draft) come last. */
+  participants: PageParticipant[];
+  /** Every Match that exists, in Bracket order. Empty in Draft. */
+  matches: PageMatch[];
+  /**
+   * Placements so far, by Placement then Seed: only Participants already knocked out, and the
+   * winner once known. Final once `status` is Completed.
+   */
+  placements: PagePlacement[];
+  /**
+   * What `<Bracket>` draws from: pass it straight through (`<Bracket {...page.bracket} />`). In Draft
+   * it's the Projected Bracket (`matches` empty). `null` when the Stages can't be laid out yet
+   * (Draft only), and then `blocked` says why.
+   */
+  bracket: BracketData | null;
+  /** Draft: `bracket` is the Projected Bracket, which may change. */
+  projected: boolean;
+  /** Why there's no `bracket`. Empty whenever there is one. */
+  blocked: StageProblem[];
+}
+
+/** Repeatable read, so every part of the page comes from one moment even if Prisma splits queries. */
+const snapshot = { isolationLevel: "RepeatableRead" } as const;
+
+/**
+ * Public. The Tournament page read, by Tournament slug, for `viewerId` (`null` when signed out).
+ *
+ * Throws NotFoundError when no Tournament has the slug, or when it's Unpublished and the viewer
+ * isn't its staff: the same error either way, so an Unpublished Tournament's existence never leaks.
+ * Takes no lock: a read shouldn't wait on reports.
+ */
+export async function tournamentPage(
+  db: Db,
+  viewerId: ViewerId,
+  input: TournamentPageInput,
+): Promise<TournamentPage> {
+  const { slug } = parseInput(tournamentPageInput, input);
+
+  const read = await db.$transaction(async (tx) => {
+    const tournament = await tx.tournament.findFirst({
+      where: { AND: [{ slug }, visibleTo(viewerId)] },
+      include: {
+        title: true,
+        stages: {
+          orderBy: { position: "asc" },
+          include: { pools: { orderBy: { number: "asc" } } },
+        },
+        participants: {
+          orderBy: [{ seed: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }],
+        },
+      },
+    });
+    if (!tournament) throw new NotFoundError("Tournament", slug);
+    // One after another: a transaction has one connection, and pg warns about overlapping queries.
+    const staff =
+      viewerId === null
+        ? null
+        : await tx.tournamentRole.findUnique({
+            where: { tournamentId_userId: { tournamentId: tournament.id, userId: viewerId } },
+            select: { role: true },
+          });
+    const bracket = await loadBracket(tx, tournament.id);
+    return { tournament, staff, bracket };
+  }, snapshot);
+
+  const { tournament, staff, bracket } = read;
+  const participantsById = new Map(tournament.participants.map((p) => [p.id, p]));
+
+  // Seeds as the engine knows them (placeholders for unseeded Participants in Draft).
+  const seeds = seedMap(bracket.participants);
+  const participantOf = (seed: number): PageMatchParticipant => {
+    const p = participantsById.get(seeds.participantIdOf(seed))!;
+    return { participantId: p.id, entryName: p.entryName, seed };
+  };
+
+  const participants: PageParticipant[] = tournament.participants.map((p) => ({
+    participantId: p.id,
+    playerId: p.playerId,
+    entryName: p.entryName,
+    seed: p.seed,
+    dqFromTournament: p.tournamentDqAt !== null,
+  }));
+
+  const ok = bracket.status === "ok" ? bracket : null;
+  const progress = ok && tournamentProgress(ok.running, ok.matches);
+  const states = matchStates(ok?.matches ?? []);
+
+  const stages: PageStage[] = tournament.stages.map((stage, s) => ({
+    stageId: stage.id,
+    name: stage.name,
+    slug: stage.slug,
+    number: s + 1,
+    status: stage.status,
+    cut: stage.cut,
+    pools: stage.pools.map((pool, p): PagePool => {
+      const section = { kind: "pool", stage: s + 1, pool: p + 1 } as const;
+      const qualifiers =
+        ok && stage.status !== "DRAFT"
+          ? qualifierSlots(ok.running.layout, section).flatMap((slot): PageQualifier[] => {
+              const seed = resolveSource(slot.source, states);
+              return seed === null
+                ? []
+                : [{ ...participantOf(seed), side: slot.side, nextStage: slot.nextStage }];
+            })
+          : [];
+      return {
+        poolId: pool.id,
+        number: pool.number,
+        label: pool.label,
+        complete: (progress && progress.stages[s]?.pools[p]?.complete) ?? false,
+        qualifierCount: ok?.running.layout.stages[s]?.pools[p]?.qualifiers ?? null,
+        qualifiers,
+        section,
+      };
+    }),
+  }));
+
+  const stageOfPool = new Map(tournament.stages.flatMap((s) => s.pools.map((p) => [p.id, s.id])));
+  const matches: PageMatch[] = ok
+    ? [...ok.rows.values()].map((row) => {
+        const state = toMatchState(row, seeds);
+        const side = (id: string | null) => (id === null ? null : participantOf(seeds.seedOf(id)));
+        let result: PageMatchResult | null = null;
+        if (row.status === "COMPLETED") {
+          result =
+            row.outcome === "DQ"
+              ? { outcome: "DQ", winnerId: row.winnerId!, dqParticipantId: row.dqParticipantId! }
+              : { outcome: "PLAYED", winnerId: row.winnerId!, scoreA: row.scoreA!, scoreB: row.scoreB! };
+        }
+        return {
+          matchId: row.id,
+          version: row.version,
+          stageId: stageOfPool.get(row.poolId)!,
+          poolId: row.poolId,
+          position: state.position,
+          side: row.side,
+          round: row.round,
+          status: row.status,
+          firstTo: row.firstTo,
+          participantA: side(row.participantAId),
+          participantB: side(row.participantBId),
+          result,
+        };
+      })
+    : [];
+
+  const placements: PagePlacement[] = ok
+    ? tournamentPlacements(ok.running, ok.matches).flatMap((p) =>
+        p.placement === null ? [] : [{ ...participantOf(p.seed), number: p.placement, byDq: p.byDq }],
+      )
+    : [];
+
+  const dqd = new Set(participants.filter((p) => p.dqFromTournament).map((p) => p.participantId));
+  const bracketData: BracketData | null = ok && {
+    layout: ok.running.layout,
+    matches: ok.matches,
+    participants: bracket.participants.map((p) => ({
+      seed: p.seed,
+      entryName: p.entryName,
+      dqFromTournament: dqd.has(p.participantId),
+    })),
+    reset: tournament.grandFinalsReset,
+    stageNames: tournament.stages.map((s) => s.name),
+  };
+
+  return {
+    tournamentId: tournament.id,
+    name: tournament.name,
+    slug: tournament.slug,
+    title: { titleId: tournament.title.id, name: tournament.title.name },
+    format: tournament.format,
+    status: tournament.status,
+    published: tournament.published,
+    grandFinalsReset: tournament.grandFinalsReset,
+    viewerRole: staff?.role ?? null,
+    stages,
+    participants,
+    matches,
+    placements,
+    bracket: bracketData,
+    projected: tournament.status === "DRAFT",
+    blocked: bracket.status === "blocked" ? bracket.blocked : [],
+  };
+}
+
+/**
+ * The page's Match at a Bracket position, for staff screens: `<Bracket onMatchSelect>` gives a
+ * position, and the Match panel needs its id and `version`. `undefined` for a Match that doesn't
+ * exist yet.
+ */
+export function pageMatchAt(
+  page: Pick<TournamentPage, "matches">,
+  position: MatchPosition,
+): PageMatch | undefined {
+  const key = positionKey(position);
+  return page.matches.find((m) => positionKey(m.position) === key);
+}
