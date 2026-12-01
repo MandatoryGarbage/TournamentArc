@@ -33,6 +33,8 @@ Requirements: Node.js 26+, pnpm 12, and Docker.
 pnpm install
 cp .env.example .env
 pnpm db:up        # start Postgres and Redis
+pnpm --filter @tournamentarc/db db:migrate   # create the tables
+pnpm db:seed      # add the fixed list of Titles
 pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4000
 ```
 
@@ -48,3 +50,4 @@ pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4
 | `pnpm format`    | Format with Prettier                            |
 | `pnpm db:up`     | Start Postgres and Redis (Docker Compose)       |
 | `pnpm db:down`   | Stop them                                       |
+| `pnpm db:seed`   | Add the fixed list of Titles (safe to rerun)    |

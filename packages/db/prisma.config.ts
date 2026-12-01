@@ -9,6 +9,8 @@ export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
+    // `pnpm db:seed`: adds the fixed list of Titles. Safe to run more than once.
+    seed: "tsx prisma/seed.ts",
   },
   datasource: {
     // Not required for `prisma generate`, so CI can generate the client without a database.
