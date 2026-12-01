@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { numberedSlug, slugify, uniqueSlugs } from "@tournamentarc/shared";
+import { numberedSlug, RESERVED_STAGE_SLUGS, slugify, uniqueSlugs } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
 import { InvalidInputError, SlugTakenError } from "./errors";
 import { findStageBySlugs, findTournamentBySlug, suggestTournamentSlug } from "./slugs";
@@ -48,6 +48,13 @@ describe("slugify", () => {
       "pools-2",
       "pools-3",
       "top-8",
+    ]);
+  });
+
+  it("keeps Stage slugs off the reserved ones", () => {
+    expect(uniqueSlugs(["Manage", "manage!"], "stage", RESERVED_STAGE_SLUGS)).toEqual([
+      "manage-2",
+      "manage-3",
     ]);
   });
 });
@@ -180,6 +187,20 @@ describe("Stage slugs", () => {
     });
 
     expect(stages.map((s) => s.slug)).toEqual(["pools", "pools-2"]);
+  });
+
+  it("never take a slug a route uses, so a Stage named Manage doesn't hide the staff area", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const { stages } = await defineStages(db, admin.id, {
+      tournamentId: tournament.id,
+      stages: [
+        { name: "Manage", cut: 4, poolCount: 2, defaultFirstTo: 2 },
+        { name: "Top 4", cut: null, poolCount: 1, defaultFirstTo: 3 },
+      ],
+    });
+
+    expect(stages.map((s) => s.slug)).toEqual(["manage-2", "top-4"]);
+    expect(await findStageBySlugs(db, tournament.slug, "manage")).toBeNull();
   });
 
   it("can repeat across Tournaments", async () => {

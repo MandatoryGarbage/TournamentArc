@@ -41,11 +41,23 @@ export function numberedSlug(base: string, n: number): string {
 }
 
 /**
- * Slugs for `names`, in order, made unique among themselves: two Stages both named "Pools" get
- * `pools` and `pools-2`.
+ * Slugs a Stage can't have, because a route under `/t/{tournament}/` already uses them (ui-core
+ * spec §4). Add any new route there to this list. The migration `20261201000000_slugs` repeats it
+ * for the slugs it backfilled.
  */
-export function uniqueSlugs(names: readonly string[], fallback: string): string[] {
-  const taken = new Set<string>();
+export const RESERVED_STAGE_SLUGS: readonly string[] = ["manage"];
+
+/**
+ * Slugs for `names`, in order, made unique among themselves and kept off `reserved`: two Stages both
+ * named "Pools" get `pools` and `pools-2`, and with RESERVED_STAGE_SLUGS a Stage named "Manage" gets
+ * `manage-2`.
+ */
+export function uniqueSlugs(
+  names: readonly string[],
+  fallback: string,
+  reserved: readonly string[] = [],
+): string[] {
+  const taken = new Set<string>(reserved);
   return names.map((name) => {
     const base = slugify(name, fallback);
     let n = 1;

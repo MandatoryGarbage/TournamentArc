@@ -1,6 +1,11 @@
 import type { StageCheck } from "@tournamentarc/bracket-engine";
 import type { FirstToOverride, Pool, Stage } from "@tournamentarc/db";
-import { defineStagesInput, uniqueSlugs, type DefineStagesInput } from "@tournamentarc/shared";
+import {
+  defineStagesInput,
+  RESERVED_STAGE_SLUGS,
+  uniqueSlugs,
+  type DefineStagesInput,
+} from "@tournamentarc/shared";
 import { StagesBlockedError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
 import { STAGE_SLUG_FALLBACK } from "./slugs";
@@ -63,6 +68,7 @@ export async function defineStages(
     const slugs = uniqueSlugs(
       stages.map((s) => s.name),
       STAGE_SLUG_FALLBACK,
+      RESERVED_STAGE_SLUGS,
     );
 
     // Overrides and Pools go with their Stage.

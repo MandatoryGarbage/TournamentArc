@@ -5,7 +5,8 @@
 -- Existing rows get slugs made from their names much as the app makes them: lowercase ASCII
 -- letters and digits, everything else a single hyphen, at most 60 characters. A name that leaves
 -- nothing becomes "tournament" or "stage", and a slug already taken gets "-2", "-3"… Oldest
--- Tournaments and earliest Stages pick first.
+-- Tournaments and earliest Stages pick first. A Stage can't take a slug a route under
+-- /t/{tournament}/ uses ("manage"), the same list as RESERVED_STAGE_SLUGS in @tournamentarc/shared.
 
 -- AlterTable
 ALTER TABLE "Tournament" ADD COLUMN "slug" TEXT;
@@ -47,7 +48,7 @@ BEGIN
     n := 1;
     LOOP
       candidate := pg_temp.slug_candidate(base, n);
-      EXIT WHEN NOT EXISTS (
+      EXIT WHEN candidate <> ALL (ARRAY['manage']) AND NOT EXISTS (
         SELECT 1 FROM "Stage" WHERE "tournamentId" = r."tournamentId" AND slug = candidate);
       n := n + 1;
     END LOOP;

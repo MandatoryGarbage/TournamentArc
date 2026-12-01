@@ -10,7 +10,7 @@ import type {
   User,
 } from "@tournamentarc/db";
 import type { MatchState } from "@tournamentarc/bracket-engine";
-import { uniqueSlugs } from "@tournamentarc/shared";
+import { RESERVED_STAGE_SLUGS, uniqueSlugs } from "@tournamentarc/shared";
 import { loadBracket, positionKey } from "../bracket-state";
 import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";
@@ -122,6 +122,7 @@ export async function createStages(
   const slugs = uniqueSlugs(
     stages.map((s) => s.name),
     "stage",
+    RESERVED_STAGE_SLUGS,
   );
   await db.stage.createMany({
     data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1, slug: slugs[i]! })),
