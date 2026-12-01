@@ -11,6 +11,7 @@ import type { Entity, Rule } from "@/server/errors";
 export type OperationFailure =
   | { kind: "InvalidInputError"; issues: { path: string; message: string }[] }
   | { kind: "NotFoundError"; entity: Entity; id: string }
+  | { kind: "SignedOutError" }
   | { kind: "ForbiddenError"; required: Role }
   | { kind: "StaleMatchVersionError"; matchId: string; currentVersion: number }
   | { kind: "RuleViolationError"; rule: Rule; message: string }
