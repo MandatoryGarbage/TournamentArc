@@ -1,6 +1,7 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import { Bracket } from "@/components/bracket";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
@@ -159,7 +160,16 @@ function StageContent({ page, stage }: { page: TournamentPage; stage: PageStage 
   if (stage.pools.length > 1) return <PoolGrid page={page} stage={stage} />;
   const pool = stage.pools[0];
   if (!pool || !page.bracket) return null;
-  return <Bracket {...page.bracket} section={pool.section} label={stage.name} />;
+  return (
+    <MatchBracket
+      {...page.bracket}
+      tournamentId={page.tournamentId}
+      slug={page.slug}
+      pageMatches={page.matches}
+      section={pool.section}
+      label={stage.name}
+    />
+  );
 }
 
 /** Placements grouped by number: everyone knocked out in the same Round shares one. */
