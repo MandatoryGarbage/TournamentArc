@@ -1,8 +1,10 @@
 import type { TournamentRole } from "@tournamentarc/db";
 import {
   addStaffInput,
+  changeStaffRoleInput,
   removeStaffInput,
   type AddStaffInput,
+  type ChangeStaffRoleInput,
   type RemoveStaffInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
@@ -29,6 +31,40 @@ export async function addStaff(db: Db, actingUserId: string, input: AddStaffInpu
     }
 
     return tx.tournamentRole.create({ data: { tournamentId, userId, role } });
+  });
+}
+
+/**
+ * Admin only. Makes a staff member an Admin or an Organizer. An Admin can change their own role, but
+ * the last Admin can't become an Organizer. Giving someone the role they already have changes nothing.
+ */
+export async function changeStaffRole(
+  db: Db,
+  actingUserId: string,
+  input: ChangeStaffRoleInput,
+): Promise<TournamentRole> {
+  const { tournamentId, userId, role } = parseInput(changeStaffRoleInput, input);
+
+  return db.$transaction(async (tx) => {
+    await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
+
+    const staff = await tx.tournamentRole.findUnique({
+      where: { tournamentId_userId: { tournamentId, userId } },
+    });
+    if (!staff) throw new NotFoundError("Staff role", userId);
+    if (staff.role === role) return staff;
+
+    if (staff.role === "ADMIN") {
+      const admins = await tx.tournamentRole.count({ where: { tournamentId, role: "ADMIN" } });
+      if (admins === 1) {
+        throw new RuleViolationError("LAST_ADMIN", "A Tournament always needs at least one Admin");
+      }
+    }
+
+    return tx.tournamentRole.update({
+      where: { tournamentId_userId: { tournamentId, userId } },
+      data: { role },
+    });
   });
 }
 

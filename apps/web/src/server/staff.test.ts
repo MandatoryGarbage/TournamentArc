@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ForbiddenError, NotFoundError } from "./errors";
-import { addStaff, removeStaff } from "./staff";
+import { addStaff, changeStaffRole, removeStaff } from "./staff";
 import { expectRuleViolation } from "./testing/assertions";
 import { db } from "./testing/db";
 import { createUser, setTournamentStatus, setUpTournament } from "./testing/fixtures";
@@ -150,5 +150,88 @@ describe("removeStaff", () => {
     await removeStaff(db, admin.id, { tournamentId: tournament.id, userId: organizer.id });
 
     expect(await rolesOf(tournament.id)).toEqual({ [admin.id]: "ADMIN" });
+  });
+});
+
+describe("changeStaffRole", () => {
+  it("lets an Admin make an Organizer an Admin, and an Admin an Organizer", async () => {
+    const { tournament, admin, organizer } = await setUpTournament();
+
+    const promoted = await changeStaffRole(db, admin.id, {
+      tournamentId: tournament.id,
+      userId: organizer.id,
+      role: "ADMIN",
+    });
+    expect(promoted.role).toBe("ADMIN");
+    // Now there are two Admins, so the first can step down, even themselves.
+    await changeStaffRole(db, admin.id, { tournamentId: tournament.id, userId: admin.id, role: "ORGANIZER" });
+
+    expect(await rolesOf(tournament.id)).toEqual({ [admin.id]: "ORGANIZER", [organizer.id]: "ADMIN" });
+  });
+
+  it("changes nothing when the staff member already has the role", async () => {
+    const { tournament, admin, organizer } = await setUpTournament();
+
+    await changeStaffRole(db, admin.id, {
+      tournamentId: tournament.id,
+      userId: organizer.id,
+      role: "ORGANIZER",
+    });
+    await changeStaffRole(db, admin.id, { tournamentId: tournament.id, userId: admin.id, role: "ADMIN" });
+
+    expect(await rolesOf(tournament.id)).toEqual({ [admin.id]: "ADMIN", [organizer.id]: "ORGANIZER" });
+  });
+
+  it("rejects changing the last Admin to Organizer", async () => {
+    const { tournament, admin } = await setUpTournament();
+
+    await expectRuleViolation(
+      changeStaffRole(db, admin.id, { tournamentId: tournament.id, userId: admin.id, role: "ORGANIZER" }),
+      "LAST_ADMIN",
+    );
+    expect((await rolesOf(tournament.id))[admin.id]).toBe("ADMIN");
+  });
+
+  it("leaves one Admin when two Admins make each other Organizers at the same time", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const second = await createUser();
+    await addStaff(db, admin.id, { tournamentId: tournament.id, userId: second.id, role: "ADMIN" });
+
+    const results = await Promise.allSettled([
+      changeStaffRole(db, admin.id, { tournamentId: tournament.id, userId: second.id, role: "ORGANIZER" }),
+      changeStaffRole(db, second.id, { tournamentId: tournament.id, userId: admin.id, role: "ORGANIZER" }),
+    ]);
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const admins = await db.tournamentRole.count({ where: { tournamentId: tournament.id, role: "ADMIN" } });
+    expect(admins).toBe(1);
+  });
+
+  it("rejects Organizers and Users who aren't staff", async () => {
+    const { tournament, admin, organizer, outsider } = await setUpTournament();
+
+    for (const actor of [organizer, outsider]) {
+      await expect(
+        changeStaffRole(db, actor.id, { tournamentId: tournament.id, userId: organizer.id, role: "ADMIN" }),
+      ).rejects.toThrow(ForbiddenError);
+    }
+    expect(await rolesOf(tournament.id)).toEqual({ [admin.id]: "ADMIN", [organizer.id]: "ORGANIZER" });
+  });
+
+  it("rejects a User who isn't staff", async () => {
+    const { tournament, admin, outsider } = await setUpTournament();
+    await expect(
+      changeStaffRole(db, admin.id, { tournamentId: tournament.id, userId: outsider.id, role: "ADMIN" }),
+    ).rejects.toThrow(NotFoundError);
+    expect(await rolesOf(tournament.id)).not.toHaveProperty(outsider.id);
+  });
+
+  it("is allowed while the Tournament runs", async () => {
+    const { tournament, admin, organizer } = await setUpTournament();
+    await setTournamentStatus(tournament.id, "STARTED");
+
+    await changeStaffRole(db, admin.id, { tournamentId: tournament.id, userId: organizer.id, role: "ADMIN" });
+
+    expect((await rolesOf(tournament.id))[organizer.id]).toBe("ADMIN");
   });
 });

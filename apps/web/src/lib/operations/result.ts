@@ -1,6 +1,6 @@
 import type { StageProblem } from "@tournamentarc/bracket-engine";
 import type { Match, Role } from "@tournamentarc/db";
-import type { Entity, Rule } from "@/server/errors";
+import type { Entity, Rule, StaffInviteUnusableReason } from "@/server/errors";
 
 /**
  * Why an operation didn't go through, as plain data that can cross from a Server Action to the
@@ -24,6 +24,7 @@ export type OperationFailure =
     }
   | { kind: "StageWarningsNotAcceptedError"; rule: "STAGE_WARNINGS_NOT_ACCEPTED"; warnings: StageProblem[] }
   | { kind: "SlugTakenError"; rule: "SLUG_TAKEN"; slug: string; suggestion: string }
+  | { kind: "StaffInviteUnusableError"; reason: StaffInviteUnusableReason }
   /** Anything that isn't an OperationError: a bug or an infrastructure failure, logged on the server. */
   | { kind: "UnexpectedError" }
   /** The request didn't complete, for example because the device is offline. */

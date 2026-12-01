@@ -33,6 +33,14 @@ export function failureMessage(failure: OperationFailure): string {
       return `Accept the Stages' warnings to go ahead: ${failure.warnings.map((w) => w.message).join("; ")}`;
     case "SlugTakenError":
       return `Another Tournament already uses "${failure.slug}". Try "${failure.suggestion}" or pick another.`;
+    case "StaffInviteUnusableError":
+      return {
+        NOT_FOUND:
+          "This invite link doesn't work. Check you copied all of it, or ask an Admin for a new one.",
+        USED: "This invite has already been used. Ask an Admin for a new one.",
+        EXPIRED: "This invite has expired. Ask an Admin for a new one.",
+        REVOKED: "This invite was revoked. Ask an Admin for a new one.",
+      }[failure.reason];
     case "UnexpectedError":
       return "Something went wrong on our side. Try again.";
     case "NetworkError":
