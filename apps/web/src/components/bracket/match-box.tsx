@@ -1,7 +1,9 @@
 "use client";
 
 import { CheckIcon } from "lucide-react";
+import { useFlashing } from "@/components/live/live-context";
 import { cn } from "@/lib/utils";
+import { positionKey } from "./section";
 import type { BracketParticipant, BracketProps } from "./types";
 import type { EntryView, NodeView } from "./view";
 
@@ -57,6 +59,8 @@ function MatchBox({
   const [a, b] = node.entries;
   const label = `${node.name}: ${entryText(a)} vs ${entryText(b)}`;
   const onNow = node.status === "inProgress";
+  // A Match that just changed on a live page flashes (ui-core spec §8).
+  const flash = useFlashing().has(positionKey(node.position));
   const content = (
     <>
       <EntryRow entry={a} />
@@ -72,6 +76,7 @@ function MatchBox({
   const boxClass = cn(
     "relative flex size-full flex-col justify-center rounded-md border bg-card text-left text-card-foreground shadow-xs",
     onNow && "border-primary ring-1 ring-primary",
+    flash && "match-flash",
   );
   if (onMatchSelect) {
     return (

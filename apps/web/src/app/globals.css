@@ -90,3 +90,22 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* A Match that just changed on a live page (ui-core spec §8). */
+@keyframes match-flash {
+  from {
+    background-color: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.match-flash {
+  animation: match-flash 1.5s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .match-flash {
+    animation: none;
+    outline: 2px solid var(--primary);
+  }
+}

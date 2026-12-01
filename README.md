@@ -39,6 +39,13 @@ pnpm db:seed      # add the fixed list of Titles
 pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4000
 ```
 
+### Live updates
+
+The Tournament, Stage and Pool pages update live. The browser connects to the realtime service at
+`NEXT_PUBLIC_REALTIME_URL` (default `http://localhost:4000`), which relays what the web app publishes
+to Redis. Because it's a `NEXT_PUBLIC_` variable, it's read when the web app is built, so set it before
+`pnpm build` in production. The realtime service's `WEB_ORIGIN` must be the web app's origin (CORS).
+
 ### Demo data
 
 To look at the app by hand before you can set up a Tournament in it, fill your local database with

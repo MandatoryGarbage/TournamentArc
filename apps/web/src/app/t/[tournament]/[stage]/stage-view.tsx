@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
+import { LiveIndicator } from "@/components/live/live-indicator";
 import { Badge } from "@/components/ui/badge";
 import type { StagePage } from "@/server/stage-page";
 import { PoolGrid, poolHref, poolName } from "../pool-grid";
@@ -38,6 +39,7 @@ function Heading({ view }: { view: StagePage }) {
         </Badge>
         {!page.published && <Badge variant="outline">Unpublished</Badge>}
         {page.projected && <Badge variant="outline">Projected, may change</Badge>}
+        <LiveIndicator />
       </div>
     </header>
   );
