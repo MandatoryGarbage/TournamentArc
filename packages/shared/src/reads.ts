@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { format, role } from "./setup";
 
 // Inputs to the public reads (docs/specs/tournament-core.md §3.3). They need no Staff role.
 
@@ -18,3 +19,25 @@ export type PlayerPlacementsInput = z.input<typeof playerPlacementsInput>;
  */
 export const tournamentPageInput = z.object({ slug: z.string().min(1) });
 export type TournamentPageInput = z.input<typeof tournamentPageInput>;
+
+/** A Tournament's status, as the lists show it. Kept by the core (tournament-core spec §2). */
+export type TournamentListStatus = "DRAFT" | "STARTED" | "COMPLETED";
+
+/** One Tournament in the home list (ui-core spec §4). */
+export interface TournamentListItem {
+  tournamentId: string;
+  name: string;
+  /** Its URL, `/t/{slug}`. */
+  slug: string;
+  title: { titleId: string; name: string };
+  format: z.infer<typeof format>;
+  status: TournamentListStatus;
+  participantCount: number;
+}
+
+/** One Tournament in "My Tournaments": any the signed-in User is staff on, Published or not. */
+export interface MyTournamentItem extends TournamentListItem {
+  published: boolean;
+  /** The User's Staff role in it. */
+  role: z.infer<typeof role>;
+}
