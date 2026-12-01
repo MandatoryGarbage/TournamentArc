@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Bracket } from "@/components/bracket";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
 import type { StagePage } from "@/server/stage-page";
 import { PoolGrid, poolHref, poolName } from "../pool-grid";
@@ -58,7 +58,16 @@ function Drawing({ view, label }: { view: StagePage; label: string }) {
       </div>
     );
   }
-  return <Bracket {...page.bracket} section={section} label={label} />;
+  return (
+    <MatchBracket
+      {...page.bracket}
+      tournamentId={page.tournamentId}
+      slug={page.slug}
+      pageMatches={page.matches}
+      section={section}
+      label={label}
+    />
+  );
 }
 
 /** A Stage with one Pool shows its Bracket; otherwise its Pool grid. */
