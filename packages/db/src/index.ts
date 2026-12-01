@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client";
 
 export * from "./generated/prisma/client";
+export { SEEDED_TITLES, seedTitles } from "./titles";
 
 export function createPrismaClient(connectionString: string): PrismaClient {
   return new PrismaClient({
