@@ -172,3 +172,53 @@ export interface MatchPanelMatch {
     dqParticipantId: string | null;
   } | null;
 }
+
+/** The Participants page and the Participant panel (UI spec §6.6): reads, so they take no version. */
+export const participantsListInput = z.object({ tournamentId: id });
+export type ParticipantsListInput = z.input<typeof participantsListInput>;
+
+/** One row of the Participants page. `seed` is null until Seeds are set. */
+export interface ParticipantRow {
+  participantId: string;
+  entryName: string;
+  seed: number | null;
+  /** Whether they have been DQ'd from the Tournament. */
+  dqFromTournament: boolean;
+}
+
+export const participantPanelInput = z.object({ tournamentId: id, participantId: id });
+export type ParticipantPanelInput = z.input<typeof participantPanelInput>;
+
+/** Everything the Participant panel shows. DQ from the Tournament needs `tournamentStatus` STARTED. */
+export interface ParticipantPanelData extends ParticipantRow {
+  tournamentStatus: "DRAFT" | "STARTED" | "COMPLETED";
+  /** When they were DQ'd from the Tournament (ISO), if they were. */
+  dqAt: string | null;
+}
+
+/** A Match as the Undo preview lists it: who played, where it sits and what its result is. */
+export interface UndoPreviewMatch {
+  matchId: string;
+  version: number;
+  stageName: string;
+  poolLabel: string | null;
+  poolNumber: number;
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  round: number;
+  participantA: string | null;
+  participantB: string | null;
+  /** The current result in words, or null if it has none. */
+  result: string | null;
+}
+
+/**
+ * What Undo DQ from the Tournament would clear. `matches` are the Participant's own DQ-decided
+ * Matches, `clears` the later Matches that clearing them would clear as well (confirm with these and
+ * their versions), and `blockedBy` those of `clears` in a later Stage that has already started: when
+ * there are any, the Undo is refused.
+ */
+export interface UndoDqPreview {
+  matches: UndoPreviewMatch[];
+  clears: UndoPreviewMatch[];
+  blockedBy: UndoPreviewMatch[];
+}
