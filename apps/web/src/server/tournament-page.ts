@@ -328,3 +328,29 @@ export function pageMatchAt(
   const key = positionKey(position);
   return page.matches.find((m) => positionKey(m.position) === key);
 }
+
+/**
+ * The Tournament page read for a page request, which may or may not be signed in (ui-core spec §3).
+ *
+ * Reads as a signed-out visitor first, and only asks who's signed in when that finds nothing: a
+ * Published Tournament's page never looks at the session (so it renders the same for everyone), and
+ * an Unpublished one is still shown to its staff. Throws NotFoundError, like `tournamentPage`, when
+ * the slug is unknown or the viewer isn't staff of an Unpublished Tournament.
+ *
+ * `viewerRole` is only filled in for an Unpublished Tournament (the only time it asks). Staff
+ * screens that need the role call `tournamentPage` with the signed-in User instead.
+ */
+export async function tournamentPageForVisitor(
+  db: Db,
+  currentUserId: () => Promise<string | null>,
+  input: TournamentPageInput,
+): Promise<TournamentPage> {
+  try {
+    return await tournamentPage(db, null, input);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+    const viewerId = await currentUserId();
+    if (viewerId === null) throw error;
+    return tournamentPage(db, viewerId, input);
+  }
+}

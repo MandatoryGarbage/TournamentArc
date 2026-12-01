@@ -14,7 +14,12 @@ import {
   setUpTournament,
   type StageInput,
 } from "./testing/fixtures";
-import { pageMatchAt, tournamentPage, type TournamentPage } from "./tournament-page";
+import {
+  pageMatchAt,
+  tournamentPage,
+  tournamentPageForVisitor,
+  type TournamentPage,
+} from "./tournament-page";
 import { publishTournament } from "./tournaments";
 
 const poolsThenTop4: StageInput[] = [
@@ -308,5 +313,59 @@ describe("tournamentPage", () => {
       [participants[2]!.entryName, 3],
       [participants[3]!.entryName, 3],
     ]);
+  });
+});
+
+describe("tournamentPageForVisitor", () => {
+  /** Who's signed in, as the page would ask: counts how often it's asked. */
+  const signedIn = (userId: string | null) => {
+    const ask = { count: 0, currentUserId: async () => (ask.count++, userId) };
+    return ask;
+  };
+
+  it("is not found for an Unpublished Tournament signed out and for a User who isn't its staff", async () => {
+    const { tournament, outsider } = await setUpTournament();
+
+    for (const viewer of [null, outsider.id]) {
+      const error = await rejectionOf(
+        tournamentPageForVisitor(db, signedIn(viewer).currentUserId, { slug: tournament.slug }),
+      );
+      expect(error).toBeInstanceOf(NotFoundError);
+    }
+  });
+
+  it("shows an Unpublished Tournament to its staff", async () => {
+    const { tournament, admin, organizer } = await setUpTournament();
+
+    for (const [user, role] of [
+      [admin, "ADMIN"],
+      [organizer, "ORGANIZER"],
+    ] as const) {
+      const page = await tournamentPageForVisitor(db, signedIn(user.id).currentUserId, {
+        slug: tournament.slug,
+      });
+      expect(page).toMatchObject({ tournamentId: tournament.id, published: false, viewerRole: role });
+    }
+  });
+
+  it("never asks who's signed in for a Published Tournament", async () => {
+    const { tournament, admin } = await setUpTournament();
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    const ask = signedIn(admin.id);
+
+    const page = await tournamentPageForVisitor(db, ask.currentUserId, { slug: tournament.slug });
+
+    expect(page).toMatchObject({ tournamentId: tournament.id, published: true });
+    expect(ask.count).toBe(0);
+  });
+
+  it("is not found for an unknown slug, signed in or not", async () => {
+    const { admin } = await setUpTournament();
+    for (const viewer of [null, admin.id]) {
+      const error = await rejectionOf(
+        tournamentPageForVisitor(db, signedIn(viewer).currentUserId, { slug: "no-such-tournament" }),
+      );
+      expect(error).toBeInstanceOf(NotFoundError);
+    }
   });
 });
