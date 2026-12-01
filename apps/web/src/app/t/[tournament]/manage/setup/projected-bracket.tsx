@@ -1,0 +1,61 @@
+import { Bracket } from "@/components/bracket";
+import type { BracketPreview } from "@/server/preview";
+
+/**
+ * The Projected Bracket (spec §5.8): the previewed layout drawn with the Bracket component, one
+ * drawing per Pool (a Stage with one Pool is one drawing), with each first-Stage Pool's Byes noted.
+ * Pure: it only shows `preview`. No Match exists yet, so `matches` is empty.
+ */
+export function ProjectedBracketView({ preview, reset }: { preview: BracketPreview; reset: boolean }) {
+  if (preview.status === "blocked") {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <p className="text-muted-foreground">The Bracket can&apos;t be projected yet:</p>
+        <ul className="text-destructive">
+          {preview.blocked.map((p, i) => (
+            <li key={i}>{p.message}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const { layout, stages, participants } = preview;
+  if (participants.length === 0) {
+    return <p className="text-sm text-muted-foreground">Add Participants to see the Bracket.</p>;
+  }
+  const stageNames = stages.map((s) => s.name);
+  const bracketParticipants = participants.map((p) => ({ seed: p.seed, entryName: p.entryName }));
+
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="text-sm text-muted-foreground">Projected, may change.</p>
+      {stages.map((stage, i) =>
+        stage.pools.map((pool, p) => {
+          const label = stage.pools.length > 1 ? `${stage.name}, Pool ${p + 1}` : stage.name;
+          return (
+            <section key={pool.poolId} aria-label={label} className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold">
+                {label}
+                {pool.byes ? (
+                  <span className="ml-2 font-normal text-muted-foreground">
+                    {pool.byes} {pool.byes === 1 ? "Bye" : "Byes"}
+                  </span>
+                ) : null}
+              </h3>
+              <Bracket
+                layout={layout}
+                matches={[]}
+                participants={bracketParticipants}
+                reset={reset}
+                stageNames={stageNames}
+                section={{ kind: "pool", stage: i + 1, pool: p + 1 }}
+                label={label}
+              />
+            </section>
+          );
+        }),
+      )}
+    </div>
+  );
+}

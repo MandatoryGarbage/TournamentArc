@@ -1,0 +1,149 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { entryName, layoutFor } from "@/components/bracket/fixtures";
+import { sectionMatches } from "@/components/bracket/section";
+import type { BracketPreview } from "@/server/preview";
+import type { ReadinessChecklist, SetupPage } from "@/server/setup-page";
+import { renderWithTheme } from "@/test/render";
+import { ProjectedBracketView } from "./projected-bracket";
+import { StartStage1 } from "./start-stage-1";
+
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("./projected-actions", () => ({ startFirstStageAction: vi.fn() }));
+
+/** The Preview Bracket for a Double Elimination Tournament with 2 Pools and a Top 4 (4 Byes in Pools). */
+function preview(): Extract<BracketPreview, { status: "ok" }> {
+  const count = 12;
+  const layout = layoutFor("doubleElimination", count, [
+    { cut: 4, pools: 2, firstTo: 2 },
+    { cut: null, pools: 1, firstTo: 3 },
+  ]);
+  const participants = Array.from({ length: count }, (_, i) => ({
+    participantId: `p${i + 1}`,
+    entryName: entryName(i + 1),
+    seed: i + 1,
+    seeded: true,
+  }));
+  return {
+    status: "ok",
+    layout,
+    participants,
+    warnings: [],
+    stages: layout.stages.map((stage, i) => ({
+      ...stage,
+      stageId: `s${i + 1}`,
+      name: i === 0 ? "Pools" : "Top 4",
+      pools: stage.pools.map((pool, p) => ({
+        ...pool,
+        poolId: `s${i + 1}-p${p + 1}`,
+        participantsInPool: null,
+        byes: i === 0 ? 2 : null,
+      })),
+    })),
+  };
+}
+
+describe("ProjectedBracketView", () => {
+  it("draws every Pool's Matches from the Preview Bracket", () => {
+    const p = preview();
+    renderWithTheme(<ProjectedBracketView preview={p} reset />);
+    expect(screen.getByText("Projected, may change.")).toBeVisible();
+
+    p.layout.stages.forEach((stage, i) =>
+      stage.pools.forEach((_, n) => {
+        const label = p.stages[i]!.pools.length > 1 ? `Pools, Pool ${n + 1}` : p.stages[i]!.name;
+        const region = screen.getByRole("heading", { name: new RegExp(`^${label}`) }).closest("section")!;
+        const drawn = within(region).getAllByRole("group", { name: /(Match \d+|Grand Finals): / });
+        expect(drawn).toHaveLength(
+          sectionMatches(p.layout, { kind: "pool", stage: i + 1, pool: n + 1 }).length,
+        );
+      }),
+    );
+    expect(screen.getAllByText("2 Byes")).toHaveLength(2);
+  });
+
+  it("says why when the Stages can't be laid out", () => {
+    renderWithTheme(
+      <ProjectedBracketView
+        preview={{
+          status: "blocked",
+          blocked: [{ code: "cutTooLarge", stage: 1, message: "Stage 1's Cut is too large" }],
+          warnings: [],
+          participants: [],
+        }}
+        reset
+      />,
+    );
+    expect(screen.getByText("Stage 1's Cut is too large")).toBeVisible();
+  });
+});
+
+const ready: ReadinessChecklist = {
+  participantCount: 8,
+  seededCount: 8,
+  stageCount: 1,
+  blocked: [],
+  warnings: [],
+  hasEnoughParticipants: true,
+  stagesValid: true,
+  seedsComplete: true,
+  ready: true,
+};
+const setupFor = (checklist: Partial<ReadinessChecklist>, status: SetupPage["status"] = "DRAFT") => ({
+  tournamentId: "t1",
+  slug: "weekly",
+  status,
+  stages: [{ stageId: "s1", name: "Pools" }] as SetupPage["stages"],
+  checklist: { ...ready, ...checklist },
+});
+const started = () => vi.fn(async () => ({ ok: true as const, value: undefined }));
+
+describe("StartStage1", () => {
+  it("is disabled while anything blocks", () => {
+    renderWithTheme(
+      <StartStage1 setup={setupFor({ ready: false, seedsComplete: false })} action={started()} />,
+    );
+    expect(screen.getByRole("button", { name: "Start Pools" })).toBeDisabled();
+  });
+
+  it("isn't shown once the Tournament has started", () => {
+    renderWithTheme(<StartStage1 setup={setupFor({}, "STARTED")} action={started()} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("confirms, says what gets locked, and opens Queue after starting", async () => {
+    const action = started();
+    const { user } = renderWithTheme(<StartStage1 setup={setupFor({})} action={action} />);
+    await user.click(screen.getByRole("button", { name: "Start Pools" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/locks the Participants, Seeds and\s+Stages/);
+    await user.click(screen.getByRole("button", { name: "Confirm start of Pools" }));
+    expect(action).toHaveBeenCalledWith({
+      tournamentId: "t1",
+      slug: "weekly",
+      stageId: "s1",
+      acceptWarnings: false,
+    });
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/t/weekly/manage/queue"));
+  });
+
+  it("lists warnings, needs them accepted, and doesn't start when declined", async () => {
+    const action = started();
+    const warnings = [
+      { code: "poolUnderTwiceQualifiers" as const, stage: 1, pool: 2, message: "Pool 2 is small" },
+    ];
+    const { user } = renderWithTheme(<StartStage1 setup={setupFor({ warnings })} action={action} />);
+    await user.click(screen.getByRole("button", { name: "Start Pools" }));
+    expect(within(screen.getByRole("list", { name: "Warnings" })).getByText("Pool 2 is small")).toBeVisible();
+
+    const confirm = screen.getByRole("button", { name: "Confirm start of Pools" });
+    expect(confirm).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(action).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Start Pools" }));
+    await user.click(screen.getByRole("checkbox", { name: "I accept this warning" }));
+    await user.click(screen.getByRole("button", { name: "Confirm start of Pools" }));
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ acceptWarnings: true }));
+  });
+});

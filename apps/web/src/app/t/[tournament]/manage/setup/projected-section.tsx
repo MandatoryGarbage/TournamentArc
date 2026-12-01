@@ -1,16 +1,22 @@
-import { SetupSection } from "./setup-section";
+import { requireUser } from "@/server/auth";
+import { getDb } from "@/server/db";
+import { previewBracket } from "@/server/preview";
+import { ProjectedBracketView } from "./projected-bracket";
 import type { SetupSectionProps } from "./section-props";
+import { SetupSection } from "./setup-section";
 
-// Placeholder until its own ticket fills it in. Edit only this file (plus its own actions file).
-
-export function ProjectedSection(_props: SetupSectionProps) {
+/** The Projected Bracket section (spec §5.8): `previewBracket` for the saved Participants, Seeds and Stages. */
+export async function ProjectedSection({ setup }: SetupSectionProps) {
+  const preview = await previewBracket(getDb(), (await requireUser()).id, {
+    tournamentId: setup.tournamentId,
+  });
   return (
     <SetupSection
       id="projected"
       title="Projected Bracket"
       description="The Bracket as it would be laid out now. It may change."
     >
-      <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+      <ProjectedBracketView preview={preview} reset={setup.grandFinalsReset} />
     </SetupSection>
   );
 }
