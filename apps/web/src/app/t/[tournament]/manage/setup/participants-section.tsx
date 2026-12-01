@@ -1,16 +1,29 @@
 import { SetupSection } from "./setup-section";
 import type { SetupSectionProps } from "./section-props";
+import {
+  addParticipantAction,
+  editParticipantAction,
+  removeParticipantAction,
+  searchPlayersAction,
+} from "./participants-actions";
+import { ParticipantsPanel } from "./participants/participants-panel";
 
-// Placeholder until its own ticket fills it in. Edit only this file (plus its own actions file).
+const actions = {
+  search: searchPlayersAction,
+  add: addParticipantAction,
+  edit: editParticipantAction,
+  remove: removeParticipantAction,
+};
 
-export function ParticipantsSection(_props: SetupSectionProps) {
+/** Participants (spec §5.4). The behaviour is in ParticipantsPanel, which takes its actions as props. */
+export function ParticipantsSection({ setup }: SetupSectionProps) {
   return (
     <SetupSection
       id="participants"
       title="Participants"
-      description="Players who are entering, with their Entry Names."
+      description="Players who are entering, with their Entry Names. Add them one at a time."
     >
-      <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+      <ParticipantsPanel setup={setup} actions={actions} />
     </SetupSection>
   );
 }
