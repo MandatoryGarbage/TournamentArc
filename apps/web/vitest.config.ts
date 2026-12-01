@@ -13,9 +13,11 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        // For the one integration test that renders a page (live-pages.test.tsx, in jsdom).
+        plugins: [react()],
         test: {
           name: "integration",
-          include: ["src/server/**/*.test.ts"],
+          include: ["src/server/**/*.test.{ts,tsx}"],
           environment: "node",
           globalSetup: ["src/server/testing/global-setup.ts"],
         },

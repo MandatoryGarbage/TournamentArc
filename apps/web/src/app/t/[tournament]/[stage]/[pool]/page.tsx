@@ -1,3 +1,5 @@
+import { LiveTournament } from "@/components/live/live-tournament";
+import { livePageData } from "@/lib/live/page-data";
 import { loadStagePage } from "../route-data";
 import { PoolView } from "../stage-view";
 
@@ -5,5 +7,10 @@ import { PoolView } from "../stage-view";
 
 export default async function PoolPageRoute({ params }: PageProps<"/t/[tournament]/[stage]/[pool]">) {
   const { tournament, stage, pool } = await params;
-  return <PoolView view={await loadStagePage({ tournament, stage, pool })} />;
+  const view = await loadStagePage({ tournament, stage, pool });
+  return (
+    <LiveTournament page={livePageData(view.page)}>
+      <PoolView view={view} />
+    </LiveTournament>
+  );
 }

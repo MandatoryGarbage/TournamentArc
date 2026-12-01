@@ -1,5 +1,6 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import { Bracket } from "@/components/bracket";
+import { LiveIndicator } from "@/components/live/live-indicator";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
@@ -52,6 +53,7 @@ function Header({ page }: { page: TournamentPage }) {
         </Badge>
         {/* Only its staff ever see an Unpublished Tournament. */}
         {!page.published && <Badge variant="outline">Unpublished</Badge>}
+        <LiveIndicator />
       </div>
     </header>
   );

@@ -1,0 +1,125 @@
+"use client";
+
+import type { LiveUpdateEvent } from "@tournamentarc/shared";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { toast } from "sonner";
+import { positionKey } from "@/components/bracket/section";
+import type { LiveSocket } from "@/lib/live/connection";
+import type { LivePageData } from "@/lib/live/page-data";
+import { useLiveTournament } from "@/lib/live/use-live-tournament";
+import { changedMatches, noteMatch, noteRead, readIsBehind, type MatchVersions } from "@/lib/live/versions";
+import { LiveContext } from "./live-context";
+
+/** How long a changed Match flashes. */
+const flashMs = 1_500;
+/** How many times in a row a read that's behind an event is retried before giving up. */
+const maxCatchUps = 3;
+
+/**
+ * Makes a page live (ui-core spec §8): connects to the realtime service, joins the Tournament's
+ * room and keeps the page current, signed in or not. Wrap the page's view in it; the view's
+ * `LiveIndicator` and Brackets pick up the connection state and flashing Matches from context.
+ *
+ * How it stays current: the page's data is derived on the server (Placements, Qualifier slots, Stage
+ * and Pool status all come from the bracket engine), so an event doesn't patch the page, it says
+ * the page is stale. The provider then refetches the page's full state with `router.refresh()`,
+ * which re-renders the Server Component and keeps client state (open tab, zoom) in place. Events
+ * that arrive while a refresh is running are coalesced into one more refresh.
+ *
+ * Matches are kept by `version`: the highest `version` seen for each Match is remembered (from page
+ * reads and events). An event at or below it is ignored, and a page read that turns out older than
+ * an event already received is read again. A Match whose `version` went up between two reads
+ * flashes, so a Match a correction cleared flashes too.
+ *
+ * `page.status` Draft isn't live: a Published Tournament in Draft publishes no events, so nothing
+ * connects and no indicator shows.
+ */
+export function LiveTournament({
+  page,
+  children,
+  createSocket,
+}: {
+  page: LivePageData;
+  children: ReactNode;
+  /** Tests pass a fake socket. */
+  createSocket?: () => LiveSocket;
+}) {
+  const router = useRouter();
+  const enabled = page.status !== "DRAFT";
+
+  const seen = useRef<MatchVersions>(new Map());
+
+  // Refreshing: one at a time, with one more queued if something arrives meanwhile.
+  const [refreshing, startRefresh] = useTransition();
+  const running = useRef(false);
+  const queued = useRef(false);
+  const catchUps = useRef(0);
+  const refresh = useCallback(() => {
+    if (running.current) {
+      queued.current = true;
+      return;
+    }
+    running.current = true;
+    startRefresh(() => router.refresh());
+  }, [router]);
+  // After every commit that isn't mid-refresh: that refresh is done, so run the queued one.
+  useEffect(() => {
+    if (refreshing) return;
+    running.current = false;
+    if (queued.current) {
+      queued.current = false;
+      refresh();
+    }
+  });
+
+  // Each read: if it's older than an event we've already seen, read again (a few times at most).
+  // Then remember its versions, so older events about these Matches are ignored.
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+  useEffect(() => {
+    if (!readIsBehind(seen.current, page.matches)) catchUps.current = 0;
+    else if (catchUps.current++ < maxCatchUps) refreshRef.current();
+    noteRead(seen.current, page.matches);
+  }, [page.matches]);
+
+  // Flash the Matches whose version went up since the last read. Adjusting state while rendering,
+  // as React recommends for state derived from a changed prop.
+  const [previous, setPrevious] = useState(page.matches);
+  const [flashing, setFlashing] = useState<ReadonlySet<string>>(new Set());
+  if (page.matches !== previous) {
+    setPrevious(page.matches);
+    const changed = changedMatches(previous, page.matches);
+    if (changed.length > 0) setFlashing(new Set(changed.map((m) => positionKey(m.position))));
+  }
+  useEffect(() => {
+    if (flashing.size === 0) return;
+    const timer = setTimeout(() => setFlashing(new Set()), flashMs);
+    return () => clearTimeout(timer);
+  }, [flashing]);
+
+  const onEvent = useCallback(
+    (event: LiveUpdateEvent) => {
+      if (event.type === "match.updated" && !event.removed) {
+        // An older copy than we have: nothing to catch up on.
+        if (!noteMatch(seen.current, event.match)) return;
+      }
+      if (event.type === "stage.started") toast(`${event.stage.name} started`);
+      refresh();
+    },
+    [refresh],
+  );
+
+  const state = useLiveTournament({
+    tournamentId: page.tournamentId,
+    enabled,
+    onEvent,
+    onResync: refresh,
+    createSocket,
+  });
+
+  const value = useMemo(() => (enabled ? { state, flashing } : null), [enabled, state, flashing]);
+  return <LiveContext value={value}>{children}</LiveContext>;
+}

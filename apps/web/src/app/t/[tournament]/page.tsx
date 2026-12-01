@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { LiveTournament } from "@/components/live/live-tournament";
+import { livePageData } from "@/lib/live/page-data";
 import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { NotFoundError } from "@/server/errors";
@@ -20,5 +22,9 @@ export default async function TournamentPageRoute({ params }: PageProps<"/t/[tou
     if (error instanceof NotFoundError) notFound();
     throw error;
   }
-  return <TournamentView page={page} />;
+  return (
+    <LiveTournament page={livePageData(page)}>
+      <TournamentView page={page} />
+    </LiveTournament>
+  );
 }
