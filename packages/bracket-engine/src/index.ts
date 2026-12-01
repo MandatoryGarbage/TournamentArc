@@ -1,4 +1,5 @@
 export { bracketSize, standardSeedOrder } from "./seeding";
+export { firstStagePools } from "./first-stage-pools";
 export { doubleEliminationLayout } from "./double-elimination";
 export { singleEliminationLayout } from "./single-elimination";
 export { checkStages, tournamentLayout } from "./stages";
