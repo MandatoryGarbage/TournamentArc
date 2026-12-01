@@ -1,12 +1,18 @@
-import { SetupSection } from "./setup-section";
+import { requireUser } from "@/server/auth";
+import { getDb } from "@/server/db";
+import { listPendingStaffInvites } from "@/server/staff-invites";
 import type { SetupSectionProps } from "./section-props";
+import { StaffPanel, type PendingInvite } from "./staff/staff-panel";
 
-// Placeholder until its own ticket fills it in. Edit only this file (plus its own actions file).
-
-export function StaffSection(_props: SetupSectionProps) {
-  return (
-    <SetupSection id="staff" title="Staff" description="Admins and Organizers, and invite links.">
-      <p className="text-sm text-muted-foreground">Nothing here yet.</p>
-    </SetupSection>
-  );
+/** Staff (spec §5.7): who runs the Tournament, and the invite links for adding more. */
+export async function StaffSection({ setup }: SetupSectionProps) {
+  const user = await requireUser();
+  const pending = await listPendingStaffInvites(getDb(), user.id, { tournamentId: setup.tournamentId });
+  const invites: PendingInvite[] = pending.map((i) => ({
+    id: i.id,
+    role: i.role,
+    expiresAt: i.expiresAt.toISOString(),
+    createdByName: i.createdBy?.name ?? null,
+  }));
+  return <StaffPanel setup={setup} currentUserId={user.id} invites={invites} />;
 }
