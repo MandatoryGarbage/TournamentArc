@@ -51,6 +51,28 @@ export const removeStaffInput = z.object({
 });
 export type RemoveStaffInput = z.input<typeof removeStaffInput>;
 
+export const changeStaffRoleInput = z.object({
+  tournamentId: id,
+  userId: id,
+  role,
+});
+export type ChangeStaffRoleInput = z.input<typeof changeStaffRoleInput>;
+
+// Staff Invites (docs/specs/ui-core.md §5.7).
+
+export const createStaffInviteInput = z.object({ tournamentId: id, role });
+export type CreateStaffInviteInput = z.input<typeof createStaffInviteInput>;
+
+export const revokeStaffInviteInput = z.object({ tournamentId: id, inviteId: id });
+export type RevokeStaffInviteInput = z.input<typeof revokeStaffInviteInput>;
+
+export const listPendingStaffInvitesInput = z.object({ tournamentId: id });
+export type ListPendingStaffInvitesInput = z.input<typeof listPendingStaffInvitesInput>;
+
+/** The token from the invite's link, `/invite/{token}`. */
+export const acceptStaffInviteInput = z.object({ token: z.string().min(1).max(200) });
+export type AcceptStaffInviteInput = z.input<typeof acceptStaffInviteInput>;
+
 /** Either picks an existing Player or types a name, which creates a new Player. */
 export const addParticipantInput = z.object({
   tournamentId: id,

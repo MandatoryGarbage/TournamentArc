@@ -30,6 +30,10 @@ const examples: errors.OperationError[] = [
   new errors.StageWarningsNotAcceptedError([warning]),
   new errors.SlugTakenError("weekly", "weekly-2"),
   new errors.SignedOutError(),
+  new errors.StaffInviteUnusableError("USED"),
+  new errors.StaffInviteUnusableError("NOT_FOUND"),
+  new errors.StaffInviteUnusableError("EXPIRED"),
+  new errors.StaffInviteUnusableError("REVOKED"),
 ];
 
 function isOperationErrorClass(
@@ -68,6 +72,10 @@ describe("OperationError messages", () => {
       "Accept the Stages' warnings to go ahead: Pools in Stage 1 differ in size",
       'Another Tournament already uses "weekly". Try "weekly-2" or pick another.',
       "You're signed out. Sign in and try again.",
+      "This invite has already been used. Ask an Admin for a new one.",
+      "This invite link doesn't work. Check you copied all of it, or ask an Admin for a new one.",
+      "This invite has expired. Ask an Admin for a new one.",
+      "This invite was revoked. Ask an Admin for a new one.",
     ]);
   });
 
@@ -87,6 +95,7 @@ describe("OperationError messages", () => {
       slug: "weekly",
       suggestion: "weekly-2",
     });
+    expect(toOperationFailure(examples[11]!)).toEqual({ kind: "StaffInviteUnusableError", reason: "USED" });
   });
 
   it("has messages for failures that don't come from an OperationError", () => {

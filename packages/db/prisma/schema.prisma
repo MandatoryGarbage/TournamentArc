@@ -84,6 +84,10 @@ model User {
   startedStages   Stage[]       @relation("StageStartedBy")
   tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
   reportedMatches Match[]       @relation("MatchReportedBy")
+
+  staffInvitesCreated StaffInvite[] @relation("StaffInviteCreatedBy")
+  staffInvitesUsed    StaffInvite[] @relation("StaffInviteUsedBy")
+  staffInvitesRevoked StaffInvite[] @relation("StaffInviteRevokedBy")
 }
 
 // ─── Sign-in (Better Auth) ────────────────────────────────────────────────────
@@ -192,6 +196,7 @@ model Tournament {
 
   title        Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
   roles        TournamentRole[]
+  staffInvites StaffInvite[]
   participants Participant[]
   stages       Stage[]
   matches      Match[]
@@ -212,6 +217,38 @@ model TournamentRole {
 
   @@id([tournamentId, userId])
   @@index([userId])
+}
+
+/// A link an Admin creates to make someone an Admin or Organizer of one Tournament (ui-core spec
+/// §5.7). It works once, expires 7 days after it's created, and can be revoked before then.
+/// Pending means not used, not revoked and not expired.
+model StaffInvite {
+  id           String    @id @default(cuid())
+  tournamentId String
+  role         Role
+  /// SHA-256 of the token in the link, as hex. Only the Admin who creates the invite is ever given
+  /// the token, so a copy of the database can't be used to accept one.
+  tokenHash    String    @unique
+  /// Null only if that User has been deleted.
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime
+  /// Set together when a User accepts it.
+  usedById     String?
+  usedAt       DateTime?
+  /// Set together when an Admin revokes it.
+  revokedAt    DateTime?
+  revokedById  String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  createdBy  User?      @relation("StaffInviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy     User?      @relation("StaffInviteUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+  revokedBy  User?      @relation("StaffInviteRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([tournamentId])
+  @@index([createdById])
+  @@index([usedById])
+  @@index([revokedById])
 }
 
 /// One entry in one Tournament. For now always one Player.

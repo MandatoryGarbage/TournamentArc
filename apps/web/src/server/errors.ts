@@ -19,7 +19,15 @@ export class InvalidInputError extends OperationError {
 }
 
 export type Entity =
-  "Tournament" | "Title" | "User" | "Player" | "Participant" | "Staff role" | "Stage" | "Match";
+  | "Tournament"
+  | "Title"
+  | "User"
+  | "Player"
+  | "Participant"
+  | "Staff role"
+  | "Staff Invite"
+  | "Stage"
+  | "Match";
 
 export class NotFoundError extends OperationError {
   override name = "NotFoundError";
@@ -160,5 +168,27 @@ export class SlugTakenError extends RuleViolationError {
     readonly suggestion: string,
   ) {
     super("SLUG_TAKEN", `Another Tournament already has the slug "${slug}". Try "${suggestion}".`);
+  }
+}
+
+/** Why a Staff Invite can't be accepted (or revoked) any more. */
+export type StaffInviteUnusableReason = "NOT_FOUND" | "USED" | "EXPIRED" | "REVOKED";
+
+/**
+ * The Staff Invite can't be accepted (ui-core spec §5.7): no invite has that token, or it's been
+ * used, has expired or was revoked. Revoke Invite throws it too, for an invite that's no longer
+ * pending. The screen shows `reason` as is: the person needs a new link from an Admin.
+ */
+export class StaffInviteUnusableError extends OperationError {
+  override name = "StaffInviteUnusableError";
+  constructor(readonly reason: StaffInviteUnusableReason) {
+    super(
+      {
+        NOT_FOUND: "This Staff Invite doesn't exist",
+        USED: "This Staff Invite has already been used",
+        EXPIRED: "This Staff Invite has expired",
+        REVOKED: "This Staff Invite was revoked",
+      }[reason],
+    );
   }
 }
