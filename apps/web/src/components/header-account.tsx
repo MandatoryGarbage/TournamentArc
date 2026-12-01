@@ -1,0 +1,103 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { SIGN_OUT_PATH, signInHref } from "@/lib/auth/return-path";
+
+// Sign in and sign out, in the header's `actions` slot (ui-core spec §3). Who's signed in is fetched
+// in the browser, so public pages stay static and render the same for everyone.
+
+/** The signed-in User as the header shows them. */
+export interface HeaderUser {
+  name: string;
+  image: string | null;
+}
+
+// Better Auth's session endpoint: `{ user, session }` when signed in, `null` when not.
+const SESSION_URL = "/api/auth/get-session";
+
+async function fetchHeaderUser(): Promise<HeaderUser | null> {
+  try {
+    const response = await fetch(SESSION_URL, { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { user?: { name: string; image?: string | null } } | null;
+    return body?.user ? { name: body.user.name, image: body.user.image ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The header's sign-in / sign-out controls for whoever is signed in. */
+export function HeaderAccount() {
+  const pathname = usePathname();
+  // undefined while loading.
+  const [user, setUser] = useState<HeaderUser | null | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    void fetchHeaderUser().then((found) => {
+      if (live) setUser(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return <AccountActions user={user} pathname={pathname} />;
+}
+
+/**
+ * Where signing out from `pathname` lands: the same page, except that the staff area would only ask
+ * to sign in again, so from `/t/{tournament}/manage/*` it's the public Tournament page.
+ */
+export function signOutReturnPath(pathname: string): string {
+  const manage = /^(\/t\/[^/]+)\/manage(\/|$)/.exec(pathname);
+  return manage ? manage[1]! : pathname;
+}
+
+/** The controls themselves. `user` is undefined while the session is loading, null when signed out. */
+export function AccountActions({
+  user,
+  pathname,
+}: {
+  user: HeaderUser | null | undefined;
+  pathname: string;
+}) {
+  if (user === undefined) return <div className="h-8 w-20" aria-hidden />;
+
+  if (user === null) {
+    return (
+      <Button asChild size="sm">
+        {/* A plain link: /sign-in is a route handler that redirects to Discord. */}
+        <a href={signInHref(pathname)}>Sign in</a>
+      </Button>
+    );
+  }
+
+  return (
+    <>
+      <span className="flex items-center gap-2 text-sm">
+        {user.image ? (
+          // A Discord avatar: next/image would need Discord's CDN in the config for a 32px picture.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={user.image} alt="" className="size-7 rounded-full" />
+        ) : (
+          <span
+            aria-hidden
+            className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground"
+          >
+            {user.name.slice(0, 1).toUpperCase()}
+          </span>
+        )}
+        <span className="hidden max-w-40 truncate sm:inline">{user.name}</span>
+      </span>
+      <form method="post" action={SIGN_OUT_PATH}>
+        <input type="hidden" name="returnTo" value={signOutReturnPath(pathname)} />
+        <Button type="submit" variant="ghost" size="sm">
+          Sign out
+        </Button>
+      </form>
+    </>
+  );
+}
