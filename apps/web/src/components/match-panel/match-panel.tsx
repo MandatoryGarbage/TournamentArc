@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { CorrectResult } from "./correct-result";
 import {
   callMatchPanelAction,
   dqInMatchPanelAction,
@@ -29,8 +30,8 @@ export interface MatchPanelProps {
    */
   onParticipantSelect?: (participantId: string) => void;
   /**
-   * What "Correct result" does for a Completed Match. The corrections flow (#60) plugs in here.
-   * Without it the button is disabled.
+   * Overrides what "Correct result" does for a Completed Match. Without it the panel offers the
+   * corrections flow itself (correct-result.tsx), so no screen needs to pass it.
    */
   onCorrectResult?: (match: MatchPanelMatch) => void;
 }
@@ -294,17 +295,19 @@ function MatchDetails({
           </>
         )}
 
-        {match.status === "COMPLETED" && (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-12 w-full"
-            disabled={!onCorrectResult}
-            onClick={() => onCorrectResult?.(match)}
-          >
-            Correct result
-          </Button>
-        )}
+        {match.status === "COMPLETED" &&
+          (onCorrectResult ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 w-full"
+              onClick={() => onCorrectResult(match)}
+            >
+              Correct result
+            </Button>
+          ) : (
+            <CorrectResult match={match} tournamentId={tournamentId} slug={slug} onCorrected={onSaved} />
+          ))}
       </div>
     </>
   );

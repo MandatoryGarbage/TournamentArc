@@ -1,0 +1,203 @@
+"use client";
+
+import type { CorrectResultInput, MatchPanelMatch } from "@tournamentarc/shared";
+import { useState } from "react";
+import { ScoreInput } from "@/app/t/[tournament]/manage/queue/score-input";
+import { SaveStatus } from "@/components/save-status";
+import { Button } from "@/components/ui/button";
+import { failureMessage } from "@/lib/operations/messages";
+import { useOperation } from "@/lib/operations/use-operation";
+import type { CorrectionPreviewMatch } from "@/server/correction-view";
+import { correctionPreviewAction, correctResultPanelAction } from "./correction-actions";
+import { ClearedMatches, CorrectionPreview } from "./correction-preview";
+
+type Corrected = CorrectResultInput["result"];
+
+interface Pending {
+  result: Corrected;
+  /** What it turns the result into, in words. */
+  corrected: string;
+  clears: CorrectionPreviewMatch[];
+  /** The list differs from the one shown before: the server refused the earlier confirmation. */
+  changed: boolean;
+}
+
+const BLOCKED =
+  "A later Stage has already started, so the winner can't be changed. You can still correct the Score without changing the winner.";
+
+/**
+ * Correct result for a Completed Match (UI spec §6.5), inside the Match panel. The same Score input
+ * as reporting. A correction that keeps the winner is saved straight away. One that changes it
+ * first shows the correction preview, the later Matches it will clear, and only saves on Confirm.
+ * If those Matches changed meanwhile the server refuses, and the preview is shown again with the new
+ * list. When a later Stage has already started the winner can't change and the panel says why.
+ * For a DQ'd Match the Organizer undoes the DQ: a played result, or a DQ of the other Participant.
+ */
+export function CorrectResult({
+  match,
+  tournamentId,
+  slug,
+  onCorrected,
+}: {
+  match: MatchPanelMatch;
+  tournamentId: string;
+  slug: string;
+  onCorrected: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [blocked, setBlocked] = useState<CorrectionPreviewMatch[] | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const preview = useOperation(correctionPreviewAction);
+  const correct = useOperation(correctResultPanelAction, { onSaved: onCorrected });
+  const busy = preview.saving || correct.saving;
+
+  const { participantA: a, participantB: b, result } = match;
+  if (!a || !b || !result) return null;
+  const base = { tournamentId, slug, matchId: match.matchId, version: match.version };
+  const byId = (id: string | null) => (id === a.participantId ? a : b);
+  const dq = result.outcome === "DQ";
+  const winner = byId(result.winnerId);
+  const other = winner === a ? b : a;
+
+  /** Looks up what a winner change would clear now. `null` if the lookup failed. */
+  async function lookUp() {
+    setProblem(null);
+    const r = await preview.run({ tournamentId, matchId: match.matchId });
+    if (!r.ok) {
+      setProblem(failureMessage(r.error));
+      return null;
+    }
+    setBlocked(r.value.blockedBy.length > 0 ? r.value.blockedBy : null);
+    return r.value;
+  }
+
+  async function begin() {
+    setOpen(true);
+    await lookUp();
+  }
+
+  async function submit(corrected: Corrected, winnerId: string, words: string) {
+    setPending(null);
+    correct.reset();
+    if (winnerId === result!.winnerId) {
+      await correct.run({ ...base, result: corrected });
+      return;
+    }
+    const found = await lookUp();
+    if (!found || found.blockedBy.length > 0) return;
+    setPending({ result: corrected, corrected: words, clears: found.clears, changed: false });
+  }
+
+  async function confirm() {
+    if (!pending) return;
+    const r = await correct.run({
+      ...base,
+      result: pending.result,
+      confirmedClears: pending.clears.map((m) => ({ matchId: m.matchId, version: m.version })),
+    });
+    if (!r.ok && r.error.kind === "WinnerChangeNotConfirmedError") {
+      // The Matches to clear changed since the preview: show the new list, and confirm again.
+      const found = await lookUp();
+      if (found && found.blockedBy.length === 0) {
+        setPending({ ...pending, clears: found.clears, changed: true });
+      } else setPending(null);
+    }
+  }
+
+  function cancel() {
+    setPending(null);
+    correct.reset();
+  }
+
+  if (!open) {
+    return (
+      <Button type="button" variant="outline" className="h-12 w-full" onClick={() => void begin()}>
+        Correct result
+      </Button>
+    );
+  }
+
+  return (
+    <div className="space-y-3 border-t pt-4">
+      <h3 className="text-sm font-medium">Correct result</h3>
+
+      {preview.saving && <p className="text-sm text-muted-foreground">Checking later Matches…</p>}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+      {blocked && (
+        <div role="note" className="space-y-2 rounded-md border p-3 text-sm">
+          <p>{BLOCKED}</p>
+          <ClearedMatches matches={blocked} />
+        </div>
+      )}
+
+      {pending ? (
+        <CorrectionPreview
+          corrected={pending.corrected}
+          clears={pending.clears}
+          changed={pending.changed}
+          saving={busy}
+          onConfirm={() => void confirm()}
+          onCancel={cancel}
+        />
+      ) : (
+        <>
+          {dq && (
+            <p className="text-sm">
+              {byId(result.dqParticipantId).entryName} was DQ&apos;d in this Match. Undo it by turning it into
+              a played result, or DQ {winner.entryName} instead.
+            </p>
+          )}
+          <ScoreInput
+            names={[a.entryName, b.entryName]}
+            firstTo={match.firstTo}
+            saving={busy}
+            initial={
+              !dq && result.scoreA !== null && result.scoreB !== null
+                ? { scoreA: result.scoreA, scoreB: result.scoreB }
+                : undefined
+            }
+            submitLabel={dq ? "Save as played result" : "Save correction"}
+            onSubmit={({ scoreA, scoreB }) => {
+              const w = scoreA > scoreB ? a : b;
+              void submit(
+                { outcome: "PLAYED", scoreA, scoreB },
+                w.participantId,
+                `${w.entryName} winning ${scoreA}–${scoreB}`,
+              );
+            }}
+          />
+          {dq && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 w-full whitespace-normal text-destructive"
+              disabled={busy}
+              onClick={() =>
+                void submit(
+                  { outcome: "DQ", dqParticipantId: winner.participantId },
+                  other.participantId,
+                  `DQ of ${winner.entryName}, so ${other.entryName} wins,`,
+                )
+              }
+            >
+              DQ {winner.entryName} instead
+            </Button>
+          )}
+        </>
+      )}
+
+      <SaveStatus state={correct.state} onRetry={correct.retry} savedLabel="Corrected" />
+      {!busy && !pending && (
+        <Button type="button" variant="ghost" className="h-12 w-full" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      )}
+    </div>
+  );
+}
