@@ -9,6 +9,7 @@ import { SeedsSection } from "./seeds-section";
 import { SettingsSection } from "./settings-section";
 import { StaffSection } from "./staff-section";
 import { StagesSection } from "./stages-section";
+import { StartStage1 } from "./start-stage-1";
 
 /**
  * The setup dashboard (ui-core spec §5.2): one page, not a wizard. The readiness checklist stays at
@@ -30,6 +31,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
             draft={setup.status === "DRAFT"}
             action={setPublishedAction}
           />
+          <StartStage1 setup={setup} />
         </CardContent>
       </Card>
       <SettingsSection setup={setup} action={saveSettingsAction} />
