@@ -163,7 +163,7 @@ const range = (from: number, to: number) =>
  * - W + 2W just before that, once Losers Bracket Round `2r - 3` is done (only from Round 2 on,
  *   since Round 1's losers have nobody waiting for them).
  */
-function cutPoint(format: Format, size: number, cut: number): CutPoint | null {
+export function cutPoint(format: Format, size: number, cut: number): CutPoint | null {
   if (!isPositiveInteger(cut)) return null;
   const point = (winners: number, losers: number, losersRound: (r: number) => number, minRound: number) => {
     if (!isPowerOfTwo(winners)) return null;
@@ -524,7 +524,7 @@ function firstToAt(definition: StageDefinition, placement: number): number {
  * (spec §4.6). Only the first Round knocked out can be short of Participants because of Byes, so
  * the numbers follow from the Bracket size alone.
  */
-function worstPlacement(format: Format, size: number, { side, round }: MatchPosition): number {
+export function worstPlacement(format: Format, size: number, { side, round }: MatchPosition): number {
   const rounds = Math.log2(size);
   if (format === "singleElimination") return 1 + size / 2 ** round;
   if (side === "grandFinals") return 2;
