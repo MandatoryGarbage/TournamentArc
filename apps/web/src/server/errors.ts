@@ -27,6 +27,7 @@ export type Entity =
   | "Staff role"
   | "Staff Invite"
   | "Stage"
+  | "Pool"
   | "Match";
 
 export class NotFoundError extends OperationError {

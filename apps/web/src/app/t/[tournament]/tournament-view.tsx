@@ -1,9 +1,9 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
-import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { PagePlacement, PagePool, PageStage, TournamentPage } from "@/server/tournament-page";
+import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
+import { PoolGrid } from "./pool-grid";
 
 // What the Tournament page draws (ui-core spec §7.1) from the Tournament page read. Plain data in,
 // so the route (a Server Component) renders it directly and tests render it with a fixture.
@@ -13,7 +13,7 @@ const formatNames: Record<Format, string> = {
   DOUBLE_ELIMINATION: "Double Elimination",
 };
 
-const statusNames: Record<TournamentStatus | StageStatus, string> = {
+export const statusNames: Record<TournamentStatus | StageStatus, string> = {
   DRAFT: "Draft",
   STARTED: "Started",
   COMPLETED: "Completed",
@@ -25,13 +25,6 @@ export function ordinal(n: number): string {
   if (tens >= 11 && tens <= 13) return `${n}th`;
   return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th"}`;
 }
-
-/** A Pool's name: its label, or else "Pool N". */
-export const poolName = (pool: Pick<PagePool, "label" | "number">) => pool.label ?? `Pool ${pool.number}`;
-
-/** The Pool page's URL (spec §4): `/t/{tournament}/{stage}/{pool}`, the Pool by label or else number. */
-export const poolHref = (tournamentSlug: string, stage: Pick<PageStage, "slug">, pool: PagePool) =>
-  `/t/${tournamentSlug}/${stage.slug}/${encodeURIComponent(pool.label ?? String(pool.number))}`;
 
 export function TournamentView({ page }: { page: TournamentPage }) {
   return (
@@ -161,78 +154,10 @@ function StageHeading({ stage, id }: { stage: PageStage; id?: string }) {
 
 /** A Stage with several Pools shows the Pool grid; a Stage with one Pool shows its Bracket. */
 function StageContent({ page, stage }: { page: TournamentPage; stage: PageStage }) {
-  if (stage.pools.length > 1) {
-    return (
-      <ul aria-label={`${stage.name} Pools`} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {stage.pools.map((pool) => (
-          <li key={pool.poolId}>
-            <PoolCard page={page} stage={stage} pool={pool} />
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  if (stage.pools.length > 1) return <PoolGrid page={page} stage={stage} />;
   const pool = stage.pools[0];
   if (!pool || !page.bracket) return null;
   return <Bracket {...page.bracket} section={pool.section} label={stage.name} />;
-}
-
-function PoolCard({ page, stage, pool }: { page: TournamentPage; stage: PageStage; pool: PagePool }) {
-  const name = poolName(pool);
-  const matches = page.matches.filter((m) => m.poolId === pool.poolId);
-  const done = matches.filter((m) => m.status === "COMPLETED").length;
-  const progress =
-    stage.status === "DRAFT"
-      ? "Not started"
-      : pool.complete
-        ? "Complete"
-        : `${done} of ${matches.length} Matches done`;
-  const expected = pool.qualifierCount && pool.qualifierCount.winners + pool.qualifierCount.losers;
-  const doubleElimination = page.format === "DOUBLE_ELIMINATION";
-
-  return (
-    <article
-      aria-label={name}
-      className="relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors focus-within:ring-[3px] focus-within:ring-ring/50 hover:bg-accent/50"
-    >
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-semibold">
-          {/* The whole card is the link (the ::after covers it); the name is its accessible name. */}
-          <Link
-            href={poolHref(page.slug, stage, pool)}
-            className="outline-none after:absolute after:inset-0 after:rounded-xl"
-          >
-            {name}
-          </Link>
-        </h3>
-        <span className="text-xs text-muted-foreground">{progress}</span>
-      </div>
-      {expected !== null && (
-        <div className="flex flex-col gap-1">
-          <p className="text-xs font-medium text-muted-foreground">
-            {pool.complete ? "Qualifiers" : "Qualifiers so far"} ({pool.qualifiers.length} of {expected})
-          </p>
-          {pool.qualifiers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">None yet</p>
-          ) : (
-            <ul className="flex flex-col gap-0.5 text-sm">
-              {pool.qualifiers.map((q) => (
-                <li key={q.participantId} className="flex items-baseline gap-2">
-                  <span className="w-5 text-right text-xs text-muted-foreground tabular-nums">{q.seed}</span>
-                  <span className="min-w-0 break-words">{q.entryName}</span>
-                  {doubleElimination && (
-                    <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">
-                      {q.side === "winners" ? "Winners Bracket" : "Losers Bracket"}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </article>
-  );
 }
 
 /** Placements grouped by number: everyone knocked out in the same Round shares one. */
