@@ -1,12 +1,13 @@
-import { SetupSection } from "./setup-section";
 import type { SetupSectionProps } from "./section-props";
+import { SetupSection } from "./setup-section";
+import { saveStagesAction } from "./stages-actions";
+import { StagesEditor } from "./stages/stages-editor";
 
-// Placeholder until its own ticket fills it in. Edit only this file (plus its own actions file).
-
-export function StagesSection(_props: SetupSectionProps) {
+/** Stages (spec §5.5): each Stage's name, Cut, Pools and First To, with the engine's checks inline. */
+export function StagesSection({ setup }: SetupSectionProps) {
   return (
     <SetupSection id="stages" title="Stages" description="The Stages, their Cuts, Pools and First To.">
-      <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+      <StagesEditor setup={setup} action={saveStagesAction} />
     </SetupSection>
   );
 }

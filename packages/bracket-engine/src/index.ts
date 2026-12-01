@@ -2,6 +2,8 @@ export { bracketSize, standardSeedOrder } from "./seeding";
 export { doubleEliminationLayout } from "./double-elimination";
 export { singleEliminationLayout } from "./single-elimination";
 export { checkStages, tournamentLayout } from "./stages";
+export { overrideCoverage, validCuts } from "./cuts";
+export type { OverrideCoverage, ValidCut } from "./cuts";
 export { applyDqFromTournament, reportResult, startStage, tournamentProgress } from "./progression";
 export { clearResults, correctionImpact, correctResult } from "./correction";
 export type { Correction, CorrectionImpact, CorrectionProblemCode } from "./correction";
