@@ -107,6 +107,12 @@ model Title {
 model Tournament {
   id               String           @id @default(cuid())
   name             String
+  /// Its URL, `/t/{slug}` (ui-core spec §4): lowercase letters, digits and single hyphens. Unique
+  /// among standalone Tournaments, and editable only while Unpublished, so shared links never break.
+  /// Every Tournament is standalone until Events arrive (spec §9). Then an `eventId` column joins
+  /// it, and this becomes unique where `eventId` is null, next to a unique (`eventId`, `slug`).
+  /// Both only loosen it, so no existing slug has to change.
+  slug             String           @unique
   titleId          String
   format           Format
   /// Only applies to Double Elimination.
@@ -184,6 +190,10 @@ model Stage {
   position       Int
   /// Named by the Admin, for example "Pools" or "Top 32".
   name           String
+  /// Its URL under the Tournament's, `/t/{tournament}/{slug}` (ui-core spec §4). Made from the name
+  /// when the Stages are defined, unique within the Tournament. Fixed once the Tournament starts,
+  /// because the Stages can only be redefined in Draft.
+  slug           String
   /// How many Participants this Stage sends on. Null only on the last Stage.
   cut            Int?
   /// A power of two. The last Stage always has 1.
@@ -201,6 +211,7 @@ model Stage {
   pools            Pool[]
 
   @@unique([tournamentId, position])
+  @@unique([tournamentId, slug])
   @@index([startedById])
 }
 

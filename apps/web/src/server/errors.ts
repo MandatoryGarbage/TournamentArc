@@ -79,7 +79,9 @@ export type Rule =
   | "WINNER_CHANGE_NOT_CONFIRMED"
   | "ALREADY_DQ_FROM_TOURNAMENT"
   | "NOT_DQ_FROM_TOURNAMENT"
-  | "INVALID_SCORE";
+  | "INVALID_SCORE"
+  | "SLUG_TAKEN"
+  | "TOURNAMENT_PUBLISHED";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -133,5 +135,19 @@ export class StageWarningsNotAcceptedError extends RuleViolationError {
       "STAGE_WARNINGS_NOT_ACCEPTED",
       `The Admin has to accept the Stages' warnings first: ${warnings.map((w) => w.message).join("; ")}`,
     );
+  }
+}
+
+/**
+ * Another Tournament already has the slug (ui-core spec §4). `suggestion` is a free slug like it,
+ * such as `weekly-2` for `weekly`, for the Admin to take or change.
+ */
+export class SlugTakenError extends RuleViolationError {
+  override name = "SlugTakenError";
+  constructor(
+    readonly slug: string,
+    readonly suggestion: string,
+  ) {
+    super("SLUG_TAKEN", `Another Tournament already has the slug "${slug}". Try "${suggestion}".`);
   }
 }

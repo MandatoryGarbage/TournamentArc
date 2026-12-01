@@ -10,6 +10,7 @@ import type {
   User,
 } from "@tournamentarc/db";
 import type { MatchState } from "@tournamentarc/bracket-engine";
+import { uniqueSlugs } from "@tournamentarc/shared";
 import { loadBracket, positionKey } from "../bracket-state";
 import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";
@@ -54,6 +55,7 @@ export async function setUpTournament(options: { format?: Format } = {}): Promis
   ]);
   const tournament = await createTournament(db, admin.id, {
     name: "Test Tournament",
+    slug: `test-${randomUUID()}`,
     titleId: title.id,
     format: options.format ?? "DOUBLE_ELIMINATION",
   });
@@ -117,7 +119,13 @@ export async function createStages(
   tournamentId: string,
   stages: { name: string; cut: number | null; poolCount: number; defaultFirstTo: number }[],
 ): Promise<void> {
-  await db.stage.createMany({ data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1 })) });
+  const slugs = uniqueSlugs(
+    stages.map((s) => s.name),
+    "stage",
+  );
+  await db.stage.createMany({
+    data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1, slug: slugs[i]! })),
+  });
 }
 
 /**

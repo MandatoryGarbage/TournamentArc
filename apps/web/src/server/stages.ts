@@ -1,8 +1,9 @@
 import type { StageCheck } from "@tournamentarc/bracket-engine";
 import type { FirstToOverride, Pool, Stage } from "@tournamentarc/db";
-import { defineStagesInput, type DefineStagesInput } from "@tournamentarc/shared";
+import { defineStagesInput, uniqueSlugs, type DefineStagesInput } from "@tournamentarc/shared";
 import { StagesBlockedError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
+import { STAGE_SLUG_FALLBACK } from "./slugs";
 import { checkStructure, runStageChecks } from "./stage-checks";
 
 export type DefinedStage = Stage & { firstToOverrides: FirstToOverride[]; pools: Pool[] };
@@ -25,7 +26,9 @@ export interface DefineStagesResult {
 
 /**
  * Admin only, while in Draft. Replaces every Stage with the given list, in play order, and creates
- * each Stage's Pools (numbered from 1).
+ * each Stage's Pools (numbered from 1). Each Stage gets a slug made from its name, unique within the
+ * Tournament: two Stages named "Pools" get `pools` and `pools-2`. Since Stages can only be redefined in
+ * Draft, their slugs are fixed once the Tournament starts.
  *
  * Stages can be planned before every Participant has registered, so only their structure has to be
  * valid under the Tournament's Format, whatever the number of Participants (checkStructure). A broken
@@ -57,6 +60,10 @@ export async function defineStages(
       throw new StagesBlockedError(structureCheck.blocked, structureCheck.warnings);
     }
     const stageCheck = await runStageChecks(tx, tournamentId, definitions);
+    const slugs = uniqueSlugs(
+      stages.map((s) => s.name),
+      STAGE_SLUG_FALLBACK,
+    );
 
     // Overrides and Pools go with their Stage.
     await tx.stage.deleteMany({ where: { tournamentId } });
@@ -68,6 +75,7 @@ export async function defineStages(
             tournamentId,
             position: i + 1,
             name: stage.name,
+            slug: slugs[i]!,
             cut: stage.cut,
             poolCount: stage.poolCount,
             defaultFirstTo: stage.defaultFirstTo,

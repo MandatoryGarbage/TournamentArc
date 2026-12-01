@@ -1,5 +1,5 @@
 import type { StageCheck } from "@tournamentarc/bracket-engine";
-import type { Tournament } from "@tournamentarc/db";
+import { Prisma, type Tournament } from "@tournamentarc/db";
 import {
   createTournamentInput,
   editTournamentSettingsInput,
@@ -10,33 +10,43 @@ import {
   type PublishTournamentInput,
   type UnpublishTournamentInput,
 } from "@tournamentarc/shared";
-import { NotFoundError } from "./errors";
+import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
+import { suggestTournamentSlug } from "./slugs";
 import { checkFormatChange } from "./stage-checks";
 
-/** Any User can create a Tournament. The creator becomes its first Admin. */
+/**
+ * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
+ * the slug given, or else one suggested from its name (suggestTournamentSlug). A slug another
+ * Tournament has is refused with SlugTakenError.
+ */
 export async function createTournament(
   db: Db,
   actingUserId: string,
   input: CreateTournamentInput,
 ): Promise<Tournament> {
-  const { name, titleId, format, grandFinalsReset } = parseInput(createTournamentInput, input);
+  const { name, slug, titleId, format, grandFinalsReset } = parseInput(createTournamentInput, input);
 
-  return db.$transaction(async (tx) => {
-    const user = await tx.user.findUnique({ where: { id: actingUserId }, select: { id: true } });
-    if (!user) throw new NotFoundError("User", actingUserId);
-    await requireTitle(tx, titleId);
+  // A suggested slug can be taken between suggesting and saving it: then suggest again.
+  return retryOnSlugConflict(db, slug, async () =>
+    db.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: actingUserId }, select: { id: true } });
+      if (!user) throw new NotFoundError("User", actingUserId);
+      await requireTitle(tx, titleId);
+      if (slug) await requireFreeSlug(tx, slug);
 
-    return tx.tournament.create({
-      data: {
-        name,
-        titleId,
-        format,
-        grandFinalsReset,
-        roles: { create: { userId: actingUserId, role: "ADMIN" } },
-      },
-    });
-  });
+      return tx.tournament.create({
+        data: {
+          name,
+          slug: slug ?? (await suggestTournamentSlug(tx, name)),
+          titleId,
+          format,
+          grandFinalsReset,
+          roles: { create: { userId: actingUserId, role: "ADMIN" } },
+        },
+      });
+    }),
+  );
 }
 
 export interface EditTournamentSettingsResult {
@@ -50,7 +60,9 @@ export interface EditTournamentSettingsResult {
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft. A Format change is rejected with
+ * Admin only, and only while the Tournament is in Draft. The slug can only change while the Tournament
+ * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
+ * SlugTakenError. A Format change is rejected with
  * StagesBlockedError if it would block the defined Stages, for example a Double Elimination Cut
  * of Top 48 under Single Elimination.
  */
@@ -61,22 +73,34 @@ export async function editTournamentSettings(
 ): Promise<EditTournamentSettingsResult> {
   const { tournamentId, ...settings } = parseInput(editTournamentSettingsInput, input);
 
-  return db.$transaction(async (tx) => {
-    requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
-    if (settings.titleId) await requireTitle(tx, settings.titleId);
+  return retryOnSlugConflict(db, settings.slug, async () =>
+    db.$transaction(async (tx) => {
+      requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
+      if (settings.titleId) await requireTitle(tx, settings.titleId);
 
-    const { format } = await tx.tournament.findUniqueOrThrow({
-      where: { id: tournamentId },
-      select: { format: true },
-    });
-    const stageCheck =
-      settings.format && settings.format !== format
-        ? await checkFormatChange(tx, tournamentId, settings.format)
-        : null;
+      const current = await tx.tournament.findUniqueOrThrow({
+        where: { id: tournamentId },
+        select: { format: true, slug: true, published: true },
+      });
+      const { format } = current;
+      if (settings.slug !== undefined && settings.slug !== current.slug) {
+        if (current.published) {
+          throw new RuleViolationError(
+            "TOURNAMENT_PUBLISHED",
+            "The slug can only be changed while the Tournament is Unpublished, so shared links don't break",
+          );
+        }
+        await requireFreeSlug(tx, settings.slug, tournamentId);
+      }
+      const stageCheck =
+        settings.format && settings.format !== format
+          ? await checkFormatChange(tx, tournamentId, settings.format)
+          : null;
 
-    const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: settings });
-    return { tournament, stageCheck };
-  });
+      const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: settings });
+      return { tournament, stageCheck };
+    }),
+  );
 }
 
 /**
@@ -113,6 +137,43 @@ export async function unpublishTournament(
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
     return tx.tournament.update({ where: { id: tournamentId }, data: { published: false } });
   });
+}
+
+async function requireFreeSlug(tx: Tx, slug: string, exceptTournamentId?: string): Promise<void> {
+  const holder = await tx.tournament.findUnique({ where: { slug }, select: { id: true } });
+  if (holder && holder.id !== exceptTournamentId) {
+    throw new SlugTakenError(slug, await suggestTournamentSlug(tx, slug));
+  }
+}
+
+/**
+ * Two Tournaments saving the same free slug at once can both get past requireFreeSlug, and the
+ * unique index then refuses the second. A slug the Admin asked for is refused with SlugTakenError,
+ * the same as if it had been taken first. A suggested one is suggested again.
+ */
+async function retryOnSlugConflict<T>(
+  db: Db,
+  requested: string | undefined,
+  operation: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isSlugConflict(error) || attempt === 3) throw error;
+      if (requested !== undefined)
+        throw new SlugTakenError(requested, await suggestTournamentSlug(db, requested));
+    }
+  }
+}
+
+function isSlugConflict(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002" &&
+    // The unique index on the slug, named as the migration creates it.
+    error.message.includes("Tournament_slug_key")
+  );
 }
 
 async function requireTitle(tx: Tx, titleId: string): Promise<void> {
