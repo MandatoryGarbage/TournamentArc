@@ -34,6 +34,7 @@ pnpm install
 cp .env.example .env
 pnpm db:up        # start Postgres and Redis
 pnpm --filter @tournamentarc/db db:migrate   # create the tables
+pnpm --filter @tournamentarc/db db:generate  # generate the Prisma client (rerun after schema changes)
 pnpm db:seed      # add the fixed list of Titles
 pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4000
 ```
