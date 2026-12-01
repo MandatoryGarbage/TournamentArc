@@ -16,7 +16,8 @@
     "format:check": "prettier --check .",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "db:seed": "pnpm --filter @tournamentarc/db db:seed"
+    "db:seed": "pnpm --filter @tournamentarc/db db:seed",
+    "db:seed:demo": "pnpm --filter @tournamentarc/web db:seed:demo"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

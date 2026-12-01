@@ -1,0 +1,131 @@
+import { SEEDED_TITLES } from "@tournamentarc/db";
+import { beforeAll, describe, expect, it } from "vitest";
+import { DEMO_SLUG_PREFIX, PLACEHOLDER_ORGANIZER_EMAIL, seedDemo, type DemoSeedResult } from "./demo-seed";
+import { createUser } from "./testing/fixtures";
+import { db } from "./testing/db";
+import { tournamentPage } from "./tournament-page";
+
+// The demo seed (`pnpm db:seed:demo`) against the test database. Other test files never use a
+// `demo-` slug, so these are the only demo Tournaments there.
+
+const demoTournaments = () =>
+  db.tournament.findMany({
+    where: { slug: { startsWith: DEMO_SLUG_PREFIX } },
+    include: { roles: true },
+    orderBy: { slug: "asc" },
+  });
+
+const page = (slug: string, viewerId: string) => tournamentPage(db, viewerId, { slug });
+
+describe("seedDemo", () => {
+  let admin: Awaited<ReturnType<typeof createUser>>;
+  let result: DemoSeedResult;
+
+  beforeAll(async () => {
+    admin = await createUser("Signed-in User");
+    await seedDemo(db, { userId: admin.id });
+    // A second run replaces the first one's Tournaments.
+    result = await seedDemo(db, { userId: admin.id });
+  }, 120_000);
+
+  it("seeds the Titles", async () => {
+    const titles = await db.title.findMany({ where: { name: { in: [...SEEDED_TITLES] } } });
+    expect(titles).toHaveLength(SEEDED_TITLES.length);
+  });
+
+  it("leaves one set of the four demo Tournaments, in the right states, after running twice", async () => {
+    expect(result.removed).toBe(4);
+    const tournaments = await demoTournaments();
+    expect(tournaments.map((t) => [t.slug, t.format, t.status, t.published])).toEqual([
+      ["demo-pools-to-top-8", "DOUBLE_ELIMINATION", "STARTED", true],
+      ["demo-published-draft", "DOUBLE_ELIMINATION", "DRAFT", true],
+      ["demo-single-elimination", "SINGLE_ELIMINATION", "STARTED", true],
+      ["demo-unpublished-draft", "SINGLE_ELIMINATION", "DRAFT", false],
+    ]);
+    expect(result.tournaments.map((t) => t.id).sort()).toEqual(tournaments.map((t) => t.id).sort());
+  });
+
+  it("makes the given User Admin of every demo Tournament, with the placeholder Organizer", async () => {
+    expect(result.adminIsRealUser).toBe(true);
+    expect(result.organizer.email).toBe(PLACEHOLDER_ORGANIZER_EMAIL);
+    for (const t of await demoTournaments()) {
+      expect(t.roles.map((r) => [r.userId, r.role]).sort()).toEqual(
+        [
+          [admin.id, "ADMIN"],
+          [result.organizer.id, "ORGANIZER"],
+        ].sort(),
+      );
+    }
+  });
+
+  it("reuses the Players when run again", async () => {
+    const aces = await db.player.findMany({ where: { name: "Ace" } });
+    expect(aces).toHaveLength(1);
+  });
+
+  it("starts the Pools Stage of the Double Elimination Tournament and plays part of it", async () => {
+    const t = await page("demo-pools-to-top-8", admin.id);
+    expect(t.participants).toHaveLength(24);
+    expect(t.stages.map((s) => [s.name, s.status, s.cut, s.pools.length])).toEqual([
+      ["Pools", "STARTED", 8, 4],
+      ["Top 8", "DRAFT", null, 1],
+    ]);
+    expect(t.stages[0]!.pools.map((p) => p.qualifierCount)).toEqual(Array(4).fill({ winners: 1, losers: 1 }));
+
+    const byStatus = countBy(t.matches.map((m) => m.status));
+    expect(byStatus.COMPLETED).toBe(12);
+    expect(byStatus.IN_PROGRESS).toBe(1);
+    expect(byStatus.READY).toBeGreaterThan(0);
+    expect(byStatus.PENDING).toBeGreaterThan(0);
+    expect(t.matches.every((m) => m.stageId === t.stages[0]!.stageId)).toBe(true);
+    expect(t.matches.filter((m) => m.result?.outcome === "DQ")).toHaveLength(1);
+    // Every Match in the Pools has a Pool of that Stage.
+    const poolIds = new Set(t.stages[0]!.pools.map((p) => p.poolId));
+    expect(t.matches.every((m) => poolIds.has(m.poolId))).toBe(true);
+  });
+
+  it("starts the Single Elimination Tournament with Byes and plays part of it", async () => {
+    const t = await page("demo-single-elimination", admin.id);
+    expect(t.participants).toHaveLength(13);
+    expect(t.stages.map((s) => s.status)).toEqual(["STARTED"]);
+
+    const byStatus = countBy(t.matches.map((m) => m.status));
+    expect(byStatus.COMPLETED).toBe(6);
+    expect(byStatus.IN_PROGRESS).toBe(1);
+    // In Single Elimination each played Match knocks one Participant out, with a Placement.
+    expect(t.placements).toHaveLength(6);
+    const losers = t.matches
+      .filter((m) => m.status === "COMPLETED")
+      .map((m) => (m.result!.winnerId === m.participantA!.participantId ? m.participantB : m.participantA)!);
+    expect(t.placements.map((p) => p.participantId).sort()).toEqual(
+      losers.map((p) => p.participantId).sort(),
+    );
+  });
+
+  it("leaves the Published Draft seeded, so its Projected Bracket shows", async () => {
+    const t = await page("demo-published-draft", admin.id);
+    expect(t.participants).toHaveLength(10);
+    expect(t.participants.map((p) => p.seed)).toEqual(Array.from({ length: 10 }, (_, i) => i + 1));
+    expect(t.projected).toBe(true);
+    expect(t.bracket).not.toBeNull();
+    expect(t.matches).toEqual([]);
+  });
+
+  it("hides the Unpublished Draft from everyone but its staff", async () => {
+    const outsider = await createUser("Outsider");
+    await expect(page("demo-unpublished-draft", outsider.id)).rejects.toThrow();
+    const t = await page("demo-unpublished-draft", admin.id);
+    expect(t.participants.length).toBeGreaterThan(0);
+    expect(t.participants.every((p) => p.seed === null)).toBe(true);
+  });
+
+  it("refuses a --user that doesn't exist", async () => {
+    await expect(seedDemo(db, { userId: "no-such-user" })).rejects.toThrow("no-such-user");
+  });
+});
+
+function countBy(values: string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const v of values) counts[v] = (counts[v] ?? 0) + 1;
+  return counts;
+}
