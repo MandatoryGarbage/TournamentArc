@@ -134,3 +134,41 @@ export interface MatchQueueRow {
   participantA: MatchQueueParticipant;
   participantB: MatchQueueParticipant;
 }
+
+/** The Match panel (UI spec §6.4): a read of one Match, so it takes no version. */
+export const matchPanelInput = z.object({ tournamentId: id, matchId: id });
+export type MatchPanelInput = z.input<typeof matchPanelInput>;
+
+/** One side of a Match in the Match panel. `seed` is set once the Tournament's Seeds are. */
+export interface MatchPanelParticipant {
+  participantId: string;
+  entryName: string;
+  seed: number | null;
+}
+
+/**
+ * Everything the Match panel shows about a Match, in any status. `version` is what Call, Uncall,
+ * Report result and DQ in a Match take. A Pending Match may not have both Participants yet.
+ */
+export interface MatchPanelMatch {
+  matchId: string;
+  version: number;
+  status: "PENDING" | "READY" | "IN_PROGRESS" | "COMPLETED";
+  stageName: string;
+  poolNumber: number;
+  poolLabel: string | null;
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  round: number;
+  position: number;
+  firstTo: number;
+  participantA: MatchPanelParticipant | null;
+  participantB: MatchPanelParticipant | null;
+  /** Set when Completed. */
+  result: {
+    winnerId: string;
+    outcome: "PLAYED" | "DQ";
+    scoreA: number | null;
+    scoreB: number | null;
+    dqParticipantId: string | null;
+  } | null;
+}
