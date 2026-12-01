@@ -38,6 +38,23 @@ pnpm db:seed      # add the fixed list of Titles
 pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4000
 ```
 
+## Sign-in with Discord
+
+Signing in uses Discord through [Better Auth](https://www.better-auth.com). Everything else works
+without it, so you only need this to create a Tournament or act as staff.
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and choose
+   **New Application**. Any name works (it's what Discord shows on its "Authorize" screen).
+2. On the **OAuth2** page, under **Redirects**, add `http://localhost:3000/api/auth/callback/discord`.
+   For a deployed app, add the same path on its address too (`https://your-domain/api/auth/callback/discord`).
+3. Still on **OAuth2**, copy the **Client ID**, then **Reset Secret** and copy the **Client Secret**.
+4. In `.env`, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`, and set `BETTER_AUTH_SECRET` to a
+   random value (`openssl rand -base64 32`). `BETTER_AUTH_URL` is where the app is served,
+   `http://localhost:3000` locally.
+5. Restart `pnpm dev` and open `http://localhost:3000/sign-in`.
+
+Tests never talk to Discord, so they don't need any of this.
+
 ## Scripts
 
 | Command          | What it does                                    |

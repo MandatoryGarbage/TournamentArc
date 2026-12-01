@@ -63,13 +63,20 @@ enum MatchOutcome {
 
 // ─── People ───────────────────────────────────────────────────────────────────
 
-/// Someone with a TournamentArc account. Deliberately minimal: Better Auth will extend or replace it.
+/// Someone with a TournamentArc account. Created by Better Auth the first time they sign in with
+/// Discord (apps/web/src/server/auth). `name`, `email`, `emailVerified` and `image` come from Discord.
 model User {
-  id        String   @id @default(cuid())
-  name      String
-  email     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  /// Discord avatar URL.
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions Session[]
+  accounts Account[]
 
   players         Player[]
   tournamentRoles TournamentRole[]
@@ -77,6 +84,62 @@ model User {
   startedStages   Stage[]       @relation("StageStartedBy")
   tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
   reportedMatches Match[]       @relation("MatchReportedBy")
+}
+
+// ─── Sign-in (Better Auth) ────────────────────────────────────────────────────
+// The tables Better Auth's Prisma adapter reads and writes, with its field names. Ids come from the
+// database (`generateId: false` in the auth config), like every other table.
+
+/// A signed-in browser. The session cookie holds `token`, signed with BETTER_AUTH_SECRET.
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// A User's link to their Discord account (`providerId` "discord", `accountId` their Discord user id).
+/// This is how a returning User is recognized.
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  /// Unused: there's no email and password sign-in. Better Auth's schema has it.
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+/// Short-lived values Better Auth keeps between steps, such as the OAuth state during sign-in.
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
 }
 
 /// A real person who competes, the same Player across every Tournament. Needn't be linked to a User.

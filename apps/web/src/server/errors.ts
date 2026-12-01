@@ -31,6 +31,17 @@ export class NotFoundError extends OperationError {
   }
 }
 
+/**
+ * Nobody is signed in, or their session has expired. Thrown by `requireUser()` (src/server/auth)
+ * before an operation runs, so operations themselves never see it.
+ */
+export class SignedOutError extends OperationError {
+  override name = "SignedOutError";
+  constructor() {
+    super("Sign in to do this");
+  }
+}
+
 /** The acting User doesn't hold the Staff role the operation needs in this Tournament. */
 export class ForbiddenError extends OperationError {
   override name = "ForbiddenError";

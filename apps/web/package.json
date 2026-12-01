@@ -17,6 +17,7 @@
     "@tournamentarc/bracket-engine": "workspace:*",
     "@tournamentarc/db": "workspace:*",
     "@tournamentarc/shared": "workspace:*",
+    "better-auth": "1.7.29",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.75.0",

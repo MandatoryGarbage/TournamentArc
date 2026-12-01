@@ -5,6 +5,7 @@ import {
   NotFoundError,
   OperationError,
   RuleViolationError,
+  SignedOutError,
   SlugTakenError,
   StaleMatchVersionError,
   StagesBlockedError,
@@ -46,6 +47,7 @@ export function toOperationFailure(error: OperationError): OperationFailure {
     };
   }
   if (error instanceof NotFoundError) return { kind: "NotFoundError", entity: error.entity, id: error.id };
+  if (error instanceof SignedOutError) return { kind: "SignedOutError" };
   if (error instanceof ForbiddenError) return { kind: "ForbiddenError", required: error.required };
   if (error instanceof StaleMatchVersionError) {
     return { kind: "StaleMatchVersionError", matchId: error.matchId, currentVersion: error.currentVersion };

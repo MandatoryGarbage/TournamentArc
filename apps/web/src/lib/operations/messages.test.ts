@@ -29,6 +29,7 @@ const examples: errors.OperationError[] = [
   new errors.StagesBlockedError([problem], [warning]),
   new errors.StageWarningsNotAcceptedError([warning]),
   new errors.SlugTakenError("weekly", "weekly-2"),
+  new errors.SignedOutError(),
 ];
 
 function isOperationErrorClass(
@@ -66,6 +67,7 @@ describe("OperationError messages", () => {
       "The Stages would be blocked: Stage 1's Cut is larger than the Stage",
       "Accept the Stages' warnings to go ahead: Pools in Stage 1 differ in size",
       'Another Tournament already uses "weekly". Try "weekly-2" or pick another.',
+      "You're signed out. Sign in and try again.",
     ]);
   });
 

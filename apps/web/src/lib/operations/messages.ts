@@ -15,6 +15,8 @@ export function failureMessage(failure: OperationFailure): string {
       return "Some of what you entered isn't valid. Check it and try again.";
     case "NotFoundError":
       return `This ${failure.entity} doesn't exist any more. Reload the page.`;
+    case "SignedOutError":
+      return "You're signed out. Sign in and try again.";
     case "ForbiddenError":
       return failure.required === "ADMIN"
         ? "Only an Admin of this Tournament can do this."
