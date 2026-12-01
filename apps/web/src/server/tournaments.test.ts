@@ -10,7 +10,12 @@ import {
   setTournamentStatus,
   setUpTournament,
 } from "./testing/fixtures";
-import { createTournament, editTournamentSettings } from "./tournaments";
+import {
+  createTournament,
+  editTournamentSettings,
+  publishTournament,
+  unpublishTournament,
+} from "./tournaments";
 
 describe("createTournament", () => {
   it("lets any User create a Draft Tournament and makes them its Admin", async () => {
@@ -226,5 +231,79 @@ describe("editTournamentSettings", () => {
     await expect(
       editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: "missing" }),
     ).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("publishTournament and unpublishTournament", () => {
+  const publishedOf = async (tournamentId: string) =>
+    (await db.tournament.findUniqueOrThrow({ where: { id: tournamentId } })).published;
+
+  it("starts a new Tournament Unpublished", async () => {
+    const { tournament } = await setUpTournament();
+    expect(tournament.published).toBe(false);
+  });
+
+  it("lets an Admin publish a Draft Tournament and unpublish it again", async () => {
+    const { tournament, admin } = await setUpTournament();
+
+    const published = await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    expect(published).toMatchObject({ published: true, status: "DRAFT" });
+    expect(await publishedOf(tournament.id)).toBe(true);
+
+    const unpublished = await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+    expect(unpublished.published).toBe(false);
+    expect(await publishedOf(tournament.id)).toBe(false);
+  });
+
+  it("changes nothing when the Tournament is already in that state", async () => {
+    const { tournament, admin } = await setUpTournament();
+
+    await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+    expect(await publishedOf(tournament.id)).toBe(false);
+
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    expect(await publishedOf(tournament.id)).toBe(true);
+  });
+
+  it("rejects Organizers and Users who aren't staff", async () => {
+    const { tournament, admin, organizer, outsider } = await setUpTournament();
+
+    for (const user of [organizer, outsider]) {
+      await expect(publishTournament(db, user.id, { tournamentId: tournament.id })).rejects.toThrow(
+        ForbiddenError,
+      );
+    }
+    expect(await publishedOf(tournament.id)).toBe(false);
+
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    for (const user of [organizer, outsider]) {
+      await expect(unpublishTournament(db, user.id, { tournamentId: tournament.id })).rejects.toThrow(
+        ForbiddenError,
+      );
+    }
+    expect(await publishedOf(tournament.id)).toBe(true);
+  });
+
+  it("rejects unpublishing a Tournament that has left Draft", async () => {
+    for (const status of ["STARTED", "COMPLETED"] as const) {
+      const { tournament, admin } = await setUpTournament();
+      await publishTournament(db, admin.id, { tournamentId: tournament.id });
+      await setTournamentStatus(tournament.id, status);
+
+      await expectRuleViolation(
+        unpublishTournament(db, admin.id, { tournamentId: tournament.id }),
+        "TOURNAMENT_NOT_DRAFT",
+      );
+      expect(await publishedOf(tournament.id)).toBe(true);
+    }
+  });
+
+  it("rejects an unknown Tournament", async () => {
+    const { admin } = await setUpTournament();
+    await expect(publishTournament(db, admin.id, { tournamentId: "missing" })).rejects.toThrow(NotFoundError);
+    await expect(unpublishTournament(db, admin.id, { tournamentId: "missing" })).rejects.toThrow(
+      NotFoundError,
+    );
   });
 });

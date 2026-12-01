@@ -40,6 +40,7 @@ const previousStageNotCompleted = (position: number) =>
  * problems are rejected with StagesBlockedError, and warnings with StageWarningsNotAcceptedError
  * unless the Admin passes `acceptWarnings`. Starting Stage 1 starts the Tournament, which locks its
  * Participants, Seeds and Stage definitions, since every setup operation needs the Tournament in Draft.
+ * It also publishes the Tournament, which can't be Unpublished after that.
  *
  * After commit, publishes `stage.started` and a `match.updated` for each of its Matches.
  */
@@ -100,7 +101,11 @@ export async function startStage(
       data: { status: "STARTED", startedAt: new Date(), startedById: actingUserId },
     });
     if (stage.position === 1) {
-      await tx.tournament.update({ where: { id: tournamentId }, data: { status: "STARTED" } });
+      // Starting the Tournament publishes it, and it stays Published (ui-core spec §5.3).
+      await tx.tournament.update({
+        where: { id: tournamentId },
+        data: { status: "STARTED", published: true },
+      });
     }
 
     return { stage: started, matches, acceptedWarnings };

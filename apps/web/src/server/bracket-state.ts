@@ -177,7 +177,12 @@ export async function loadBracket(tx: Tx, tournamentId: string): Promise<Bracket
       },
     },
   });
-  const rows = await tx.match.findMany({ where: { tournamentId } });
+  // In Bracket order: the engine returns the Matches it changes in the order given, so this is the
+  // order operations return them in. Without it, Postgres may return rows in any order.
+  const rows = await tx.match.findMany({
+    where: { tournamentId },
+    orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
+  });
 
   const result = tournamentLayout({ ...stored.input, format: toEngineFormat(stored.format) });
   if (result.status === "blocked") {
