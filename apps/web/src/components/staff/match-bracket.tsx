@@ -30,7 +30,7 @@ export interface MatchBracketProps extends Omit<BracketProps, "onMatchSelect"> {
   tournamentId: string;
   slug: string;
   /** The stored Matches, to turn a tapped position into a Match id. */
-  pageMatches: Pick<PageMatch, "matchId" | "position">[];
+  pageMatches: Pick<PageMatch, "matchId" | "position" | "version">[];
   /** Staff screens know already. Public pages leave it out and learn it after load. */
   staff?: boolean;
 }
@@ -67,6 +67,7 @@ export function MatchBracket({
             tournamentId={tournamentId}
             slug={slug}
             matchId={matchId}
+            liveVersion={stored.find((m) => m.matchId === matchId)?.version}
             onClose={() => setMatchId(null)}
             onParticipantSelect={(id) => {
               setMatchId(null);

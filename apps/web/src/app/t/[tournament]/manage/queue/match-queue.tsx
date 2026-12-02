@@ -66,6 +66,25 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
   // recommends for state derived from a changed prop. Rows already there are never re-marked.
   const [previous, setPrevious] = useState(rows);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [held, setHeld] = useState<ReadonlyMap<string, MatchQueueRow>>(new Map());
+  const setOpen = (matchId: string, open: boolean) => {
+    setExpanded((e) => {
+      if (e.has(matchId) === open) return e;
+      const next = new Set(e);
+      if (open) next.add(matchId);
+      else next.delete(matchId);
+      return next;
+    });
+    if (!open) {
+      setHeld((h) => {
+        if (!h.has(matchId)) return h;
+        const next = new Map(h);
+        next.delete(matchId);
+        return next;
+      });
+    }
+  };
   if (rows !== previous) {
     setPrevious(rows);
     const was = new Set(previous.map((r) => r.matchId));
@@ -73,6 +92,16 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
     const next = new Set([...fresh].filter((id) => here.has(id)));
     for (const id of here) if (!was.has(id)) next.add(id);
     setFresh(next);
+
+    // A row the Organizer has open stays when its Match leaves the queue (someone else reported
+    // it), as last seen, until they correct the result or cancel (spec §6.7).
+    const nextHeld = new Map(held);
+    for (const id of expanded) {
+      const last = nextHeld.get(id) ?? previous.find((r) => r.matchId === id);
+      if (last && !here.has(id)) nextHeld.set(id, last);
+    }
+    for (const id of here) nextHeld.delete(id);
+    setHeld(nextHeld);
   }
   const seenNew = (matchId: string) =>
     setFresh((f) => {
@@ -87,15 +116,17 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
     return () => clearInterval(timer);
   }, []);
 
+  const visible = useMemo(() => [...rows, ...held.values()], [rows, held]);
+
   const pools = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const r of rows) seen.set(r.poolId, `${r.stageName} · ${r.poolLabel ?? `Pool ${r.poolNumber}`}`);
+    for (const r of visible) seen.set(r.poolId, `${r.stageName} · ${r.poolLabel ?? `Pool ${r.poolNumber}`}`);
     return [...seen].map(([id, name]) => ({ id, name }));
-  }, [rows]);
+  }, [visible]);
 
   // A remembered Pool with no Matches right now (or one that's gone) shows everything.
   const active = pools.some((p) => p.id === filter) ? filter : ALL;
-  const shown = active === ALL ? rows : rows.filter((r) => r.poolId === active);
+  const shown = active === ALL ? visible : visible.filter((r) => r.poolId === active);
 
   const list = (title: string, items: MatchQueueRow[]) =>
     items.length > 0 && (
@@ -114,6 +145,9 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
               onOpenMatchPanel={onOpenMatchPanel}
               isNew={fresh.has(row.matchId)}
               onTouched={seenNew}
+              open={expanded.has(row.matchId)}
+              onOpenChange={setOpen}
+              gone={held.has(row.matchId)}
             />
           ))}
         </ul>

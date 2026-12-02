@@ -2,7 +2,9 @@
 
 import type { MatchQueueRow } from "@tournamentarc/shared";
 import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CorrectResult } from "@/components/match-panel/correct-result";
+import { isStale, MatchChangedNotice, useFreshMatch } from "@/components/match-panel/match-changed";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,14 @@ export interface QueueRowProps {
   isNew?: boolean;
   /** The Organizer acted on the row, so its "new" mark can go. */
   onTouched?: (matchId: string) => void;
+  /** Whether the row is expanded to report a Score. Without it the row keeps this itself. */
+  open?: boolean;
+  onOpenChange?: (matchId: string, open: boolean) => void;
+  /**
+   * The Match has left the queue (someone reported it) but the Organizer had the row open, so it is
+   * kept, with what they entered, until they correct the result or cancel (spec §6.7).
+   */
+  gone?: boolean;
 }
 
 /** "Round 2", "Losers Round 3", "Grand Finals": where the Match sits in its Bracket. */
@@ -40,8 +50,18 @@ export function QueueRow({
   onOpenMatchPanel,
   isNew,
   onTouched,
+  open: controlledOpen,
+  onOpenChange,
+  gone = false,
 }: QueueRowProps) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(row.matchId, next);
+  };
+  /** A Score entered before the Match turned out to be reported, now offered as a correction. */
+  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number } | null>(null);
   const base = { tournamentId, slug, matchId: row.matchId, version: row.version };
   const call = useOperation(callMatchAction);
   const uncall = useOperation(uncallMatchAction);
@@ -50,6 +70,33 @@ export function QueueRow({
   const inProgress = row.status === "IN_PROGRESS";
   const calling = inProgress ? uncall : call;
   const names = [row.participantA.entryName, row.participantB.entryName] as const;
+  const saving = call.saving || uncall.saving || report.saving;
+
+  // The Match changed under the Organizer (spec §6.7): the row left the queue, or the server
+  // rejected a save as stale. Look at it as it is now. Waits out the Organizer's own save, which
+  // also takes the row out of the queue.
+  const { fresh, check, clear } = useFreshMatch({
+    tournamentId,
+    matchId: row.matchId,
+    trigger: open && gone ? "gone" : null,
+    paused: saving,
+  });
+  const ops = [call, uncall, report];
+  const stale = ops.some((op) => op.state.status === "failed" && isStale(op.state.error));
+  useEffect(() => {
+    if (!stale) return;
+    for (const op of ops) op.reset();
+    void check();
+    // `ops` is rebuilt every render; `stale` is what changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale, check]);
+  const changed = open ? fresh : null;
+  const reported = changed?.status === "COMPLETED";
+  const cancel = () => {
+    setCorrecting(null);
+    clear();
+    setOpen(false);
+  };
 
   return (
     <li
@@ -65,7 +112,7 @@ export function QueueRow({
           aria-label={`${names[0]} vs ${names[1]}`}
           onClick={() => {
             onTouched?.(row.matchId);
-            setOpen((o) => !o);
+            setOpen(!open);
           }}
           className="min-h-12 min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
@@ -94,7 +141,7 @@ export function QueueRow({
         <Button
           type="button"
           variant={inProgress ? "outline" : "secondary"}
-          disabled={calling.saving}
+          disabled={calling.saving || gone}
           onClick={() => {
             onTouched?.(row.matchId);
             void calling.run(base);
@@ -122,14 +169,38 @@ export function QueueRow({
         className="px-3 pb-3"
       />
       {open && (
-        <div className="border-t p-3">
+        <div className="space-y-3 border-t p-3">
+          {changed && (
+            <>
+              <MatchChangedNotice match={changed} reported={reported} />
+              <Button
+                type="button"
+                variant="outline"
+                className="h-12 w-full"
+                onClick={reported ? cancel : clear}
+              >
+                {reported ? "Cancel" : "Dismiss"}
+              </Button>
+            </>
+          )}
           <ScoreInput
             names={names}
             firstTo={row.firstTo}
-            saving={report.saving}
-            onSubmit={(score) => void report.run({ ...base, ...score })}
+            saving={report.saving || correcting !== null}
+            submitLabel={reported ? "Correct instead?" : undefined}
+            onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
           />
-          <SaveStatus state={report.state} onRetry={report.retry} savedLabel="Reported" className="mt-3" />
+          <SaveStatus state={report.state} onRetry={report.retry} savedLabel="Reported" />
+          {reported && correcting && changed && (
+            <CorrectResult
+              match={changed}
+              tournamentId={tournamentId}
+              slug={slug}
+              proposed={correcting}
+              onClose={() => setCorrecting(null)}
+              onCorrected={cancel}
+            />
+          )}
         </div>
       )}
     </li>
