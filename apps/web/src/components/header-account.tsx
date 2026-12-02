@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { SIGN_OUT_PATH, signInHref } from "@/lib/auth/return-path";
 
 // Sign in and sign out, in the header's `actions` slot (ui-core spec §3). Who's signed in is fetched
-// in the browser, so public pages stay static and render the same for everyone.
+// in the browser, so public pages stay static and render the same for everyone. The server HTML
+// shows Sign in, so the button is there even if the page's JavaScript never runs or the lookup hangs;
+// a signed-in User sees it swap for their avatar once the session loads.
 
 /** The signed-in User as the header shows them. */
 export interface HeaderUser {
@@ -31,8 +33,8 @@ async function fetchHeaderUser(): Promise<HeaderUser | null> {
 /** The header's sign-in / sign-out controls for whoever is signed in. */
 export function HeaderAccount() {
   const pathname = usePathname();
-  // undefined while loading.
-  const [user, setUser] = useState<HeaderUser | null | undefined>(undefined);
+  // Signed out until the session says otherwise.
+  const [user, setUser] = useState<HeaderUser | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -56,16 +58,11 @@ export function signOutReturnPath(pathname: string): string {
   return manage ? manage[1]! : pathname;
 }
 
-/** The controls themselves. `user` is undefined while the session is loading, null when signed out. */
-export function AccountActions({
-  user,
-  pathname,
-}: {
-  user: HeaderUser | null | undefined;
-  pathname: string;
-}) {
-  if (user === undefined) return <div className="h-8 w-20" aria-hidden />;
-
+/**
+ * The controls themselves. `user` is null when signed out or not yet known. Both states are `h-8`
+ * and sit at the header's right edge, so swapping one for the other doesn't move the header.
+ */
+export function AccountActions({ user, pathname }: { user: HeaderUser | null; pathname: string }) {
   if (user === null) {
     return (
       <Button asChild size="sm">

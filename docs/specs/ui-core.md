@@ -40,6 +40,7 @@ This spec covers the first user interface on top of the tournament core: an Admi
 ## 3. Sign-in and access
 
 - **Sign-in** uses Better Auth with **Discord only** (ADR-0001). It's needed only to create a Tournament or to act as staff. Every public page works signed out.
+- The header shows **Sign in** until the browser confirms who's signed in, then swaps it for the User's avatar and Sign out. It's never blank, even if the page's JavaScript doesn't run.
 - **Any signed-in User** can create a Tournament and becomes its Admin.
 - Opening a `/manage` page while signed out goes to Discord sign-in, then back to the page.
 - A signed-in User who isn't staff of that Tournament gets a **404** on its `/manage` pages.

@@ -1,4 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithTheme } from "@/test/render";
 import { AccountActions, HeaderAccount, signOutReturnPath } from "./header-account";
@@ -32,13 +33,6 @@ describe("AccountActions", () => {
     expect(form.querySelector('input[name="returnTo"]')).toHaveValue("/t/weekly");
     expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
   });
-
-  it("shows neither while the session is loading", () => {
-    renderWithTheme(<AccountActions user={undefined} pathname="/" />);
-
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  });
 });
 
 describe("signOutReturnPath", () => {
@@ -51,6 +45,24 @@ describe("signOutReturnPath", () => {
 });
 
 describe("HeaderAccount", () => {
+  it("puts a working Sign in link in the server HTML, for when the page's JavaScript never runs", () => {
+    const html = renderToString(<HeaderAccount />);
+
+    expect(html).toContain('href="/sign-in?returnTo=%2Ft%2Fweekly%2Fmanage%2Fqueue"');
+    expect(html).toContain("Sign in");
+  });
+
+  it("shows Sign in while the session lookup hangs", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+
+    renderWithTheme(<HeaderAccount />);
+
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("asks Better Auth who's signed in and shows Sign out", async () => {
     const fetch = vi.fn(async () => Response.json({ user: { name: "Bob", image: null }, session: {} }));
     vi.stubGlobal("fetch", fetch);
