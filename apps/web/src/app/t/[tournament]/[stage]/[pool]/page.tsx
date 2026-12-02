@@ -1,7 +1,16 @@
+import type { Metadata } from "next";
+import { ogMetadataFor } from "@/lib/metadata/og";
 import { LiveTournament } from "@/components/live/live-tournament";
 import { livePageData } from "@/lib/live/page-data";
 import { loadStagePage } from "../route-data";
 import { PoolView } from "../stage-view";
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/t/[tournament]/[stage]/[pool]">): Promise<Metadata> {
+  const { tournament, stage, pool } = await params;
+  return ogMetadataFor({ tournament, stage, pool });
+}
 
 // The Pool page (ui-core spec §4, §7.2): the Pool by its label, or else its number.
 
