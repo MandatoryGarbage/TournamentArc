@@ -20,7 +20,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     // Light and dark follow the system setting through CSS alone (globals.css), so there's no theme provider.
-    <html lang="en">
+    // suppressHydrationWarning covers only <html>'s own attributes: browser extensions (dark-mode ones like
+    // Night Eye, translators) add attributes to it before React hydrates.
+    <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen antialiased">
         <SiteHeader actions={<HeaderAccount />} />
         {children}
