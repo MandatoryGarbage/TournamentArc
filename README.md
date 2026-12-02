@@ -89,6 +89,25 @@ without it, so you only need this to create a Tournament or act as staff.
 
 Tests never talk to Discord, so they don't need any of this.
 
+## Testing on a phone
+
+A phone on the same Wi-Fi can open the dev server at your PC's LAN address, which `pnpm dev` prints
+as **Network** (for example `http://192.168.1.67:3000`).
+
+1. In `.env`, set `DEV_ALLOWED_ORIGINS` to that address: `DEV_ALLOWED_ORIGINS=http://192.168.1.67:3000`.
+   Several can be listed, comma-separated. This lets Next serve its dev scripts to the phone, has
+   signing in return to that address instead of `localhost`, and lets the phone connect for live
+   updates. Leave `BETTER_AUTH_URL` and `NEXT_PUBLIC_REALTIME_URL` on `localhost`: live updates use
+   the page's own host when the page isn't on `localhost`.
+2. In the Discord Developer Portal, on the app's **OAuth2** page, add the matching redirect:
+   `http://192.168.1.67:3000/api/auth/callback/discord`. Discord refuses to send the phone back
+   anywhere it doesn't list.
+3. Restart `pnpm dev`, and open the address on the phone. If it doesn't load, allow Node.js through
+   the PC's firewall for private networks.
+
+The LAN address can change when your router hands out a new one; update both places if it does.
+`localhost` keeps working alongside it.
+
 ## Scripts
 
 | Command             | What it does                                    |

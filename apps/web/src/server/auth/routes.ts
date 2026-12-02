@@ -1,5 +1,5 @@
 import { safeReturnPath } from "@/lib/auth/return-path";
-import type { Auth, AuthEnv } from "./config";
+import { requestOrigin, type Auth, type AuthEnv } from "./config";
 
 // The sign-in and sign-out routes (app/sign-in, app/sign-out). Both hand the work to Better Auth's
 // own endpoints under /api/auth and turn its answer into a redirect, so links and plain forms work
@@ -15,13 +15,15 @@ export async function handleSignIn(auth: Auth, env: AuthEnv, request: Request): 
     return text(503, "Signing in with Discord isn't set up on this server yet.");
   }
   const returnTo = safeReturnPath(new URL(request.url).searchParams.get("returnTo"));
+  // Discord sends the browser back to this origin, so a phone on the LAN IP stays on it.
+  const origin = requestOrigin(env, request);
 
   const response = await auth.handler(
-    new Request(new URL("/api/auth/sign-in/social", env.baseURL), {
+    new Request(new URL("/api/auth/sign-in/social", origin), {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: new URL(env.baseURL).origin,
+        origin,
         cookie: request.headers.get("cookie") ?? "",
       },
       body: JSON.stringify({ provider: "discord", callbackURL: returnTo }),
@@ -46,7 +48,7 @@ export async function handleSignOut(auth: Auth, env: AuthEnv, request: Request):
   const returnTo = safeReturnPath(form?.get("returnTo"));
 
   const response = await auth.handler(
-    new Request(new URL("/api/auth/sign-out", env.baseURL), {
+    new Request(new URL("/api/auth/sign-out", requestOrigin(env, request)), {
       method: "POST",
       headers: {
         "content-type": "application/json",

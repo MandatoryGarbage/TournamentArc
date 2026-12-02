@@ -13,7 +13,8 @@ export interface RealtimeOptions {
   /** 0 picks a free port. */
   port: number;
   redisUrl: string;
-  webOrigin: string;
+  /** Origins whose pages may connect (CORS). */
+  webOrigins: string[];
 }
 
 export interface RealtimeServer {
@@ -37,7 +38,7 @@ export async function startRealtimeServer(options: RealtimeOptions): Promise<Rea
     res.writeHead(404).end();
   });
 
-  const io = new Server(httpServer, { cors: { origin: options.webOrigin } });
+  const io = new Server(httpServer, { cors: { origin: options.webOrigins } });
 
   io.on("connection", (socket) => {
     // Acknowledged once the client is in the room, if it asked for an acknowledgement.

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TEST_AUTH_ENV, cookieHeader, signedInHeaders, testAuth } from "../testing/auth";
 import { db } from "../testing/db";
 import { createUser } from "../testing/fixtures";
-import { createAuth } from "./config";
+import { createAuth, parseOrigins, type AuthEnv } from "./config";
 import { handleSignIn, handleSignOut } from "./routes";
 import { userFromHeaders } from "./session";
 
@@ -214,5 +214,80 @@ describe("signing out", () => {
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/");
+  });
+});
+
+describe("signing in from another address in development (DEV_ALLOWED_ORIGINS)", () => {
+  const LAN = "http://192.168.1.67:3000";
+  const env: AuthEnv = { ...TEST_AUTH_ENV, devOrigins: [LAN] };
+  const auth = createAuth(db, env);
+
+  /** Starts signing in from `origin` and returns the redirect_uri Discord is given, plus the start response. */
+  async function startFrom(origin: string, authEnv = env, authInstance = auth) {
+    const start = await handleSignIn(
+      authInstance,
+      authEnv,
+      new Request(`${origin}/sign-in?returnTo=%2Ft%2Fweekly`),
+    );
+    expect(start.status).toBe(302);
+    const authorize = new URL(start.headers.get("location")!);
+    return { start, authorize, redirectUri: authorize.searchParams.get("redirect_uri") };
+  }
+
+  it("has Discord send a phone on the LAN address back to that address, then to the page it started on", async () => {
+    const { start, authorize, redirectUri } = await startFrom(LAN);
+    expect(redirectUri).toBe(`${LAN}/api/auth/callback/discord`);
+
+    const callback = new URL(redirectUri!);
+    callback.searchParams.set("code", "discord-code");
+    callback.searchParams.set("state", authorize.searchParams.get("state")!);
+    const done = await auth.handler(
+      new Request(callback, { headers: { cookie: cookieHeader(start.headers.getSetCookie()) } }),
+    );
+
+    expect(done.status).toBe(302);
+    expect(new URL(done.headers.get("location")!, LAN).href).toBe(`${LAN}/t/weekly`);
+    expect(await userFromHeaders(auth, signedInHeadersFrom(done))).not.toBeNull();
+  });
+
+  it("still uses BETTER_AUTH_URL from localhost", async () => {
+    expect((await startFrom(BASE)).redirectUri).toBe(`${BASE}/api/auth/callback/discord`);
+  });
+
+  it("ignores an address that isn't listed", async () => {
+    expect((await startFrom("http://evil.example:3000")).redirectUri).toBe(
+      `${BASE}/api/auth/callback/discord`,
+    );
+  });
+
+  it("ignores the LAN address when DEV_ALLOWED_ORIGINS is unset", async () => {
+    expect((await startFrom(LAN, TEST_AUTH_ENV, testAuth)).redirectUri).toBe(
+      `${BASE}/api/auth/callback/discord`,
+    );
+  });
+
+  it("signs out from the LAN address", async () => {
+    const user = await createUser();
+    const headers = await signedInHeaders(user.id);
+    headers.set("origin", LAN);
+
+    const response = await handleSignOut(
+      auth,
+      env,
+      new Request(`${LAN}/sign-out`, { method: "POST", headers, body: new FormData() }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(await db.session.count({ where: { userId: user.id } })).toBe(0);
+  });
+});
+
+describe("parseOrigins", () => {
+  it("reads a comma-separated list of origins, ignoring blanks and trailing slashes", () => {
+    expect(parseOrigins(" http://192.168.1.67:3000/, ,http://my-pc.local:3000 ")).toEqual([
+      "http://192.168.1.67:3000",
+      "http://my-pc.local:3000",
+    ]);
+    expect(parseOrigins(undefined)).toEqual([]);
   });
 });

@@ -7,7 +7,17 @@ import type { NextConfig } from "next";
 const rootEnv = path.resolve(import.meta.dirname, "../../.env");
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
+// Other addresses the dev server is opened at, such as a phone on the LAN (see "Testing on a phone"
+// in README.md). Next blocks its dev resources from any host it isn't told about, and the page then
+// never hydrates.
+const devHosts = (process.env.DEV_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+  .map((origin) => new URL(origin).hostname);
+
 const nextConfig: NextConfig = {
+  allowedDevOrigins: devHosts,
   // Workspace packages ship TypeScript source, so Next compiles them.
   transpilePackages: ["@tournamentarc/bracket-engine", "@tournamentarc/shared"],
   experimental: {

@@ -44,7 +44,7 @@ const tree = (page: TournamentPage) => (
 );
 
 beforeAll(async () => {
-  realtime = await startRealtimeServer({ port: 0, redisUrl, webOrigin: "http://localhost:3000" });
+  realtime = await startRealtimeServer({ port: 0, redisUrl, webOrigins: ["http://localhost:3000"] });
 });
 afterEach(cleanup);
 afterAll(async () => {
