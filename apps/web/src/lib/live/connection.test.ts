@@ -1,6 +1,6 @@
 import type { LiveUpdateEvent } from "@tournamentarc/shared";
 import { describe, expect, it, vi } from "vitest";
-import { openLiveConnection, type SocketState } from "./connection";
+import { openLiveConnection, realtimeUrl, type SocketState } from "./connection";
 import { FakeSocket } from "./fake-socket";
 
 const stageStarted = {
@@ -81,5 +81,23 @@ describe("the live connection", () => {
     socket.drop();
     expect(events).toEqual([]);
     expect(states).toEqual(["connecting"]);
+  });
+});
+
+describe("realtimeUrl", () => {
+  it("is NEXT_PUBLIC_REALTIME_URL, or localhost:4000 when unset", () => {
+    vi.stubEnv("NEXT_PUBLIC_REALTIME_URL", "");
+    expect(realtimeUrl("localhost")).toBe("http://localhost:4000");
+    vi.stubEnv("NEXT_PUBLIC_REALTIME_URL", "https://live.example.com");
+    expect(realtimeUrl("192.168.1.67")).toBe("https://live.example.com");
+    vi.unstubAllEnvs();
+  });
+
+  it("points at the page's host when it's on localhost but the page isn't, as on a phone over the LAN", () => {
+    vi.stubEnv("NEXT_PUBLIC_REALTIME_URL", "http://localhost:4000");
+    expect(realtimeUrl("192.168.1.67")).toBe("http://192.168.1.67:4000");
+    expect(realtimeUrl("127.0.0.1")).toBe("http://localhost:4000");
+    expect(realtimeUrl(undefined)).toBe("http://localhost:4000");
+    vi.unstubAllEnvs();
   });
 });

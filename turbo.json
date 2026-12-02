@@ -33,6 +33,7 @@
         "REDIS_URL",
         "REALTIME_PORT",
         "WEB_ORIGIN",
+        "DEV_ALLOWED_ORIGINS",
         "BETTER_AUTH_URL",
         "BETTER_AUTH_SECRET",
         "DISCORD_CLIENT_ID",

@@ -12,9 +12,21 @@ export interface LiveSocket {
   disconnect(): unknown;
 }
 
-/** Where the realtime service is (`NEXT_PUBLIC_REALTIME_URL`, see .env.example). */
-export function realtimeUrl(): string {
-  return process.env.NEXT_PUBLIC_REALTIME_URL || "http://localhost:4000";
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Where the realtime service is (`NEXT_PUBLIC_REALTIME_URL`, see .env.example). When that's on
+ * localhost but the page isn't, as on a phone opening the dev server at the PC's LAN address, it's
+ * the same port on the page's host instead: localhost on the phone is the phone.
+ */
+export function realtimeUrl(
+  pageHostname = typeof window === "undefined" ? undefined : window.location.hostname,
+): string {
+  const configured = process.env.NEXT_PUBLIC_REALTIME_URL || "http://localhost:4000";
+  const url = new URL(configured);
+  if (!pageHostname || !LOOPBACK.has(url.hostname) || LOOPBACK.has(pageHostname)) return configured;
+  url.hostname = pageHostname;
+  return url.origin;
 }
 
 /** A real Socket.IO socket to the realtime service. It reconnects by itself, backing off. */
