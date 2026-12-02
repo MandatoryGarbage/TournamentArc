@@ -1,6 +1,7 @@
 "use client";
 
-import { ListIcon, NetworkIcon } from "lucide-react";
+import { ListIcon } from "lucide-react";
+import { BracketIcon } from "@/components/icons/bracket-icon";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -46,8 +47,8 @@ export function Bracket({
   );
 }
 
-const choices: { value: BracketViewChoice; label: string; Icon: typeof ListIcon }[] = [
-  { value: "tree", label: "Tree", Icon: NetworkIcon },
+const choices: { value: BracketViewChoice; label: string; Icon: typeof ListIcon | typeof BracketIcon }[] = [
+  { value: "tree", label: "Bracket", Icon: BracketIcon },
   { value: "rounds", label: "Round by Round", Icon: ListIcon },
 ];
 
@@ -63,7 +64,7 @@ function ViewToggle({ choice }: { choice: BracketViewChoice }) {
           className={cn("shadow-none", i === 0 ? "rounded-r-none" : "-ml-px rounded-l-none")}
           onClick={() => setBracketViewChoice(value)}
         >
-          <Icon aria-hidden className={value === "tree" ? "-rotate-90" : undefined} />
+          <Icon aria-hidden />
           {label}
         </Button>
       ))}
