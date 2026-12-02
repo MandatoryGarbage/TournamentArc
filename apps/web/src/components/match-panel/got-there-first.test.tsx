@@ -2,6 +2,7 @@ import type { MatchPanelMatch } from "@tournamentarc/shared";
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithTheme } from "@/test/render";
+import { selectedGames, tapGames } from "@/test/score-input";
 import { MatchPanel } from "./match-panel";
 
 const actions = vi.hoisted(() => ({
@@ -65,8 +66,9 @@ beforeEach(() => {
 });
 
 async function enterAliceWins(user: ReturnType<typeof renderWithTheme>["user"]) {
-  await user.click(await screen.findByRole("button", { name: "Alice" }));
-  await user.type(screen.getByLabelText("Games won by Bob"), "1");
+  await screen.findByRole("group", { name: "Games won by Alice" });
+  await tapGames(user, "Alice", 3);
+  await tapGames(user, "Bob", 1);
 }
 
 describe("when another Organizer gets there first (Match panel)", () => {
@@ -80,8 +82,8 @@ describe("when another Organizer gets there first (Match panel)", () => {
     expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
       "3–0 to Bob",
     );
-    expect(screen.getByLabelText("Games won by Alice")).toHaveValue("3");
-    expect(screen.getByLabelText("Games won by Bob")).toHaveValue("1");
+    expect(selectedGames("Alice")).toBe(3);
+    expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Submit Score" })).not.toBeInTheDocument();
     expect(actions.report).not.toHaveBeenCalled();
@@ -99,7 +101,7 @@ describe("when another Organizer gets there first (Match panel)", () => {
     expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
       "3–0 to Bob",
     );
-    expect(screen.getByLabelText("Games won by Bob")).toHaveValue("1");
+    expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
     // The failure message and its Retry are replaced by the notice: a retry would only fail again.
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
@@ -139,7 +141,7 @@ describe("when another Organizer gets there first (Match panel)", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(screen.queryByText(/This Match was just reported:/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Games won by Bob")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Games won by Bob" })).not.toBeInTheDocument();
     // It is now the plain Completed Match, with the usual Correct result.
     expect(await screen.findByRole("button", { name: "Correct result" })).toBeVisible();
     expect(actions.report).not.toHaveBeenCalled();
