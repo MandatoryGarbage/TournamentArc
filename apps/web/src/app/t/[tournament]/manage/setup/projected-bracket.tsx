@@ -6,7 +6,16 @@ import type { BracketPreview } from "@/server/preview";
  * drawing per Pool (a Stage with one Pool is one drawing), with each first-Stage Pool's Byes noted.
  * Pure: it only shows `preview`. No Match exists yet, so `matches` is empty.
  */
-export function ProjectedBracketView({ preview, reset }: { preview: BracketPreview; reset: boolean }) {
+export function ProjectedBracketView({
+  preview,
+  reset,
+  nameRoundsFrom,
+}: {
+  preview: BracketPreview;
+  reset: boolean;
+  /** The setting as bracket-engine takes it (`roundNamingThreshold`). */
+  nameRoundsFrom: number;
+}) {
   if (preview.status === "blocked") {
     return (
       <div className="flex flex-col gap-1 text-sm">
@@ -48,6 +57,7 @@ export function ProjectedBracketView({ preview, reset }: { preview: BracketPrevi
                 matches={[]}
                 participants={bracketParticipants}
                 reset={reset}
+                nameRoundsFrom={nameRoundsFrom}
                 stageNames={stageNames}
                 section={{ kind: "pool", stage: i + 1, pool: p + 1 }}
                 label={label}

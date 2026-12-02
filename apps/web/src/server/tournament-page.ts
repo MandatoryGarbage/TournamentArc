@@ -10,11 +10,12 @@ import type {
   Format,
   MatchOutcome,
   MatchStatus,
+  NameRoundsFrom,
   Role,
   StageStatus,
   TournamentStatus,
 } from "@tournamentarc/db";
-import { tournamentPageInput, type TournamentPageInput } from "@tournamentarc/shared";
+import { roundNamingThreshold, tournamentPageInput, type TournamentPageInput } from "@tournamentarc/shared";
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
@@ -128,6 +129,7 @@ export interface TournamentPage {
   status: TournamentStatus;
   published: boolean;
   grandFinalsReset: boolean;
+  nameRoundsFrom: NameRoundsFrom;
   /** The viewer's Staff role in this Tournament, or `null` (signed out, or not staff). */
   viewerRole: Role | null;
   stages: PageStage[];
@@ -293,6 +295,7 @@ export async function tournamentPage(
       dqFromTournament: dqd.has(p.participantId),
     })),
     reset: tournament.grandFinalsReset,
+    nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
     stageNames: tournament.stages.map((s) => s.name),
   };
 
@@ -305,6 +308,7 @@ export async function tournamentPage(
     status: tournament.status,
     published: tournament.published,
     grandFinalsReset: tournament.grandFinalsReset,
+    nameRoundsFrom: tournament.nameRoundsFrom,
     viewerRole: staff?.role ?? null,
     stages,
     participants,

@@ -113,6 +113,13 @@ export const participantUpdatedEvent = z.object({
   participant: liveParticipant,
 });
 
+/** A setting that changes how a running Tournament is shown changed: its "Name Rounds from". */
+export const tournamentUpdatedEvent = z.object({
+  type: z.literal("tournament.updated"),
+  tournamentId: id,
+  nameRoundsFrom: z.enum(["TOP_8", "TOP_16", "TOP_32", "OFF"]),
+});
+
 export const liveUpdateEvent = z.discriminatedUnion("type", [
   matchUpdatedEvent,
   poolCompletedEvent,
@@ -120,6 +127,7 @@ export const liveUpdateEvent = z.discriminatedUnion("type", [
   stageCompletedEvent,
   tournamentCompletedEvent,
   participantUpdatedEvent,
+  tournamentUpdatedEvent,
 ]);
 export type LiveUpdateEvent = z.infer<typeof liveUpdateEvent>;
 export type LiveUpdateEventType = LiveUpdateEvent["type"];

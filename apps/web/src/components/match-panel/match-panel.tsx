@@ -65,12 +65,6 @@ const statusLabel = {
   COMPLETED: "Completed",
 } as const;
 
-/** "Round 2", "Losers Round 3", "Grand Finals": where the Match sits in its Bracket. */
-function roundLabel(m: Pick<MatchPanelMatch, "side" | "round">): string {
-  if (m.side === "GRAND_FINALS") return "Grand Finals";
-  return `${m.side === "LOSERS" ? "Losers Round" : "Round"} ${m.round}`;
-}
-
 /**
  * The Match panel (ui-core spec §6.4), which any staff screen opens by Match id: a bottom sheet on a
  * phone, a centered dialog on desktop. It reads the Match itself, shows both Participants with their
@@ -300,7 +294,7 @@ function MatchDetails({
           {inProgress && <Badge>On now</Badge>}
         </PanelTitle>
         <PanelDescription>
-          {match.stageName} · {match.poolLabel ?? `Pool ${match.poolNumber}`} · {roundLabel(match)}
+          {match.stageName} · {match.poolLabel ?? `Pool ${match.poolNumber}`} · {match.roundName}
         </PanelDescription>
       </PanelHeader>
 

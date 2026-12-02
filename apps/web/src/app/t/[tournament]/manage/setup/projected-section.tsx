@@ -1,3 +1,4 @@
+import { roundNamingThreshold } from "@tournamentarc/shared";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { previewBracket } from "@/server/preview";
@@ -16,7 +17,11 @@ export async function ProjectedSection({ setup }: SetupSectionProps) {
       title="Projected Bracket"
       description="The Bracket as it would be laid out now. It may change."
     >
-      <ProjectedBracketView preview={preview} reset={setup.grandFinalsReset} />
+      <ProjectedBracketView
+        preview={preview}
+        reset={setup.grandFinalsReset}
+        nameRoundsFrom={roundNamingThreshold(setup.nameRoundsFrom)}
+      />
     </SetupSection>
   );
 }

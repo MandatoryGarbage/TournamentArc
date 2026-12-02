@@ -36,12 +36,6 @@ export interface QueueRowProps {
   gone?: boolean;
 }
 
-/** "Round 2", "Losers Round 3", "Grand Finals": where the Match sits in its Bracket. */
-export function roundLabel(row: Pick<MatchQueueRow, "side" | "round">): string {
-  if (row.side === "GRAND_FINALS") return "Grand Finals";
-  return `${row.side === "LOSERS" ? "Losers Round" : "Round"} ${row.round}`;
-}
-
 export function QueueRow({
   row,
   tournamentId,
@@ -132,7 +126,7 @@ export function QueueRow({
             <span>
               {row.stageName} · {row.poolLabel ?? `Pool ${row.poolNumber}`}
             </span>
-            <span>{roundLabel(row)}</span>
+            <span>{row.roundName}</span>
             {inProgress && row.calledAt && <span>Called {elapsedLabel(row.calledAt, now)} ago</span>}
           </span>
         </button>

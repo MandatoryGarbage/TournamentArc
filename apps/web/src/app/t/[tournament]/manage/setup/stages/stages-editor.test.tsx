@@ -33,6 +33,7 @@ const setupWith = (stages: SetupPage["stages"], over: Partial<SetupPage> = {}): 
   titles: [],
   format: "DOUBLE_ELIMINATION",
   grandFinalsReset: true,
+  nameRoundsFrom: "TOP_8",
   status: "DRAFT",
   published: false,
   participants,
@@ -97,15 +98,39 @@ describe("StagesEditor", () => {
         action={saved()}
       />,
     );
-    expect(screen.getByText("Top 3: winners finals, losers finals, Grand Finals")).toBeVisible();
+    expect(screen.getByText("Top 3: Winners Finals, Losers Finals, Grand Finals")).toBeVisible();
     await user.click(screen.getAllByRole("button", { name: "Add override" })[1]!);
     const tops = screen.getAllByLabelText("Override Top, Finals");
     await user.type(tops[1]!, "8");
     expect(
       screen.getByText(
-        "Top 8: winners semifinals, winners finals, losers Round 5, losers quarterfinals, losers semifinals, losers finals, Grand Finals",
+        "Top 8: Winners Semis, Winners Finals, Losers Top 8, Losers Quarters, Losers Semis, Losers Finals, Grand Finals",
       ),
     ).toBeVisible();
+  });
+
+  it("describes a Top 3 override for a full Bracket before Participants register", () => {
+    renderWithTheme(
+      <StagesEditor
+        setup={setupWith([stage(1, { name: "Bracket", firstToOverrides: [{ top: 3, firstTo: 3 }] })], {
+          participants: [],
+        })}
+        action={saved()}
+      />,
+    );
+    expect(screen.getByText("Top 3: Winners Finals, Losers Finals, Grand Finals")).toBeVisible();
+  });
+
+  it("numbers the covered Rounds when Name Rounds from is Off", () => {
+    renderWithTheme(
+      <StagesEditor
+        setup={setupWith([stage(1, { name: "Bracket", firstToOverrides: [{ top: 3, firstTo: 3 }] })], {
+          nameRoundsFrom: "OFF",
+        })}
+        action={saved()}
+      />,
+    );
+    expect(screen.getByText("Top 3: Round 5, Losers Round 8, Grand Finals")).toBeVisible();
   });
 
   it("shows a blocked Pool's reason next to the Stage that causes it", () => {

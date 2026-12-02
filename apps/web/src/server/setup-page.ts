@@ -1,5 +1,5 @@
 import { checkStages, type StageProblem } from "@tournamentarc/bracket-engine";
-import type { Format, Role, TournamentStatus } from "@tournamentarc/db";
+import type { Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
 import { setupPageInput, type SetupPageInput } from "@tournamentarc/shared";
 import { lockTournament, parseInput, type Db } from "./operation";
 import { storedStages, toEngineFormat } from "./stage-checks";
@@ -61,6 +61,7 @@ export interface SetupPage {
   titles: { titleId: string; name: string }[];
   format: Format;
   grandFinalsReset: boolean;
+  nameRoundsFrom: NameRoundsFrom;
   status: TournamentStatus;
   published: boolean;
   participants: SetupParticipant[];
@@ -125,6 +126,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
       format: tournament.format,
       grandFinalsReset: tournament.grandFinalsReset,
+      nameRoundsFrom: tournament.nameRoundsFrom,
       status: tournament.status,
       published: tournament.published,
       participants: participants

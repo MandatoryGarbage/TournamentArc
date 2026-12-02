@@ -19,7 +19,9 @@ const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
 
 type SaveSettings = (input: SaveSettingsInput) => Promise<ActionResult<{ slug: string }>>;
-type Settings = Pick<SetupPage, "name" | "slug" | "format" | "grandFinalsReset"> & { titleId: string };
+type Settings = Pick<SetupPage, "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom"> & {
+  titleId: string;
+};
 
 function savedSettings(setup: SetupPage): Settings {
   return {
@@ -27,11 +29,15 @@ function savedSettings(setup: SetupPage): Settings {
     slug: setup.slug,
     format: setup.format,
     grandFinalsReset: setup.grandFinalsReset,
+    nameRoundsFrom: setup.nameRoundsFrom,
     titleId: setup.title.titleId,
   };
 }
 
-/** Settings (spec §5.2): name, slug while Unpublished, Title, Format and Grand Finals Reset. */
+/**
+ * Settings (spec §5.2): name, slug while Unpublished, Title, Format, Name Rounds from and Grand Finals
+ * Reset. Name Rounds from is display only, so it stays editable after the Tournament starts.
+ */
 export function SettingsSection({ setup, action }: SetupSectionProps & { action: SaveSettings }) {
   const saved = savedSettings(setup);
   // Remount whenever the saved values change, so the form always starts from what the server has.
@@ -51,18 +57,20 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   });
 
   const changes = {
-    ...(draft.name !== saved.name && { name: draft.name }),
+    ...(editable && draft.name !== saved.name && { name: draft.name }),
     ...(slugEditable && draft.slug !== saved.slug && { slug: draft.slug }),
-    ...(draft.titleId !== saved.titleId && { titleId: draft.titleId }),
-    ...(draft.format !== saved.format && { format: draft.format }),
-    ...(draft.grandFinalsReset !== saved.grandFinalsReset && { grandFinalsReset: draft.grandFinalsReset }),
+    ...(editable && draft.titleId !== saved.titleId && { titleId: draft.titleId }),
+    ...(editable && draft.format !== saved.format && { format: draft.format }),
+    ...(editable &&
+      draft.grandFinalsReset !== saved.grandFinalsReset && { grandFinalsReset: draft.grandFinalsReset }),
+    ...(draft.nameRoundsFrom !== saved.nameRoundsFrom && { nameRoundsFrom: draft.nameRoundsFrom }),
   };
   const dirty = Object.keys(changes).length > 0;
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!dirty || saving || !editable) return;
+    if (!dirty || saving) return;
     void run({ tournamentId: setup.tournamentId, currentSlug: setup.slug, ...changes });
   }
 
@@ -70,7 +78,11 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     <SetupSection
       id="settings"
       title="Settings"
-      description={editable ? undefined : "The settings are locked once the Tournament has started."}
+      description={
+        editable
+          ? undefined
+          : "The settings are locked once the Tournament has started, except Name Rounds from."
+      }
     >
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
         <div className="flex flex-col gap-1.5">
@@ -147,6 +159,30 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           </select>
         </div>
 
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="settings-round-names">Name Rounds from</Label>
+          <select
+            id="settings-round-names"
+            className={selectClass}
+            value={draft.nameRoundsFrom}
+            onChange={(e) =>
+              setDraft({ ...draft, nameRoundsFrom: e.target.value as Settings["nameRoundsFrom"] })
+            }
+          >
+            <option value="TOP_8">Top 8</option>
+            <option value="TOP_16">Top 16</option>
+            <option value="TOP_32">Top 32</option>
+            <option value="OFF">Off</option>
+          </select>
+          <p className="text-sm text-muted-foreground">
+            {draft.nameRoundsFrom === "OFF"
+              ? "Every Round is numbered."
+              : draft.format === "SINGLE_ELIMINATION"
+                ? "Later Rounds are named, such as Quarters and Semis. Earlier ones are numbered."
+                : "Later Rounds are named, such as Winners Semis and Losers Top 8. Earlier ones are numbered."}
+          </p>
+        </div>
+
         {draft.format === "DOUBLE_ELIMINATION" && (
           <div className="flex items-start gap-3 md:col-span-2">
             <input
@@ -167,7 +203,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         )}
 
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-          <Button type="submit" disabled={!editable || !dirty || saving}>
+          <Button type="submit" disabled={!dirty || saving}>
             Save settings
           </Button>
           <SaveStatus state={state} onRetry={retry} savedLabel="Settings saved" />

@@ -11,6 +11,7 @@ import {
   type UnpublishTournamentInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
+import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { suggestTournamentSlug } from "./slugs";
 import { checkFormatChange } from "./stage-checks";
@@ -60,7 +61,10 @@ export interface EditTournamentSettingsResult {
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft. The slug can only change while the Tournament
+ * Admin only, and only while the Tournament is in Draft, except for "Name Rounds from": it's display
+ * only, so it can be changed at any time, and a change to it alone is allowed once the Tournament has
+ * started. Out of Draft, a change to it publishes `tournament.updated` after commit, so live pages
+ * show the new Round names. The slug can only change while the Tournament
  * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
  * SlugTakenError. A Format change is rejected with
  * StagesBlockedError if it would block the defined Stages, for example a Double Elimination Cut
@@ -70,12 +74,15 @@ export async function editTournamentSettings(
   db: Db,
   actingUserId: string,
   input: EditTournamentSettingsInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
   const { tournamentId, ...settings } = parseInput(editTournamentSettingsInput, input);
+  const draftOnly = Object.entries(settings).some(([k, v]) => k !== "nameRoundsFrom" && v !== undefined);
 
-  return retryOnSlugConflict(db, settings.slug, async () =>
+  const result = await retryOnSlugConflict(db, settings.slug, async () =>
     db.$transaction(async (tx) => {
-      requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
+      const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
+      if (draftOnly) requireDraft(locked);
       if (settings.titleId) await requireTitle(tx, settings.titleId);
 
       const current = await tx.tournament.findUniqueOrThrow({
@@ -101,6 +108,13 @@ export async function editTournamentSettings(
       return { tournament, stageCheck };
     }),
   );
+  const { tournament } = result;
+  if (settings.nameRoundsFrom !== undefined && tournament.status !== "DRAFT") {
+    await publishAfterCommit(publisher, [
+      { type: "tournament.updated", tournamentId, nameRoundsFrom: tournament.nameRoundsFrom },
+    ]);
+  }
+  return result;
 }
 
 /**

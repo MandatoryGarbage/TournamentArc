@@ -63,7 +63,7 @@ describe("the correction Server Actions", () => {
           {
             matchId: final.id,
             version: final.version,
-            where: "Bracket · Round 2",
+            where: "Bracket · Finals",
             result: expect.stringMatching(/ 2–0 .*, .* wins$/),
           },
         ],

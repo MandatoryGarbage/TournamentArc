@@ -12,6 +12,7 @@ import {
 import { undoDqFromTournamentPreview } from "./dq-from-tournament";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { parseInput, type Db, type Tx } from "./operation";
+import { roundNamer, roundNaming } from "./round-names";
 
 // The Participants page and Participant panel reads (UI spec §6.6). Organizer (or Admin) only.
 
@@ -86,13 +87,15 @@ export async function undoDqPreview(
   const { tournamentId, participantId } = parseInput(participantPanelInput, input);
   const preview = await undoDqFromTournamentPreview(db, actingUserId, { tournamentId, participantId });
   const all = [...preview.matches, ...preview.clears, ...preview.blockedBy];
-  const [participants, pools] = await Promise.all([
+  const [participants, pools, naming] = await Promise.all([
     db.participant.findMany({ where: { tournamentId }, select: { id: true, entryName: true } }),
     db.pool.findMany({
       where: { id: { in: [...new Set(all.map((m) => m.poolId))] } },
       include: { stage: { select: { name: true } } },
     }),
+    roundNaming(db, tournamentId),
   ]);
+  const roundName = roundNamer(naming);
   const names = new Map(participants.map((p) => [p.id, p.entryName]));
   const poolById = new Map(pools.map((p) => [p.id, p]));
 
@@ -108,6 +111,7 @@ export async function undoDqPreview(
       poolNumber: pool.number,
       side: m.side,
       round: m.round,
+      roundName: roundName(m),
       participantA: a,
       participantB: b,
       result: resultText(m, a, b, names),

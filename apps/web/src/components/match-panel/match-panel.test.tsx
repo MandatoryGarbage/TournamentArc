@@ -33,6 +33,7 @@ function match(overrides: Partial<MatchPanelMatch> = {}): MatchPanelMatch {
     poolLabel: null,
     side: "WINNERS",
     round: 1,
+    roundName: "Round 1",
     position: 1,
     firstTo: 3,
     participantA: { participantId: "a", entryName: "Alice", seed: 1 },

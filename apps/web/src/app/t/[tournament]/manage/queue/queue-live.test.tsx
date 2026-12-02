@@ -29,6 +29,7 @@ function row(matchId: string, a: string, b: string, version = 1): MatchQueueRow 
     poolLabel: null,
     side: "WINNERS",
     round: 1,
+    roundName: "Round 1",
     position: 1,
     firstTo: 3,
     participantA: { participantId: `${matchId}a`, entryName: a, seed: 1 },

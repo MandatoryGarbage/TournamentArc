@@ -373,7 +373,7 @@ function MatchList({ title, matches }: { title?: string; matches: UndoPreviewMat
               {m.participantA ?? "TBD"} vs {m.participantB ?? "TBD"}
             </span>
             <span className="block text-muted-foreground">
-              {m.stageName} · {m.poolLabel ?? `Pool ${m.poolNumber}`} · {roundLabel(m)}
+              {m.stageName} · {m.poolLabel ?? `Pool ${m.poolNumber}`} · {m.roundName}
               {m.result ? ` · ${m.result}` : ""}
             </span>
           </li>
@@ -381,9 +381,4 @@ function MatchList({ title, matches }: { title?: string; matches: UndoPreviewMat
       </ul>
     </div>
   );
-}
-
-function roundLabel(m: Pick<UndoPreviewMatch, "side" | "round">): string {
-  if (m.side === "GRAND_FINALS") return "Grand Finals";
-  return `${m.side === "LOSERS" ? "Losers Round" : "Round"} ${m.round}`;
 }

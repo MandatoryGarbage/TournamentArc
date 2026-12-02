@@ -10,6 +10,15 @@ const name = z.string().trim().min(1).max(100);
 export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
 export const role = z.enum(["ADMIN", "ORGANIZER"]);
 
+/** The "Name Rounds from" setting (CONTEXT.md, Round). */
+export const nameRoundsFrom = z.enum(["TOP_8", "TOP_16", "TOP_32", "OFF"]);
+export type NameRoundsFrom = z.infer<typeof nameRoundsFrom>;
+
+/** The setting as the bracket engine's `RoundNaming.nameRoundsFrom` takes it: 8, 16, 32, or 0 for Off. */
+export function roundNamingThreshold(setting: NameRoundsFrom): number {
+  return { TOP_8: 8, TOP_16: 16, TOP_32: 32, OFF: 0 }[setting];
+}
+
 export const createTournamentInput = z.object({
   name,
   /** Defaults to a free slug suggested from the name. */
@@ -29,6 +38,8 @@ export const editTournamentSettingsInput = z.object({
   titleId: id.optional(),
   format: format.optional(),
   grandFinalsReset: z.boolean().optional(),
+  /** Display only, so it can be changed at any time, unlike the rest. */
+  nameRoundsFrom: nameRoundsFrom.optional(),
 });
 export type EditTournamentSettingsInput = z.input<typeof editTournamentSettingsInput>;
 

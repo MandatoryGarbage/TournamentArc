@@ -1,5 +1,7 @@
+import type { LiveUpdateEvent } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
 import { ForbiddenError, InvalidInputError, NotFoundError, StagesBlockedError } from "./errors";
+import type { LiveUpdatePublisher } from "./live-updates";
 import { expectRuleViolation } from "./testing/assertions";
 import { db } from "./testing/db";
 import {
@@ -221,6 +223,92 @@ describe("editTournamentSettings", () => {
       editTournamentSettings(db, admin.id, { tournamentId: tournament.id, format: "SINGLE_ELIMINATION" }),
       "TOURNAMENT_NOT_DRAFT",
     );
+  });
+
+  describe("Name Rounds from", () => {
+    const recording = () => {
+      const published: LiveUpdateEvent[] = [];
+      const publisher: LiveUpdatePublisher = {
+        async publish(events) {
+          published.push(...events);
+        },
+      };
+      return { published, publisher };
+    };
+
+    it("starts at Top 8", async () => {
+      const { tournament } = await setUpTournament();
+      expect(tournament.nameRoundsFrom).toBe("TOP_8");
+    });
+
+    it("can be changed in Draft, publishing nothing", async () => {
+      const { tournament, admin } = await setUpTournament();
+      const { published, publisher } = recording();
+      const { tournament: edited } = await editTournamentSettings(
+        db,
+        admin.id,
+        { tournamentId: tournament.id, nameRoundsFrom: "TOP_16" },
+        publisher,
+      );
+      expect(edited.nameRoundsFrom).toBe("TOP_16");
+      expect(published).toEqual([]);
+    });
+
+    it("can be changed once the Tournament has started, and tells live pages", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await setTournamentStatus(tournament.id, "STARTED");
+      const { published, publisher } = recording();
+
+      const { tournament: edited } = await editTournamentSettings(
+        db,
+        admin.id,
+        { tournamentId: tournament.id, nameRoundsFrom: "OFF" },
+        publisher,
+      );
+
+      expect(edited.nameRoundsFrom).toBe("OFF");
+      expect(published).toEqual([
+        { type: "tournament.updated", tournamentId: tournament.id, nameRoundsFrom: "OFF" },
+      ]);
+    });
+
+    it("doesn't unlock the other settings once the Tournament has started", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await setTournamentStatus(tournament.id, "STARTED");
+      const { published, publisher } = recording();
+
+      await expectRuleViolation(
+        editTournamentSettings(
+          db,
+          admin.id,
+          { tournamentId: tournament.id, nameRoundsFrom: "TOP_32", name: "Renamed" },
+          publisher,
+        ),
+        "TOURNAMENT_NOT_DRAFT",
+      );
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        name: tournament.name,
+        nameRoundsFrom: "TOP_8",
+      });
+      expect(published).toEqual([]);
+    });
+
+    it("is for Admins only", async () => {
+      const { tournament, organizer } = await setUpTournament();
+      await expect(
+        editTournamentSettings(db, organizer.id, { tournamentId: tournament.id, nameRoundsFrom: "OFF" }),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it("rejects a value that isn't one of the choices", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await expect(
+        editTournamentSettings(db, admin.id, {
+          tournamentId: tournament.id,
+          nameRoundsFrom: "TOP_4" as "TOP_8",
+        }),
+      ).rejects.toThrow(InvalidInputError);
+    });
   });
 
   it("rejects an unknown Tournament or Title", async () => {

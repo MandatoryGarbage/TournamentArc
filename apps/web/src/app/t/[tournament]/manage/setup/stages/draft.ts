@@ -1,6 +1,8 @@
 import {
+  bracketSize,
   checkStages,
   overrideCoverage,
+  roundName,
   tournamentLayout,
   validCuts,
   type Format,
@@ -196,35 +198,46 @@ export function move<T>(list: readonly T[], from: number, to: number): T[] {
 
 // ---------------------------------------------------------------- Override coverage
 
-function roundName(format: Format, side: "winners" | "losers", round: number, rounds: number): string {
-  const fromEnd = rounds - round;
-  const base =
-    fromEnd === 0 ? "finals" : fromEnd === 1 ? "semifinals" : fromEnd === 2 ? "quarterfinals" : null;
-  if (format === "singleElimination") return base ?? `Round ${round}`;
-  return base ? `${side} ${base}` : `${side} Round ${round}`;
+/**
+ * Before there are 2 Participants: the smallest Bracket big enough to fill the Top `top`, where more
+ * Participants wouldn't change how many Rounds of each side it covers.
+ */
+function sizeToFill(format: Format, top: number): number {
+  const shape = (size: number) => {
+    const c = overrideCoverage(format, size, top);
+    return `${c.winnersRounds.length}/${c.losersRounds.length}`;
+  };
+  let size = 2;
+  while (size < 2 ** 20 && shape(size) !== shape(size * 2)) size *= 2;
+  return size;
 }
 
 /**
  * The Rounds a First To override for the Stage's Top `top` Matches covers, for example
- * "Top 3: winners finals, losers finals, Grand Finals". `stageRounds` limits it to the Rounds this
- * Stage plays; without it, the whole Bracket is described.
+ * "Top 3: Winners Finals, Losers Finals, Grand Finals", named by bracket-engine's `roundName` with
+ * the Tournament's "Name Rounds from" (`nameRoundsFrom`, as `roundNamingThreshold` gives it).
+ * `stageRounds` limits it to the Rounds this Stage plays; without it, the whole Bracket is described.
+ *
+ * With fewer than 2 Participants (Stages are usually set up before anyone registers) it describes a
+ * Bracket big enough to fill the Top `top`, not a 2-Participant one.
  */
 export function coverageText(
   format: Format,
   participants: number,
   top: number,
+  nameRoundsFrom: number,
   stageRounds?: Pick<StageLayout, "winnersRounds" | "losersRounds" | "grandFinals">,
 ): string {
-  const covered = overrideCoverage(format, participants, top);
-  const winnersTotal = Math.ceil(Math.log2(Math.max(2, participants)));
-  const losersTotal = format === "doubleElimination" ? 2 * (winnersTotal - 1) : 0;
+  const size = participants >= 2 ? bracketSize(participants) : sizeToFill(format, top);
+  const covered = overrideCoverage(format, size, top);
+  const naming = { format, size, nameRoundsFrom };
   const names = [
     ...covered.winnersRounds
       .filter((r) => !stageRounds || stageRounds.winnersRounds.includes(r))
-      .map((r) => roundName(format, "winners", r, winnersTotal)),
+      .map((round) => roundName(naming, { side: "winners", round })),
     ...covered.losersRounds
       .filter((r) => !stageRounds || stageRounds.losersRounds.includes(r))
-      .map((r) => roundName(format, "losers", r, losersTotal)),
+      .map((round) => roundName(naming, { side: "losers", round })),
     ...(covered.grandFinals && (stageRounds?.grandFinals ?? true) ? ["Grand Finals"] : []),
   ];
   return names.length > 0 ? `Top ${top}: ${names.join(", ")}` : `Top ${top}: no Matches in this Stage`;

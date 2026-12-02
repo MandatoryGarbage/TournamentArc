@@ -128,6 +128,8 @@ export interface MatchQueueRow {
   poolLabel: string | null;
   side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
   round: number;
+  /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
+  roundName: string;
   /** The Match's place within its Round. */
   position: number;
   firstTo: number;
@@ -159,6 +161,8 @@ export interface MatchPanelMatch {
   poolLabel: string | null;
   side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
   round: number;
+  /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
+  roundName: string;
   position: number;
   firstTo: number;
   participantA: MatchPanelParticipant | null;
@@ -205,6 +209,8 @@ export interface UndoPreviewMatch {
   poolNumber: number;
   side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
   round: number;
+  /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
+  roundName: string;
   participantA: string | null;
   participantB: string | null;
   /** The current result in words, or null if it has none. */

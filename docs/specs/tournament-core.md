@@ -34,6 +34,7 @@ Relationships are given as cardinalities. "Derived" means the bracket engine can
 
 - Name, Title, Format (Single or Double Elimination).
 - Grand Finals Reset on/off. Only applies to Double Elimination, and is on by default.
+- Name Rounds from: Top 8 (the default), Top 16, Top 32 or Off. From which Round on Rounds are named instead of numbered (CONTEXT.md, Round). Display only, so unlike the other settings it can be changed at any time, even after Stage 1 starts.
 - Status: **Draft** → **Started** → **Completed**. Derived: Started when the first Stage starts, Completed when the last Stage completes.
 - Has many Stages (ordered), Participants, and staff roles.
 
@@ -60,7 +61,7 @@ Relationships are given as cardinalities. "Derived" means the bracket engine can
 - Tournament, position (1, 2, 3…), name (for example "Pools", "Top 32").
 - Cut: how many Participants it sends on. Every Stage except the last has one. The last Stage has none and plays to Grand Finals.
 - Number of Pools: a power of two. The last Stage always has 1.
-- Default First To, plus **First To overrides**: (Top N, First To) pairs. An override applies to every Match of this Stage in which both Participants are sure to finish in the top N Placements, even if they lose it and everything after it. For example, Top 3 in Double Elimination is winners finals, losers finals, Grand Finals and the Reset. Where several overrides cover a Match, the smallest N wins. The Admin enters each override once; the engine works out which Rounds it covers.
+- Default First To, plus **First To overrides**: (Top N, First To) pairs. An override applies to every Match of this Stage in which both Participants are sure to finish in the top N Placements, even if they lose it and everything after it. For example, Top 3 in Double Elimination is Winners Finals, Losers Finals, Grand Finals and the Reset. Where several overrides cover a Match, the smallest N wins. The Admin enters each override once; the engine works out which Rounds it covers.
 - Status: **Draft** → **Started** → **Completed**, with when it started and who started it.
 - Which Rounds of the Bracket belong to this Stage. Derived from the Cuts.
 
@@ -148,6 +149,7 @@ Each event is published to the Tournament's room after its transaction commits:
 - `stage.completed`
 - `tournament.completed`
 - `participant.updated`: DQ from the Tournament applied or undone.
+- `tournament.updated`: Name Rounds from changed after Stage 1 started.
 
 ## 4. Rules
 

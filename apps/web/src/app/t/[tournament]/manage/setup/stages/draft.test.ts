@@ -61,15 +61,37 @@ describe("qualifiersPerPool", () => {
 
 describe("coverageText", () => {
   it("describes Top 3 in Double Elimination", () => {
-    expect(coverageText("doubleElimination", 24, 3)).toBe(
-      "Top 3: winners finals, losers finals, Grand Finals",
+    expect(coverageText("doubleElimination", 24, 3, 8)).toBe(
+      "Top 3: Winners Finals, Losers Finals, Grand Finals",
     );
   });
 
-  it("describes Top 8 in Double Elimination", () => {
-    expect(coverageText("doubleElimination", 24, 8)).toBe(
-      "Top 8: winners semifinals, winners finals, losers Round 5, losers quarterfinals, losers semifinals, losers finals, Grand Finals",
+  it("describes Top 8 in Double Elimination with the Round names", () => {
+    expect(coverageText("doubleElimination", 24, 8, 8)).toBe(
+      "Top 8: Winners Semis, Winners Finals, Losers Top 8, Losers Quarters, Losers Semis, Losers Finals, Grand Finals",
     );
+  });
+
+  it("numbers the Rounds when Name Rounds from is Off", () => {
+    expect(coverageText("doubleElimination", 24, 8, 0)).toBe(
+      "Top 8: Round 4, Round 5, Losers Round 5, Losers Round 6, Losers Round 7, Losers Round 8, Grand Finals",
+    );
+  });
+
+  it("describes a Bracket big enough to fill the Top N before 2 Participants register", () => {
+    for (const participants of [0, 1]) {
+      expect(coverageText("doubleElimination", participants, 3, 8)).toBe(
+        "Top 3: Winners Finals, Losers Finals, Grand Finals",
+      );
+      expect(coverageText("doubleElimination", participants, 8, 8)).toBe(
+        "Top 8: Winners Semis, Winners Finals, Losers Top 8, Losers Quarters, Losers Semis, Losers Finals, Grand Finals",
+      );
+      expect(coverageText("singleElimination", participants, 4, 8)).toBe("Top 4: Semis, Finals");
+    }
+  });
+
+  it("describes the real Bracket once there are 2 Participants: it has no Losers Bracket", () => {
+    expect(coverageText("doubleElimination", 2, 3, 8)).toBe("Top 3: Winners Finals, Grand Finals");
   });
 
   it("limits to the Rounds the Stage plays", () => {
@@ -78,14 +100,14 @@ describe("coverageText", () => {
       { name: "Finals", cut: null, poolCount: 1, defaultFirstTo: 3 },
     ]);
     const rounds = stageRoundsOf("doubleElimination", 24, draft)!;
-    expect(coverageText("doubleElimination", 24, 3, rounds[0])).toBe("Top 3: no Matches in this Stage");
-    expect(coverageText("doubleElimination", 24, 3, rounds[1])).toBe(
-      "Top 3: winners finals, losers finals, Grand Finals",
+    expect(coverageText("doubleElimination", 24, 3, 8, rounds[0])).toBe("Top 3: no Matches in this Stage");
+    expect(coverageText("doubleElimination", 24, 3, 8, rounds[1])).toBe(
+      "Top 3: Winners Finals, Losers Finals, Grand Finals",
     );
   });
 
   it("names Single Elimination Rounds without a side", () => {
-    expect(coverageText("singleElimination", 8, 3)).toBe("Top 3: semifinals, finals");
+    expect(coverageText("singleElimination", 8, 3, 8)).toBe("Top 3: Semis, Finals");
   });
 });
 

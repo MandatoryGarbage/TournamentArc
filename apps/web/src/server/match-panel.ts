@@ -2,6 +2,7 @@ import { matchPanelInput, type MatchPanelInput, type MatchPanelMatch } from "@to
 import type { Match, Participant } from "@tournamentarc/db";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
 
 // The Match panel's read (UI spec §6.4): one Match of a Tournament, in any status.
 
@@ -31,7 +32,7 @@ export async function matchPanel(
       include: { participantA: true, participantB: true, pool: { include: { stage: true } } },
     });
     if (!match) throw new NotFoundError("Match", matchId);
-    return toPanel(match);
+    return toPanel(match, roundNamer(await roundNaming(tx, tournamentId)));
   }, snapshot);
 }
 
@@ -41,6 +42,7 @@ function toPanel(
     participantB: Participant | null;
     pool: { number: number; label: string | null; stage: { name: string } };
   },
+  roundName: RoundNamer,
 ): MatchPanelMatch {
   const side = (p: Participant | null) => p && { participantId: p.id, entryName: p.entryName, seed: p.seed };
   return {
@@ -52,6 +54,7 @@ function toPanel(
     poolLabel: match.pool.label,
     side: match.side,
     round: match.round,
+    roundName: roundName(match),
     position: match.position,
     firstTo: match.firstTo,
     participantA: side(match.participantA),

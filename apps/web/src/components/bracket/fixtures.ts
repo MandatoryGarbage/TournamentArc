@@ -122,6 +122,11 @@ export function bracketData(
     reset?: boolean;
     dqFromTournament?: readonly number[];
     stageNames?: string[];
+    /**
+     * 0 (Off) unless given, so tests find Matches by their numbered names ("Winners Bracket Round 2
+     * Match 1") whatever the Bracket's size. Named Rounds have their own tests.
+     */
+    nameRoundsFrom?: number;
   } = {},
 ): BracketData {
   const dq = new Set(options.dqFromTournament ?? []);
@@ -139,5 +144,6 @@ export function bracketData(
     participants,
     reset: options.reset ?? true,
     stageNames: options.stageNames,
+    nameRoundsFrom: options.nameRoundsFrom ?? 0,
   };
 }

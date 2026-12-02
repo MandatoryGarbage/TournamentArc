@@ -65,7 +65,7 @@ An empty slot in the Bracket when there are fewer Participants than slots. The P
 _Avoid_: Walkover, free win
 
 **Round**:
-One column of Matches in the Winners Bracket or Losers Bracket, such as "winners semifinals" or "losers round 3".
+One column of Matches in the Winners Bracket or Losers Bracket. Later Rounds are named by how many Participants are still in the Tournament when they start, counted on a full Bracket: "Winners Semis" (8 left), "Winners Finals", "Losers Top 8", "Losers Quarters" (6 left), "Losers Semis", "Losers Finals"; in Single Elimination "Quarters", "Semis", "Finals". Earlier Rounds are numbered, such as "Round 2" or "Losers Round 3". Where naming starts is the Tournament's **Name Rounds from** setting: Top 8 (the default), Top 16, Top 32 or Off (every Round numbered).
 _Avoid_: Game, stage
 
 **Winners Bracket**:
@@ -103,7 +103,7 @@ The number of Games each Participant won in a Match, such as 3–1 or 2–0.
 _Avoid_: Result (a Score is one part of a result)
 
 **First To**:
-How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that can be raised for its Top N Matches (for example, First To 3 for Top 3: winners finals, losers finals and Grand Finals). A Match is in the Top N when everyone in it is sure to finish in the top N Placements.
+How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that can be raised for its Top N Matches (for example, First To 3 for Top 3: Winners Finals, Losers Finals and Grand Finals). A Match is in the Top N when everyone in it is sure to finish in the top N Placements.
 _Avoid_: Best-of (fine in UI copy, but First To is the stored value)
 
 **DQ**:

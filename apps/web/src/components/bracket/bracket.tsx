@@ -25,12 +25,12 @@ export function Bracket({
   ...data
 }: BracketProps) {
   const sectionKey = section.kind === "bracket" ? "bracket" : `${section.stage}:${section.pool}`;
-  const { layout, matches, participants, reset, stageNames } = data;
+  const { layout, matches, participants, reset, stageNames, nameRoundsFrom } = data;
   const view = useMemo(
-    () => bracketView({ layout, matches, participants, reset, stageNames }, section),
+    () => bracketView({ layout, matches, participants, reset, stageNames, nameRoundsFrom }, section),
     // `section` is an object literal at most call sites, so depend on what it says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layout, matches, participants, reset, stageNames, sectionKey],
+    [layout, matches, participants, reset, stageNames, nameRoundsFrom, sectionKey],
   );
   const choice = useBracketViewChoice();
   const toggle = <ViewToggle choice={choice} />;

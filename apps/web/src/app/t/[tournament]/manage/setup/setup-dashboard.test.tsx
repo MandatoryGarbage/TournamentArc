@@ -32,6 +32,7 @@ const setup: SetupPage = {
   ],
   format: "DOUBLE_ELIMINATION",
   grandFinalsReset: true,
+  nameRoundsFrom: "TOP_8",
   status: "DRAFT",
   published: false,
   participants: [],
@@ -164,6 +165,23 @@ describe("SettingsSection", () => {
     expect(screen.getByLabelText("Name")).toBeDisabled();
     expect(screen.getByLabelText("Format")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    expect(screen.getByLabelText("Name Rounds from")).toBeEnabled();
+  });
+
+  it("saves Name Rounds from on its own once the Tournament has started", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(
+      <SettingsSection setup={{ ...setup, status: "STARTED", published: true }} action={action} />,
+    );
+    expect(screen.getByLabelText("Name Rounds from")).toHaveValue("TOP_8");
+    await user.selectOptions(screen.getByLabelText("Name Rounds from"), "TOP_16");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(action).toHaveBeenCalledWith({
+      tournamentId: "t1",
+      currentSlug: "weekly-12",
+      nameRoundsFrom: "TOP_16",
+    });
   });
 
   it("keeps the input and offers the suggestion when the slug is taken", async () => {
