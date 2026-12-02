@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Bracket, type BracketProps } from "@/components/bracket";
 import { positionKey } from "@/components/bracket/section";
 import { MatchPanel } from "@/components/match-panel";
+import { ParticipantPanel } from "@/components/participant-panel";
 import type { PageMatch } from "@/server/tournament-page";
 import { staffRoleAction } from "./actions";
 
@@ -35,7 +36,7 @@ export interface MatchBracketProps extends Omit<BracketProps, "onMatchSelect"> {
 }
 
 /**
- * A Bracket whose Matches open the Match panel for staff (ui-core spec §6.4): always on a staff
+ * A Bracket whose Matches open the Match panel for staff (ui-core spec §6.4), whose names open the Participant panel (§6.6): always on a staff
  * screen, and on the public pages only once the signed-in User turns out to be staff. For everyone
  * else it's the plain read-only Bracket, drawn the same on the server.
  */
@@ -49,6 +50,7 @@ export function MatchBracket({
   const role = useStaffRole(slug, staff === undefined);
   const interactive = (staff ?? role != null) && stored.length > 0;
   const [matchId, setMatchId] = useState<string | null>(null);
+  const [participantId, setParticipantId] = useState<string | null>(null);
 
   const select = (position: Parameters<NonNullable<BracketProps["onMatchSelect"]>>[0]) => {
     const key = positionKey(position);
@@ -60,12 +62,24 @@ export function MatchBracket({
     <>
       <Bracket {...bracket} onMatchSelect={interactive ? select : undefined} />
       {interactive && (
-        <MatchPanel
-          tournamentId={tournamentId}
-          slug={slug}
-          matchId={matchId}
-          onClose={() => setMatchId(null)}
-        />
+        <>
+          <MatchPanel
+            tournamentId={tournamentId}
+            slug={slug}
+            matchId={matchId}
+            onClose={() => setMatchId(null)}
+            onParticipantSelect={(id) => {
+              setMatchId(null);
+              setParticipantId(id);
+            }}
+          />
+          <ParticipantPanel
+            tournamentId={tournamentId}
+            slug={slug}
+            participantId={participantId}
+            onClose={() => setParticipantId(null)}
+          />
+        </>
       )}
     </>
   );

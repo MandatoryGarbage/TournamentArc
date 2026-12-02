@@ -2,6 +2,7 @@
 
 import type { MatchQueueRow } from "@tournamentarc/shared";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { LiveIndicator } from "@/components/live/live-indicator";
 import { QueueRow } from "./queue-row";
 
 export const POOL_FILTER_KEY = "tournamentarc:queue-pool:";
@@ -60,6 +61,27 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
   );
   const [now, setNow] = useState(renderedAt);
 
+  // Matches that appear in a later read than the one before were just made Ready (or Called), so they
+  // slide in marked "new" until the Organizer touches them. Adjusting state while rendering, as React
+  // recommends for state derived from a changed prop. Rows already there are never re-marked.
+  const [previous, setPrevious] = useState(rows);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  if (rows !== previous) {
+    setPrevious(rows);
+    const was = new Set(previous.map((r) => r.matchId));
+    const here = new Set(rows.map((r) => r.matchId));
+    const next = new Set([...fresh].filter((id) => here.has(id)));
+    for (const id of here) if (!was.has(id)) next.add(id);
+    setFresh(next);
+  }
+  const seenNew = (matchId: string) =>
+    setFresh((f) => {
+      if (!f.has(matchId)) return f;
+      const next = new Set(f);
+      next.delete(matchId);
+      return next;
+    });
+
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
@@ -90,6 +112,8 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
               slug={slug}
               now={now}
               onOpenMatchPanel={onOpenMatchPanel}
+              isNew={fresh.has(row.matchId)}
+              onTouched={seenNew}
             />
           ))}
         </ul>
@@ -99,7 +123,10 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight">Match queue</h1>
+        <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+          Match queue
+          <LiveIndicator />
+        </h1>
         {pools.length > 1 && (
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Pool</span>

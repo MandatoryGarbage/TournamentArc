@@ -20,6 +20,10 @@ export interface QueueRowProps {
   now: number;
   /** Opens the full Match panel (#59). Without it the control is disabled. */
   onOpenMatchPanel?: (matchId: string) => void;
+  /** The Match just became Ready: it slides in and is marked "new". */
+  isNew?: boolean;
+  /** The Organizer acted on the row, so its "new" mark can go. */
+  onTouched?: (matchId: string) => void;
 }
 
 /** "Round 2", "Losers Round 3", "Grand Finals": where the Match sits in its Bracket. */
@@ -28,7 +32,15 @@ export function roundLabel(row: Pick<MatchQueueRow, "side" | "round">): string {
   return `${row.side === "LOSERS" ? "Losers Round" : "Round"} ${row.round}`;
 }
 
-export function QueueRow({ row, tournamentId, slug, now, onOpenMatchPanel }: QueueRowProps) {
+export function QueueRow({
+  row,
+  tournamentId,
+  slug,
+  now,
+  onOpenMatchPanel,
+  isNew,
+  onTouched,
+}: QueueRowProps) {
   const [open, setOpen] = useState(false);
   const base = { tournamentId, slug, matchId: row.matchId, version: row.version };
   const call = useOperation(callMatchAction);
@@ -40,13 +52,21 @@ export function QueueRow({ row, tournamentId, slug, now, onOpenMatchPanel }: Que
   const names = [row.participantA.entryName, row.participantB.entryName] as const;
 
   return (
-    <li className="rounded-lg border bg-card text-card-foreground">
+    <li
+      className={cn(
+        "rounded-lg border bg-card text-card-foreground",
+        isNew && "queue-slide-in border-primary/60",
+      )}
+    >
       <div className="flex items-center gap-2 p-3">
         <button
           type="button"
           aria-expanded={open}
           aria-label={`${names[0]} vs ${names[1]}`}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            onTouched?.(row.matchId);
+            setOpen((o) => !o);
+          }}
           className="min-h-12 min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <span className="flex items-center gap-1 font-medium">
@@ -69,12 +89,16 @@ export function QueueRow({ row, tournamentId, slug, now, onOpenMatchPanel }: Que
             {inProgress && row.calledAt && <span>Called {elapsedLabel(row.calledAt, now)} ago</span>}
           </span>
         </button>
+        {isNew && <Badge variant="secondary">New</Badge>}
         {inProgress && <Badge>On now</Badge>}
         <Button
           type="button"
           variant={inProgress ? "outline" : "secondary"}
           disabled={calling.saving}
-          onClick={() => void calling.run(base)}
+          onClick={() => {
+            onTouched?.(row.matchId);
+            void calling.run(base);
+          }}
           className="h-12 min-w-20"
         >
           {inProgress ? "Uncall" : "Call"}
