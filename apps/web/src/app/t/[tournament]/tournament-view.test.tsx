@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { bracketData, layoutFor, oneStage, Played, W } from "@/components/bracket/fixtures";
 import type {
@@ -292,7 +292,7 @@ describe("TournamentView", () => {
 
   it("renders in dark mode too", async () => {
     renderWithTheme(<TournamentView page={poolsThenTop4()} />, { colorScheme: "dark" });
-    await waitFor(() => expect(document.documentElement).toHaveClass("dark"));
+    expect(window.matchMedia("(prefers-color-scheme: dark)").matches).toBe(true);
     expect(screen.getByRole("heading", { level: 1, name: "Friday Weekly" })).toBeInTheDocument();
   });
 });

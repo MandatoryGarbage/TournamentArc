@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ThemeProvider } from "@/components/theme-provider";
 import { renderWithTheme } from "@/test/render";
 import { Bracket } from "./bracket";
 import { bracketData, GF, L, layoutFor, oneStage, Played, W } from "./fixtures";
@@ -93,7 +92,7 @@ describe("Bracket view toggle", () => {
 
   it("renders the tree on the server and hydrates without a mismatch, then shows the remembered view", async () => {
     localStorage.setItem(VIEW_CHOICE_KEY, "rounds");
-    const element = createElement(ThemeProvider, null, createElement(Bracket, bracketData(se8())));
+    const element = createElement(Bracket, bracketData(se8()));
     const html = renderToString(element);
     expect(html).toContain("Zoom in");
     expect(html).not.toContain("Next Round");
@@ -290,7 +289,7 @@ describe("Round-by-Round", () => {
   it("renders in dark mode with theme tokens", () => {
     localStorage.setItem(VIEW_CHOICE_KEY, "rounds");
     renderWithTheme(<Bracket {...bracketData(se8())} />, { colorScheme: "dark" });
-    expect(document.documentElement).toHaveClass("dark");
+    expect(window.matchMedia("(prefers-color-scheme: dark)").matches).toBe(true);
     expect(roundList()).toHaveClass("bg-muted/30");
     expect(match("Winners Bracket Round 1 Match 1")).toHaveClass("bg-card");
   });

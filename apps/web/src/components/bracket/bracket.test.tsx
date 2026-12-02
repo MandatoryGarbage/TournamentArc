@@ -265,7 +265,7 @@ describe("Bracket", () => {
     renderWithTheme(<Bracket {...bracketData(layoutFor("singleElimination", 4, oneStage()))} />, {
       colorScheme: "dark",
     });
-    expect(document.documentElement).toHaveClass("dark");
+    expect(window.matchMedia("(prefers-color-scheme: dark)").matches).toBe(true);
     const box = match("Winners Bracket Round 1 Match 1");
     expect(box).toHaveClass("bg-card");
     expect(box.className).not.toMatch(/zinc|white|black/);

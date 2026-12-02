@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { HeaderAccount } from "@/components/header-account";
 import { SiteHeader } from "@/components/site-header";
-import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
@@ -20,14 +19,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    // next-themes sets the `dark` class on <html> before React hydrates, hence suppressHydrationWarning.
-    <html lang="en" suppressHydrationWarning>
+    // Light and dark follow the system setting through CSS alone (globals.css), so there's no theme provider.
+    <html lang="en">
       <body className="min-h-screen antialiased">
-        <ThemeProvider>
-          <SiteHeader actions={<HeaderAccount />} />
-          {children}
-          <Toaster />
-        </ThemeProvider>
+        <SiteHeader actions={<HeaderAccount />} />
+        {children}
+        <Toaster />
       </body>
     </html>
   );
