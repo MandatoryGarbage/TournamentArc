@@ -109,3 +109,23 @@
     outline: 2px solid var(--primary);
   }
 }
+
+/* A Match that just became Ready slides into the Match queue (ui-core spec §6.1). */
+@keyframes queue-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.queue-slide-in {
+  animation: queue-slide-in 0.3s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .queue-slide-in {
+    animation: none;
+  }
+}

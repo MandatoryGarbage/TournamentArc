@@ -1,4 +1,5 @@
 import type { Role } from "@tournamentarc/db";
+import { LiveIndicator } from "@/components/live/live-indicator";
 import { Badge } from "@/components/ui/badge";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { poolName } from "../../pool-grid";
@@ -30,6 +31,7 @@ export function StaffBracket({
   if (!page.bracket) {
     return (
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+        <LiveIndicator className="self-start" />
         <p>The Bracket can&apos;t be laid out yet.</p>
         {page.blocked.map((problem) => (
           <p key={problem.code}>{problem.message}</p>
@@ -40,6 +42,7 @@ export function StaffBracket({
   const bracket = page.bracket;
   return (
     <div className="flex flex-col gap-8">
+      <LiveIndicator className="self-start" />
       {page.stages.map((stage) => (
         <section key={stage.stageId} aria-label={stage.name} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-3">
