@@ -1,16 +1,16 @@
 "use client";
 
-import { useTheme } from "next-themes";
 import type { CSSProperties } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-/** shadcn/ui's toast. Call `toast("…")` from "sonner" anywhere; the root layout renders this once. */
+/**
+ * shadcn/ui's toast. Call `toast("…")` from "sonner" anywhere; the root layout renders this once.
+ * `theme="system"` makes Sonner follow prefers-color-scheme, like the rest of the app.
+ */
 function Toaster(props: ToasterProps) {
-  const { resolvedTheme } = useTheme();
-
   return (
     <Sonner
-      theme={resolvedTheme === "dark" ? "dark" : "light"}
+      theme="system"
       className="toaster group"
       style={
         {
