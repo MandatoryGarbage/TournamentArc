@@ -1,11 +1,26 @@
-import { checkStages, type StageProblem } from "@tournamentarc/bracket-engine";
+import { bracketSize, checkStages, roundKey, roundName, type StageProblem } from "@tournamentarc/bracket-engine";
 import type { Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
-import { setupPageInput, type SetupPageInput } from "@tournamentarc/shared";
+import {
+  activeRoundNames,
+  roundNamingThreshold,
+  setupPageInput,
+  type RoundNames,
+  type SetupPageInput,
+} from "@tournamentarc/shared";
 import { lockTournament, parseInput, type Db } from "./operation";
 import { storedStages, toEngineFormat } from "./stage-checks";
 
 // The setup dashboard's read (ui-core spec §5.2): the Tournament's settings, its Participants, Stages
 // and Staff as stored, and the readiness checklist worked out from them.
+
+export interface SetupRound {
+  /** `roundKey`, what a custom name is stored under. */
+  key: string;
+  /** "Winners Bracket", "Losers Bracket" or "Grand Finals". */
+  side: string;
+  /** The name it has without a custom name, as the Bracket column heading shows it. */
+  generated: string;
+}
 
 export interface SetupStage {
   stageId: string;
@@ -62,6 +77,10 @@ export interface SetupPage {
   format: Format;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
+  /** Custom Round names in force: cleared once the Format or Bracket size changes. */
+  roundNames: RoundNames;
+  /** Every Round of the Bracket as it is laid out now, for naming by hand. */
+  rounds: SetupRound[];
   status: TournamentStatus;
   published: boolean;
   participants: SetupParticipant[];
@@ -102,6 +121,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     ]);
 
     const participantCount = participants.length;
+    const engineFormat = toEngineFormat(tournament.format);
+    const size = bracketSize(Math.max(2, participantCount));
     const seededCount = participants.filter((p) => p.seed !== null).length;
     const check =
       stored.input.stages.length === 0
@@ -127,6 +148,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       format: tournament.format,
       grandFinalsReset: tournament.grandFinalsReset,
       nameRoundsFrom: tournament.nameRoundsFrom,
+      roundNames: activeRoundNames(tournament.roundNames, engineFormat, size),
+      rounds: setupRounds(engineFormat, size, tournament.nameRoundsFrom, tournament.grandFinalsReset),
       status: tournament.status,
       published: tournament.published,
       participants: participants
@@ -158,4 +181,30 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       },
     };
   });
+}
+
+/** The Rounds of a Bracket of `size` slots, Winners Bracket first, with their generated names. */
+function setupRounds(
+  format: "singleElimination" | "doubleElimination",
+  size: number,
+  nameRoundsFrom: NameRoundsFrom,
+  reset: boolean,
+): SetupRound[] {
+  const naming = { format, size, nameRoundsFrom: roundNamingThreshold(nameRoundsFrom) };
+  const winners = Math.log2(size);
+  const refs = [
+    ...Array.from({ length: winners }, (_, i) => ({ side: "winners" as const, round: i + 1 })),
+    ...(format === "doubleElimination"
+      ? Array.from({ length: 2 * (winners - 1) }, (_, i) => ({ side: "losers" as const, round: i + 1 }))
+      : []),
+    ...(format === "doubleElimination"
+      ? [{ side: "grandFinals" as const, round: 1 }, ...(reset ? [{ side: "grandFinals" as const, round: 2 }] : [])]
+      : []),
+  ];
+  const sideNames = { winners: "Winners Bracket", losers: "Losers Bracket", grandFinals: "Grand Finals" };
+  return refs.map((ref) => ({
+    key: roundKey(ref),
+    side: sideNames[ref.side],
+    generated: roundName(naming, ref),
+  }));
 }

@@ -10,11 +10,14 @@ export function ProjectedBracketView({
   preview,
   reset,
   nameRoundsFrom,
+  roundNames,
 }: {
   preview: BracketPreview;
   reset: boolean;
   /** The setting as bracket-engine takes it (`roundNamingThreshold`). */
   nameRoundsFrom: number;
+  /** Custom Round names in force (`activeRoundNames`). */
+  roundNames: Readonly<Record<string, string>>;
 }) {
   if (preview.status === "blocked") {
     return (
@@ -58,6 +61,7 @@ export function ProjectedBracketView({
                 participants={bracketParticipants}
                 reset={reset}
                 nameRoundsFrom={nameRoundsFrom}
+                roundNames={roundNames}
                 stageNames={stageNames}
                 section={{ kind: "pool", stage: i + 1, pool: p + 1 }}
                 label={label}

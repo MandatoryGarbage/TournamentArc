@@ -1,6 +1,6 @@
 "use server";
 
-import type { NameRoundsFrom } from "@tournamentarc/shared";
+import type { NameRoundsFrom, RoundNames } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -20,6 +20,7 @@ export interface SaveSettingsInput {
   format?: "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
   grandFinalsReset?: boolean;
   nameRoundsFrom?: NameRoundsFrom;
+  roundNames?: RoundNames;
 }
 
 /** Saves the settings given. Returns the slug, which is new when the Admin changed it. */

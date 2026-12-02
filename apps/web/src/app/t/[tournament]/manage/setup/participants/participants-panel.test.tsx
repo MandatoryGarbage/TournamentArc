@@ -13,6 +13,8 @@ const setup: SetupPage = {
   format: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
   nameRoundsFrom: "TOP_8",
+  roundNames: {},
+  rounds: [],
   status: "DRAFT",
   published: false,
   participants: [{ participantId: "pa1", playerId: "p1", entryName: "Alice", seed: null }],

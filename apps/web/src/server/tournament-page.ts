@@ -15,7 +15,12 @@ import type {
   StageStatus,
   TournamentStatus,
 } from "@tournamentarc/db";
-import { roundNamingThreshold, tournamentPageInput, type TournamentPageInput } from "@tournamentarc/shared";
+import {
+  activeRoundNames,
+  roundNamingThreshold,
+  tournamentPageInput,
+  type TournamentPageInput,
+} from "@tournamentarc/shared";
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
@@ -296,6 +301,7 @@ export async function tournamentPage(
     })),
     reset: tournament.grandFinalsReset,
     nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
+    roundNames: activeRoundNames(tournament.roundNames, ok.running.layout.bracket.format, ok.running.layout.bracket.size),
     stageNames: tournament.stages.map((s) => s.name),
   };
 

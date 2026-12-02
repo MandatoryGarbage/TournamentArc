@@ -157,3 +157,29 @@ describe("roundName, Single Elimination", () => {
 function range(n: number) {
   return Array.from({ length: n }, (_, i) => i + 1);
 }
+
+describe("custom Round names", () => {
+  const naming: RoundNaming = {
+    format: "doubleElimination",
+    size: 16,
+    nameRoundsFrom: 8,
+    custom: { "winners:1": "Pools Opener", "winners:3": "Top 8 Opener", "grandFinals:1": "The Big One" },
+  };
+
+  it("replaces generated names, numbered or named, and Grand Finals", () => {
+    expect(roundName(naming, { side: "winners", round: 1 })).toBe("Pools Opener");
+    expect(roundName(naming, { side: "winners", round: 1 }, "heading")).toBe("Pools Opener");
+    expect(roundName(naming, { side: "winners", round: 3 })).toBe("Top 8 Opener");
+    expect(roundName(naming, { side: "grandFinals", round: 1 })).toBe("The Big One");
+  });
+
+  it("leaves other Rounds on their generated names", () => {
+    expect(roundName(naming, { side: "winners", round: 2 })).toBe("Round 2");
+    expect(roundName(naming, { side: "winners", round: 4 })).toBe("Winners Finals");
+    expect(roundName(naming, { side: "grandFinals", round: 2 })).toBe("Grand Finals Reset");
+  });
+
+  it("applies with Name Rounds from set to Off", () => {
+    expect(roundName({ ...naming, nameRoundsFrom: 0 }, { side: "winners", round: 3 })).toBe("Top 8 Opener");
+  });
+});

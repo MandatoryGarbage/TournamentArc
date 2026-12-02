@@ -47,7 +47,7 @@ function preview(): Extract<BracketPreview, { status: "ok" }> {
 describe("ProjectedBracketView", () => {
   it("draws every Pool's Matches from the Preview Bracket", () => {
     const p = preview();
-    renderWithTheme(<ProjectedBracketView preview={p} reset nameRoundsFrom={8} />);
+    renderWithTheme(<ProjectedBracketView preview={p} reset nameRoundsFrom={8} roundNames={{}} />);
     expect(screen.getByText("Projected, may change.")).toBeVisible();
 
     p.layout.stages.forEach((stage, i) =>
@@ -74,6 +74,7 @@ describe("ProjectedBracketView", () => {
         }}
         reset
         nameRoundsFrom={8}
+        roundNames={{}}
       />,
     );
     expect(screen.getByText("Stage 1's Cut is too large")).toBeVisible();

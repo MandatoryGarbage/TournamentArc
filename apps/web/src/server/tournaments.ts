@@ -1,10 +1,11 @@
-import type { StageCheck } from "@tournamentarc/bracket-engine";
+import { bracketSize, type StageCheck } from "@tournamentarc/bracket-engine";
 import { Prisma, type Tournament } from "@tournamentarc/db";
 import {
   createTournamentInput,
   editTournamentSettingsInput,
   publishTournamentInput,
   unpublishTournamentInput,
+  withoutBlankNames,
   type CreateTournamentInput,
   type EditTournamentSettingsInput,
   type PublishTournamentInput,
@@ -61,9 +62,9 @@ export interface EditTournamentSettingsResult {
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft, except for "Name Rounds from": it's display
- * only, so it can be changed at any time, and a change to it alone is allowed once the Tournament has
- * started. Out of Draft, a change to it publishes `tournament.updated` after commit, so live pages
+ * Admin only, and only while the Tournament is in Draft, except for "Name Rounds from" and custom Round
+ * names: they're display only, so they can be changed at any time, and a change to them alone is
+ * allowed once the Tournament has started. Out of Draft, a change to them publishes `tournament.updated` after commit, so live pages
  * show the new Round names. The slug can only change while the Tournament
  * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
  * SlugTakenError. A Format change is rejected with
@@ -76,8 +77,9 @@ export async function editTournamentSettings(
   input: EditTournamentSettingsInput,
   publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
-  const { tournamentId, ...settings } = parseInput(editTournamentSettingsInput, input);
-  const draftOnly = Object.entries(settings).some(([k, v]) => k !== "nameRoundsFrom" && v !== undefined);
+  const { tournamentId, roundNames, ...settings } = parseInput(editTournamentSettingsInput, input);
+  const displayOnly = (key: string) => key === "nameRoundsFrom";
+  const draftOnly = Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
 
   const result = await retryOnSlugConflict(db, settings.slug, async () =>
     db.$transaction(async (tx) => {
@@ -104,12 +106,26 @@ export async function editTournamentSettings(
           ? await checkFormatChange(tx, tournamentId, settings.format)
           : null;
 
-      const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: settings });
+      const data: Prisma.TournamentUpdateInput = { ...settings };
+      if (roundNames !== undefined) {
+        // Tied to the Format and Bracket size they were written for: see activeRoundNames.
+        const names = withoutBlankNames(roundNames);
+        const participants = await tx.participant.count({ where: { tournamentId } });
+        data.roundNames =
+          Object.keys(names).length === 0
+            ? Prisma.DbNull
+            : {
+                format: (settings.format ?? format) === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+                size: bracketSize(Math.max(2, participants)),
+                names,
+              };
+      }
+      const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
       return { tournament, stageCheck };
     }),
   );
   const { tournament } = result;
-  if (settings.nameRoundsFrom !== undefined && tournament.status !== "DRAFT") {
+  if ((settings.nameRoundsFrom !== undefined || roundNames !== undefined) && tournament.status !== "DRAFT") {
     await publishAfterCommit(publisher, [
       { type: "tournament.updated", tournamentId, nameRoundsFrom: tournament.nameRoundsFrom },
     ]);

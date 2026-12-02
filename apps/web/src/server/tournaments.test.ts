@@ -225,6 +225,65 @@ describe("editTournamentSettings", () => {
     );
   });
 
+  describe("custom Round names", () => {
+    it("are stored with the Format and Bracket size, blanks dropped", async () => {
+      const { tournament, admin } = await setUpTournament();
+      const { tournament: edited } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        roundNames: { "winners:1": "  Pools Opener ", "winners:2": "   " },
+      });
+      expect(edited.roundNames).toEqual({
+        format: tournament.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+        size: 2,
+        names: { "winners:1": "Pools Opener" },
+      });
+    });
+
+    it("are cleared by saving none", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, roundNames: { "winners:1": "A" } });
+      const { tournament: edited } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        roundNames: {},
+      });
+      expect(edited.roundNames).toBeNull();
+    });
+
+    it("can be changed once the Tournament has started, and tells live pages", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await setTournamentStatus(tournament.id, "STARTED");
+      const published: LiveUpdateEvent[] = [];
+      const publisher: LiveUpdatePublisher = {
+        async publish(events) {
+          published.push(...events);
+        },
+      };
+      await editTournamentSettings(
+        db,
+        admin.id,
+        { tournamentId: tournament.id, roundNames: { "winners:1": "Opener" } },
+        publisher,
+      );
+      expect(published).toEqual([
+        { type: "tournament.updated", tournamentId: tournament.id, nameRoundsFrom: "TOP_8" },
+      ]);
+    });
+
+    it("are for Admins only", async () => {
+      const { tournament, organizer } = await setUpTournament();
+      await expect(
+        editTournamentSettings(db, organizer.id, { tournamentId: tournament.id, roundNames: { "winners:1": "A" } }),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it("refuse keys that are not a Round", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await expect(
+        editTournamentSettings(db, admin.id, { tournamentId: tournament.id, roundNames: { nonsense: "A" } }),
+      ).rejects.toThrow();
+    });
+  });
+
   describe("Name Rounds from", () => {
     const recording = () => {
       const published: LiveUpdateEvent[] = [];

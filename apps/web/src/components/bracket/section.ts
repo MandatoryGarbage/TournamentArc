@@ -33,11 +33,16 @@ const sideNames: Record<Exclude<BracketSide, "grandFinals">, string> = {
 export const sideName = (side: BracketSide): string =>
   side === "grandFinals" ? "Grand Finals" : sideNames[side];
 
-/** How a Bracket names its Rounds: its Format and size, and the Tournament's "Name Rounds from". */
-export const bracketNaming = (layout: TournamentLayout, nameRoundsFrom: number): RoundNaming => ({
+/** How a Bracket names its Rounds: its Format and size, the Tournament's "Name Rounds from" and any custom Round names. */
+export const bracketNaming = (
+  layout: TournamentLayout,
+  nameRoundsFrom: number,
+  custom: Readonly<Record<string, string>> = {},
+): RoundNaming => ({
   format: layout.bracket.format,
   size: layout.bracket.size,
   nameRoundsFrom,
+  custom,
 });
 
 /**

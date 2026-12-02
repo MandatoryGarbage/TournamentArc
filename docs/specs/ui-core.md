@@ -80,7 +80,7 @@ Setup isn't linear. Participants arrive until the deadline and Admins work in di
 > 24 Participants ✓ · Stages valid ✓ · 1 warning ⚠ · Seeds complete ✓ · **Start Stage 1**
 
 - The checklist re-runs the Stage checks (core §4.1) after every change to Participants, Stages, Seeds or Format.
-- **Settings** are name, slug, Title, Format, **Name Rounds from** (next to Format) and Grand Finals Reset. They lock once Stage 1 starts, except Name Rounds from: it's display only, so it can be changed at any time, and live pages pick up the change (§8).
+- **Settings** are name, slug, Title, Format, **Name Rounds from** (next to Format), **Round names** (a field per Round of the current Bracket, with the generated name as placeholder and a Reset per Round) and Grand Finals Reset. They lock once Stage 1 starts, except Name Rounds from and Round names: they're display only, so it can be changed at any time, and live pages pick up the change (§8).
 - **Blocking problems** are red and disable Start. **Warnings** are amber and are accepted at Start (§5.8).
 - **Saving:** each section saves on its own. Last save wins: there's no setup version in v1. After each save the section reloads the saved state from the server. Setup screens don't update live.
 
@@ -204,7 +204,7 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 - **Two views:** the **Bracket**, which is the default on every device and scrolls and zooms on a phone, and a **Round-by-Round** view: one Round at a time as a list, swiped left and right, with tabs for the Winners Bracket and Losers Bracket. The choice is remembered on the device.
 - **Each Match shows:** Entry Names, Seeds, Score, its status ("on now" when In Progress) and the winner.
 - **Byes aren't drawn as Matches.** A Participant with a Bye is drawn feeding straight into their next Match.
-- **Round names:** every screen names a Round the same way (the Bracket's column headings, the Match queue, the Match and Participant panels, the correction preview and the First To override text), from one function in the bracket engine. Rounds from the Tournament's **Name Rounds from** setting (Top 8 by default, or Top 16, Top 32 or Off) are named by how many Participants are left when they start, on a full Bracket: Double Elimination has Winners Top 16, Winners Semis, Winners Finals, Losers Top 16, Losers Top 12, Losers Top 8, Losers Quarters, Losers Semis, Losers Finals; Single Elimination has Top 16, Quarters, Semis, Finals. Earlier Rounds are numbered: "Round 2" and "Losers Round 3" in labels, "Round 3" under the Losers Bracket's column heading. Grand Finals and Grand Finals Reset are always named.
+- **Round names:** every screen names a Round the same way (the Bracket's column headings, the Match queue, the Match and Participant panels, the correction preview and the First To override text), from one function in the bracket engine. Rounds from the Tournament's **Name Rounds from** setting (Top 8 by default, or Top 16, Top 32 or Off) are named by how many Participants are left when they start, on a full Bracket: Double Elimination has Winners Top 16, Winners Semis, Winners Finals, Losers Top 16, Losers Top 12, Losers Top 8, Losers Quarters, Losers Semis, Losers Finals; Single Elimination has Top 16, Quarters, Semis, Finals. Earlier Rounds are numbered: "Round 2" and "Losers Round 3" in labels, "Round 3" under the Losers Bracket's column heading. Grand Finals and Grand Finals Reset are always named. A custom Round name (Settings) replaces any of these, in every place.
 - **Grand Finals Reset:** while Reset is on but not yet needed, a faded "Reset (if needed)" slot. It disappears if the Winners Bracket Participant wins Grand Finals.
 - **DQs:** a Match decided by a DQ shows **"DQ"** in place of the DQ'd Participant's Score, with the winner marked. A Participant DQ'd from the Tournament has a **"DQ'd"** tag wherever their Entry Name appears.
 
@@ -213,7 +213,7 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 - Every Bracket, Match queue and Placements view updates live, signed in or not, from the Tournament's room (core §3.4). A client keeps whichever copy of a Match has the highest `version`.
 - **A changed Match flashes briefly**, including Matches cleared by a correction.
 - **A Live indicator** on every live page. When the connection drops, it shows "Reconnecting…". On reconnecting, the page **refetches its full state**, because events sent while offline are lost.
-- **Name Rounds from changed:** the Round names update.
+- **Name Rounds from or a Round name changed:** the Round names update.
 - **Stage started:** a toast, and its Matches appear. **Stage, Pool or Tournament completed:** the matching status, Qualifier slots and Placements update.
 - Setup screens aren't live in v1 (§5.2).
 

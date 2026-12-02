@@ -1,6 +1,6 @@
 import { bracketSize, roundName, type BracketSide, type RoundNaming } from "@tournamentarc/bracket-engine";
 import type { BracketSide as StoredSide, Match } from "@tournamentarc/db";
-import { roundNamingThreshold } from "@tournamentarc/shared";
+import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
 import type { Db, Tx } from "./operation";
 
 // Round names for the reads that list stored Matches (the Match queue, the panels, the correction
@@ -22,14 +22,17 @@ export async function roundNaming(db: Db | Tx, tournamentId: string): Promise<Ro
     select: {
       format: true,
       nameRoundsFrom: true,
-      _count: { select: { participants: { where: { seed: { not: null } } } } },
+      roundNames: true,
+      _count: { select: { participants: true } },
     },
   });
+  const format = tournament.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
+  const size = bracketSize(Math.max(2, tournament._count.participants));
   return {
-    format: tournament.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
-    // Matches exist only once Stage 1 has started, when every Participant has a Seed.
-    size: bracketSize(Math.max(2, tournament._count.participants)),
+    format,
+    size,
     nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
+    custom: activeRoundNames(tournament.roundNames, format, size),
   };
 }
 

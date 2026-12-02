@@ -95,7 +95,7 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
   const inSection = new Set(matches.map((m) => positionKey(m.position)));
   const resetSlot = grandFinalsResetSlot(layout, section, states, data.reset);
   const doubleElimination = layout.bracket.format === "doubleElimination";
-  const naming = bracketNaming(layout, data.nameRoundsFrom ?? 8);
+  const naming = bracketNaming(layout, data.nameRoundsFrom ?? 8, data.roundNames);
   const heading = (p: MatchPosition) => roundName(naming, p, "heading");
 
   const placeholder = (source: MatchSource): string | null => {
