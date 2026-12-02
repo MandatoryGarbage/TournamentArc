@@ -4,8 +4,7 @@ import type { Role } from "@tournamentarc/db";
 import { useEffect, useState } from "react";
 import { Bracket, type BracketProps } from "@/components/bracket";
 import { positionKey } from "@/components/bracket/section";
-import { MatchPanel } from "@/components/match-panel";
-import { ParticipantPanel } from "@/components/participant-panel";
+import { MatchAndParticipantPanels } from "./match-and-participant-panels";
 import type { PageMatch } from "@/server/tournament-page";
 import { staffRoleAction } from "./actions";
 
@@ -50,7 +49,6 @@ export function MatchBracket({
   const role = useStaffRole(slug, staff === undefined);
   const interactive = (staff ?? role != null) && stored.length > 0;
   const [matchId, setMatchId] = useState<string | null>(null);
-  const [participantId, setParticipantId] = useState<string | null>(null);
 
   const select = (position: Parameters<NonNullable<BracketProps["onMatchSelect"]>>[0]) => {
     const key = positionKey(position);
@@ -62,25 +60,13 @@ export function MatchBracket({
     <>
       <Bracket {...bracket} onMatchSelect={interactive ? select : undefined} />
       {interactive && (
-        <>
-          <MatchPanel
-            tournamentId={tournamentId}
-            slug={slug}
-            matchId={matchId}
-            liveVersion={stored.find((m) => m.matchId === matchId)?.version}
-            onClose={() => setMatchId(null)}
-            onParticipantSelect={(id) => {
-              setMatchId(null);
-              setParticipantId(id);
-            }}
-          />
-          <ParticipantPanel
-            tournamentId={tournamentId}
-            slug={slug}
-            participantId={participantId}
-            onClose={() => setParticipantId(null)}
-          />
-        </>
+        <MatchAndParticipantPanels
+          tournamentId={tournamentId}
+          slug={slug}
+          matchId={matchId}
+          liveVersion={stored.find((m) => m.matchId === matchId)?.version}
+          onClose={() => setMatchId(null)}
+        />
       )}
     </>
   );

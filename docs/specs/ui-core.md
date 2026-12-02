@@ -153,6 +153,12 @@ Opens from the queue or by tapping a Match on the Bracket (in `/manage`, and on 
 - **Completed:** **Correct result** (§6.5).
 - Tapping a Participant's name opens their **Participant panel** (§6.6).
 
+**Sheet or dialog.** Under 768px (a phone) the panel is a **bottom sheet**. From 768px up (a laptop at the bracket table) it's a **centered dialog**: a dimmed backdrop, scrolling inside when it's tall, and actions aligned right. The contents are the same either way, and resizing the window while it's open keeps what's been entered. Esc, the backdrop and ✕ close it, focus stays inside while it's open and goes back to what opened it. The Participant panel (§6.6) works the same way.
+
+On desktop, a Participant's name **replaces** the Match in the same dialog, with **Back** returning to the Match as it was left (an entered Score included): only one dialog at a time. On a phone the Match sheet closes and the Participant's opens.
+
+Inline reporting in a Match queue row (§6.1) stays inline.
+
 ### 6.5 Corrections
 
 - **The winner stays the same:** saved straight away, with no preview.
@@ -163,7 +169,7 @@ Opens from the queue or by tapping a Match on the Bracket (in `/manage`, and on 
 
 ### 6.6 DQ from the Tournament
 
-- On the **Participant panel**, opened from Participants or from a name in a Match panel. It's never next to the DQ-in-a-Match buttons.
+- On the **Participant panel**, opened from Participants or from a name in a Match panel. It's never next to the DQ-in-a-Match buttons. Like the Match panel it's a bottom sheet on a phone and a centered dialog from 768px up (§6.4); opened from a Match panel on desktop, it shows in that same dialog, with Back to the Match.
 - It has a **stronger confirmation** that spells out the effect: "Ends their current Match and every later Match as a DQ".
 - **Undo** is on the same panel. It shows its own preview of what will be cleared, which works like a correction preview, including the Stage boundary.
 

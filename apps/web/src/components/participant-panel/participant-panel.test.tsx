@@ -2,7 +2,7 @@ import type { ParticipantPanelData, UndoDqPreview, UndoPreviewMatch } from "@tou
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/operations/result";
-import { renderWithTheme } from "@/test/render";
+import { forEachWidth, renderWithTheme } from "@/test/render";
 import { ParticipantPanel } from "./participant-panel";
 
 const actions = vi.hoisted(() => ({ load: vi.fn(), dq: vi.fn(), preview: vi.fn(), undo: vi.fn() }));
@@ -51,7 +51,7 @@ beforeEach(() => {
   for (const fn of Object.values(actions)) fn.mockReset().mockResolvedValue(ok);
 });
 
-describe("the Participant panel", () => {
+forEachWidth("the Participant panel", () => {
   it("shows the Entry Name and Seed, and reads by Participant id", async () => {
     renderPanel(data());
     expect(await screen.findByText("Alice")).toBeVisible();

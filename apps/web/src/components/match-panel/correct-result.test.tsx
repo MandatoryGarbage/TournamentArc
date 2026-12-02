@@ -2,7 +2,7 @@ import type { MatchPanelMatch } from "@tournamentarc/shared";
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CorrectionPreviewMatch } from "@/server/correction-view";
-import { renderWithTheme } from "@/test/render";
+import { forEachWidth, renderWithTheme } from "@/test/render";
 import { selectedGames, tapGames } from "@/test/score-input";
 import { MatchPanel } from "./match-panel";
 
@@ -65,7 +65,7 @@ beforeEach(() => {
   actions.correct.mockReset().mockResolvedValue({ ok: true, value: { winnerChanged: false } });
 });
 
-describe("Correct result in the Match panel", () => {
+forEachWidth("Correct result in the Match panel", () => {
   it("offers Correct result for a Completed Match by default, pre-selecting the Score", async () => {
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));
