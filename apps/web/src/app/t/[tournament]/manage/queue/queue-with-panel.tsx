@@ -19,6 +19,8 @@ export function QueueWithPanel(props: Omit<MatchQueueProps, "onOpenMatchPanel">)
         tournamentId={props.tournamentId}
         slug={props.slug}
         matchId={matchId}
+        // A Match that left the queue was Completed (or DQ'd): by someone else, or by this panel's own save.
+        liveVersion={props.rows.find((r) => r.matchId === matchId)?.version ?? "gone"}
         onClose={() => setMatchId(null)}
         onParticipantSelect={(id) => {
           setMatchId(null);

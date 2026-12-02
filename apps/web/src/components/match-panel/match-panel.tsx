@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { CorrectResult } from "./correct-result";
+import { isStale, MatchChangedNotice, useFreshMatch } from "./match-changed";
 import {
   callMatchPanelAction,
   dqInMatchPanelAction,
@@ -34,6 +35,12 @@ export interface MatchPanelProps {
    * corrections flow itself (correct-result.tsx), so no screen needs to pass it.
    */
   onCorrectResult?: (match: MatchPanelMatch) => void;
+  /**
+   * The Match's version on the screen behind the panel, which live updates keep current. When it's
+   * ahead of the version the panel loaded (or `"gone"`: the Match left the list it was opened from), someone else changed the Match and the panel says so
+   * (spec §6.7). Without it only a rejected save notices.
+   */
+  liveVersion?: number | "gone";
 }
 
 const statusLabel = {
@@ -74,6 +81,7 @@ function PanelBody({
   matchId,
   onParticipantSelect,
   onCorrectResult,
+  liveVersion,
 }: Omit<MatchPanelProps, "matchId" | "onClose"> & { matchId: string }) {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const latest = useRef(0);
@@ -123,17 +131,21 @@ function PanelBody({
       tournamentId={tournamentId}
       slug={slug}
       reload={load}
+      liveVersion={liveVersion}
       onParticipantSelect={onParticipantSelect}
       onCorrectResult={onCorrectResult}
     />
   );
 }
 
+const isOpen = (m: Pick<MatchPanelMatch, "status">) => m.status === "READY" || m.status === "IN_PROGRESS";
+
 function MatchDetails({
-  match,
+  match: loadedMatch,
   tournamentId,
   slug,
   reload,
+  liveVersion,
   onParticipantSelect,
   onCorrectResult,
 }: {
@@ -141,25 +153,58 @@ function MatchDetails({
   tournamentId: string;
   slug: string;
   reload: () => Promise<void>;
+  liveVersion?: number | "gone";
   onParticipantSelect?: (participantId: string) => void;
   onCorrectResult?: (match: MatchPanelMatch) => void;
 }) {
   const [dqTarget, setDqTarget] = useState<MatchPanelParticipant | null>(null);
-  const base = { tournamentId, slug, matchId: match.matchId, version: match.version };
+  /** A Score entered before the Match turned out to be reported, now offered as a correction. */
+  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number } | null>(null);
+  /** The Organizer's own save is being confirmed and reloaded: it changes the Match too, so it's no news. */
+  const [own, setOwn] = useState(false);
   const onSaved = () => {
     setDqTarget(null);
-    void reload();
+    setCorrecting(null);
+    setOwn(true);
+    void reload().finally(() => setOwn(false));
   };
   const call = useOperation(callMatchPanelAction, { onSaved });
   const uncall = useOperation(uncallMatchPanelAction, { onSaved });
   const report = useOperation(reportResultPanelAction, { onSaved });
   const dq = useOperation(dqInMatchPanelAction, { onSaved });
+  const busy = call.saving || uncall.saving || report.saving || dq.saving;
+
+  // The Match changed under the Organizer (spec §6.7): the screen's live version moved ahead of the
+  // one loaded, or the server rejected a save as stale. Either way look at it as it is now.
+  const { fresh, check } = useFreshMatch({
+    tournamentId,
+    matchId: loadedMatch.matchId,
+    trigger:
+      liveVersion === "gone" || (liveVersion !== undefined && liveVersion > loadedMatch.version)
+        ? liveVersion
+        : null,
+    paused: busy || own,
+  });
+  const ops = [call, uncall, report, dq];
+  const stale = ops.some((op) => op.state.status === "failed" && isStale(op.state.error));
+  useEffect(() => {
+    if (!stale) return;
+    for (const op of ops) op.reset();
+    void check();
+    // `ops` is rebuilt every render; `stale` is what changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale, check]);
+
+  const changed = fresh && fresh.version > loadedMatch.version ? fresh : null;
+  // Someone else completed a Match this panel still had open: keep what was entered, offer to correct.
+  const reported = changed !== null && isOpen(loadedMatch) && changed.status === "COMPLETED";
+  const match = changed ?? loadedMatch;
 
   const { participantA: a, participantB: b } = match;
-  const open = match.status === "READY" || match.status === "IN_PROGRESS";
+  const base = { tournamentId, slug, matchId: match.matchId, version: match.version };
+  const open = isOpen(match);
   const inProgress = match.status === "IN_PROGRESS";
   const calling = inProgress ? uncall : call;
-  const busy = call.saving || uncall.saving || report.saving || dq.saving;
   const both = a && b ? ([a, b] as const) : null;
 
   const participant = (p: MatchPanelParticipant | null) => {
@@ -197,6 +242,14 @@ function MatchDetails({
       </SheetHeader>
 
       <div className="space-y-4 px-4 pb-6">
+        {changed && (
+          <div className="space-y-3">
+            <MatchChangedNotice match={changed} reported={reported} />
+            <Button type="button" variant="outline" className="h-12 w-full" onClick={() => void reload()}>
+              {reported ? "Cancel" : "Dismiss"}
+            </Button>
+          </div>
+        )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Status</dt>
           <dd>{statusLabel[match.status]}</dd>
@@ -216,31 +269,48 @@ function MatchDetails({
         </div>
 
         {open && both && (
+          <div>
+            <Button
+              type="button"
+              variant={inProgress ? "outline" : "secondary"}
+              disabled={busy}
+              onClick={() => void calling.run(base)}
+              className="h-12 w-full"
+            >
+              {inProgress ? "Uncall" : "Call"}
+            </Button>
+            <SaveStatus state={calling.state} onRetry={calling.retry} className="mt-2" />
+          </div>
+        )}
+
+        {(open || reported) && both && (
+          <div className="space-y-2 border-t pt-4">
+            <h3 className="text-sm font-medium">Report result</h3>
+            <ScoreInput
+              names={[both[0].entryName, both[1].entryName]}
+              firstTo={match.firstTo}
+              saving={busy || correcting !== null}
+              submitLabel={reported ? "Correct instead?" : undefined}
+              onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
+            />
+            <SaveStatus state={report.state} onRetry={report.retry} savedLabel="Reported" />
+          </div>
+        )}
+
+        {reported && correcting && (
+          <CorrectResult
+            match={match}
+            tournamentId={tournamentId}
+            slug={slug}
+            proposed={correcting}
+            onClose={() => setCorrecting(null)}
+            onStale={() => void check()}
+            onCorrected={onSaved}
+          />
+        )}
+
+        {open && both && (
           <>
-            <div>
-              <Button
-                type="button"
-                variant={inProgress ? "outline" : "secondary"}
-                disabled={busy}
-                onClick={() => void calling.run(base)}
-                className="h-12 w-full"
-              >
-                {inProgress ? "Uncall" : "Call"}
-              </Button>
-              <SaveStatus state={calling.state} onRetry={calling.retry} className="mt-2" />
-            </div>
-
-            <div className="space-y-2 border-t pt-4">
-              <h3 className="text-sm font-medium">Report result</h3>
-              <ScoreInput
-                names={[both[0].entryName, both[1].entryName]}
-                firstTo={match.firstTo}
-                saving={busy}
-                onSubmit={(score) => void report.run({ ...base, ...score })}
-              />
-              <SaveStatus state={report.state} onRetry={report.retry} savedLabel="Reported" />
-            </div>
-
             <div className="space-y-2 border-t pt-4">
               <h3 className="text-sm font-medium">DQ in this Match</h3>
               {dqTarget ? (
@@ -296,6 +366,7 @@ function MatchDetails({
         )}
 
         {match.status === "COMPLETED" &&
+          !reported &&
           (onCorrectResult ? (
             <Button
               type="button"
@@ -306,7 +377,13 @@ function MatchDetails({
               Correct result
             </Button>
           ) : (
-            <CorrectResult match={match} tournamentId={tournamentId} slug={slug} onCorrected={onSaved} />
+            <CorrectResult
+              match={match}
+              tournamentId={tournamentId}
+              slug={slug}
+              onCorrected={onSaved}
+              onStale={() => void check()}
+            />
           ))}
       </div>
     </>

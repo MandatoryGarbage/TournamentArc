@@ -1,7 +1,7 @@
 "use client";
 
 import type { CorrectResultInput, MatchPanelMatch } from "@tournamentarc/shared";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScoreInput } from "@/app/t/[tournament]/manage/queue/score-input";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { useOperation } from "@/lib/operations/use-operation";
 import type { CorrectionPreviewMatch } from "@/server/correction-view";
 import { correctionPreviewAction, correctResultPanelAction } from "./correction-actions";
 import { ClearedMatches, CorrectionPreview } from "./correction-preview";
+import { isStale } from "./match-changed";
 
 type Corrected = CorrectResultInput["result"];
 
@@ -38,13 +39,27 @@ export function CorrectResult({
   tournamentId,
   slug,
   onCorrected,
+  proposed,
+  onClose,
+  onStale,
 }: {
   match: MatchPanelMatch;
   tournamentId: string;
   slug: string;
   onCorrected: () => void;
+  /**
+   * A Score the Organizer entered before they found the Match already reported (§6.7), offered
+   * through this same correction path. It starts straight away, so a winner change still shows the
+   * preview and waits for Confirm.
+   */
+  proposed?: { scoreA: number; scoreB: number };
+  /** The Organizer closed the correction without saving. */
+  onClose?: () => void;
+  /** The server rejected a save because the Match changed again. */
+  onStale?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(proposed !== undefined);
+  const started = useRef(false);
   const [blocked, setBlocked] = useState<CorrectionPreviewMatch[] | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -54,6 +69,25 @@ export function CorrectResult({
   const busy = preview.saving || correct.saving;
 
   const { participantA: a, participantB: b, result } = match;
+  const failure = correct.state.status === "failed" ? correct.state.error : null;
+
+  useEffect(() => {
+    if (started.current || !proposed || !a || !b || !result) return;
+    started.current = true;
+    submitScore(proposed);
+    // Runs once, when the Match is there to correct. The closure is that render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proposed, a, b, result]);
+
+  useEffect(() => {
+    if (failure && isStale(failure)) {
+      correct.reset();
+      onStale?.();
+    }
+    // `correct.reset` is stable; `correct` itself is a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failure, onStale]);
+
   if (!a || !b || !result) return null;
   const base = { tournamentId, slug, matchId: match.matchId, version: match.version };
   const byId = (id: string | null) => (id === a.participantId ? a : b);
@@ -88,6 +122,15 @@ export function CorrectResult({
     const found = await lookUp();
     if (!found || found.blockedBy.length > 0) return;
     setPending({ result: corrected, corrected: words, clears: found.clears, changed: false });
+  }
+
+  function submitScore({ scoreA, scoreB }: { scoreA: number; scoreB: number }) {
+    const w = scoreA > scoreB ? a! : b!;
+    void submit(
+      { outcome: "PLAYED", scoreA, scoreB },
+      w.participantId,
+      `${w.entryName} winning ${scoreA}–${scoreB}`,
+    );
   }
 
   async function confirm() {
@@ -163,14 +206,7 @@ export function CorrectResult({
                 : undefined
             }
             submitLabel={dq ? "Save as played result" : "Save correction"}
-            onSubmit={({ scoreA, scoreB }) => {
-              const w = scoreA > scoreB ? a : b;
-              void submit(
-                { outcome: "PLAYED", scoreA, scoreB },
-                w.participantId,
-                `${w.entryName} winning ${scoreA}–${scoreB}`,
-              );
-            }}
+            onSubmit={submitScore}
           />
           {dq && (
             <Button
@@ -194,7 +230,15 @@ export function CorrectResult({
 
       <SaveStatus state={correct.state} onRetry={correct.retry} savedLabel="Corrected" />
       {!busy && !pending && (
-        <Button type="button" variant="ghost" className="h-12 w-full" onClick={() => setOpen(false)}>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-12 w-full"
+          onClick={() => {
+            setOpen(false);
+            onClose?.();
+          }}
+        >
           Cancel
         </Button>
       )}
