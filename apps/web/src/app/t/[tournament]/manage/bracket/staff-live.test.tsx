@@ -70,6 +70,7 @@ function page(stages: PageStage[], version = 1): TournamentPage {
     status: "STARTED",
     published: true,
     grandFinalsReset: true,
+    nameRoundsFrom: "TOP_8",
     viewerRole: null,
     stages,
     participants: [],

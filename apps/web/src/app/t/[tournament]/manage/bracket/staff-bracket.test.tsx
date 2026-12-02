@@ -61,6 +61,7 @@ function page(stages: PageStage[]): TournamentPage {
     status: "STARTED",
     published: true,
     grandFinalsReset: true,
+    nameRoundsFrom: "TOP_8",
     viewerRole: null,
     stages,
     participants: [],

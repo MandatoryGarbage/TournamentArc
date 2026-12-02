@@ -8,7 +8,7 @@ export type Format = BracketLayout["format"];
 /**
  * Sets First To for a Stage's Top `top` Matches: every Match whose Participants are all sure to
  * finish in the top `top` Placements, even if they lose it and every Match after it. For example,
- * Top 3 in Double Elimination is winners finals, losers finals and Grand Finals (and its Reset).
+ * Top 3 in Double Elimination is Winners Finals, Losers Finals and Grand Finals (and its Reset).
  */
 export interface FirstToOverride {
   top: number;

@@ -5,7 +5,7 @@ import type { NodeView, SideView } from "./view";
 
 /** One page of Round-by-Round: a Round (or Grand Finals, the Reset, or the Qualifier slots). */
 export interface RoundPage {
-  /** The tree's column heading: "Round 2", "Grand Finals", "Grand Finals Reset" or "Qualifiers". */
+  /** The tree's column heading: "Round 2", "Winners Semis", "Grand Finals", "Grand Finals Reset" or "Qualifiers". */
   heading: string;
   /** Top to bottom, in the tree's order. */
   nodes: NodeView[];

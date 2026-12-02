@@ -172,10 +172,20 @@ describe("grandFinalsResetSlot", () => {
 });
 
 describe("matchName", () => {
-  it("names Matches by side, Round and position", () => {
-    expect(matchName(W(2, 3))).toBe("Winners Bracket Round 2 Match 3");
-    expect(matchName(L(1, 1))).toBe("Losers Bracket Round 1 Match 1");
-    expect(matchName(GF)).toBe("Grand Finals");
-    expect(matchName({ side: "grandFinals", round: 2, position: 1 })).toBe("Grand Finals Reset");
+  const naming = { format: "doubleElimination", size: 16, nameRoundsFrom: 8 } as const;
+
+  it("names Matches in numbered Rounds by side, Round and position", () => {
+    expect(matchName(naming, W(2, 3))).toBe("Winners Bracket Round 2 Match 3");
+    expect(matchName(naming, L(1, 1))).toBe("Losers Bracket Round 1 Match 1");
+  });
+
+  it("names Matches in named Rounds by the Round's name and position", () => {
+    expect(matchName(naming, W(3, 2))).toBe("Winners Semis Match 2");
+    expect(matchName(naming, L(3, 1))).toBe("Losers Top 8 Match 1");
+  });
+
+  it("names Grand Finals and its Reset", () => {
+    expect(matchName(naming, GF)).toBe("Grand Finals");
+    expect(matchName(naming, { side: "grandFinals", round: 2, position: 1 })).toBe("Grand Finals Reset");
   });
 });

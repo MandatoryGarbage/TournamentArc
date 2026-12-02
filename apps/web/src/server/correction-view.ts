@@ -2,6 +2,7 @@ import type { Match } from "@tournamentarc/db";
 import { correctionPreviewInput, type CorrectionPreviewInput } from "@tournamentarc/shared";
 import { correctionPreview } from "./corrections";
 import { parseInput, type Db } from "./operation";
+import { roundNamer, roundNaming } from "./round-names";
 
 // The correction preview as the Match panel shows it (UI spec §6.5): the Matches a winner-changing
 // correction would clear, each with where it sits, who plays in it and its current result.
@@ -12,7 +13,7 @@ export interface CorrectionPreviewMatch {
   version: number;
   /** "Alice vs Bob", with "TBD" for a side not decided yet. */
   title: string;
-  /** "Top 8 · Round 2" */
+  /** "Top 8 · Winners Semis" */
   where: string;
   /** "Alice 3–1 Bob, Alice wins", "Bob DQ'd, Alice wins". */
   result: string;
@@ -25,12 +26,6 @@ export interface CorrectionPreviewView {
   blockedBy: CorrectionPreviewMatch[];
 }
 
-/** "Round 2", "Losers Round 3", "Grand Finals": where the Match sits in its Bracket. */
-export function roundLabel(m: Pick<Match, "side" | "round">): string {
-  if (m.side === "GRAND_FINALS") return "Grand Finals";
-  return `${m.side === "LOSERS" ? "Losers Round" : "Round"} ${m.round}`;
-}
-
 /** Organizer (or Admin), read-only: correctionPreview, with names and results in words. */
 export async function correctionPreviewView(
   db: Db,
@@ -40,13 +35,15 @@ export async function correctionPreviewView(
   const { tournamentId } = parseInput(correctionPreviewInput, input);
   const { clears, blockedBy } = await correctionPreview(db, actingUserId, input);
   const rows = [...new Map([...clears, ...blockedBy].map((m) => [m.id, m])).values()];
-  const [participants, pools] = await Promise.all([
+  const [participants, pools, naming] = await Promise.all([
     db.participant.findMany({ where: { tournamentId }, select: { id: true, entryName: true } }),
     db.pool.findMany({
       where: { id: { in: rows.map((m) => m.poolId) } },
       include: { stage: { select: { name: true } } },
     }),
+    roundNaming(db, tournamentId),
   ]);
+  const roundName = roundNamer(naming);
   const name = (id: string | null) => participants.find((p) => p.id === id)?.entryName ?? null;
   const poolOf = new Map(pools.map((p) => [p.id, p]));
 
@@ -55,7 +52,7 @@ export async function correctionPreviewView(
     const b = name(m.participantBId) ?? "TBD";
     const pool = poolOf.get(m.poolId)!;
     const stage = pool.stage.name;
-    const where = [stage, pool.label, roundLabel(m)].filter(Boolean).join(" · ");
+    const where = [stage, pool.label, roundName(m)].filter(Boolean).join(" · ");
     const winner = name(m.winnerId) ?? "the winner";
     let result = "Not played yet";
     if (m.status === "COMPLETED") {

@@ -55,6 +55,7 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     status: "STARTED",
     published: true,
     grandFinalsReset: true,
+    nameRoundsFrom: "TOP_8",
     viewerRole: null,
     stages,
     participants: names.map((entryName, i) => ({

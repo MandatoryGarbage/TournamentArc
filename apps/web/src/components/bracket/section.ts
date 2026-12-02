@@ -1,11 +1,14 @@
-import type {
-  BracketSide,
-  MatchDestination,
-  MatchPosition,
-  MatchSource,
-  MatchState,
-  TournamentLayout,
-  TournamentMatch,
+import {
+  namedRound,
+  roundName,
+  type BracketSide,
+  type RoundNaming,
+  type MatchDestination,
+  type MatchPosition,
+  type MatchSource,
+  type MatchState,
+  type TournamentLayout,
+  type TournamentMatch,
 } from "@tournamentarc/bracket-engine";
 import type { BracketSection } from "./types";
 
@@ -30,13 +33,22 @@ const sideNames: Record<Exclude<BracketSide, "grandFinals">, string> = {
 export const sideName = (side: BracketSide): string =>
   side === "grandFinals" ? "Grand Finals" : sideNames[side];
 
-/** A Round's column heading: "Round 2", "Grand Finals" or "Grand Finals Reset". */
-export const roundName = ({ side, round }: Pick<MatchPosition, "side" | "round">): string =>
-  side === "grandFinals" ? (round === 1 ? "Grand Finals" : "Grand Finals Reset") : `Round ${round}`;
+/** How a Bracket names its Rounds: its Format and size, and the Tournament's "Name Rounds from". */
+export const bracketNaming = (layout: TournamentLayout, nameRoundsFrom: number): RoundNaming => ({
+  format: layout.bracket.format,
+  size: layout.bracket.size,
+  nameRoundsFrom,
+});
 
-/** A Match's full name, such as "Winners Bracket Round 2 Match 3" or "Grand Finals Reset". */
-export const matchName = (p: MatchPosition): string =>
-  p.side === "grandFinals" ? roundName(p) : `${sideNames[p.side]} Round ${p.round} Match ${p.position}`;
+/**
+ * A Match's full name: "Winners Semis Match 2" in a named Round, "Winners Bracket Round 2 Match 3" in
+ * a numbered one, or "Grand Finals" / "Grand Finals Reset".
+ */
+export function matchName(naming: RoundNaming, p: MatchPosition): string {
+  if (p.side === "grandFinals") return roundName(naming, p);
+  const named = namedRound(naming, p);
+  return named ? `${named} Match ${p.position}` : `${sideNames[p.side]} Round ${p.round} Match ${p.position}`;
+}
 
 /**
  * The Matches drawn for a section, in layout order (Winners Bracket, then Losers Bracket, then

@@ -23,6 +23,15 @@ enum Format {
   DOUBLE_ELIMINATION
 }
 
+/// The Tournament's "Name Rounds from" setting (CONTEXT.md, Round): a Round is named ("Winners Semis",
+/// "Losers Top 8") when at most this many Participants are left at its start. OFF numbers every Round.
+enum NameRoundsFrom {
+  TOP_8
+  TOP_16
+  TOP_32
+  OFF
+}
+
 enum TournamentStatus {
   DRAFT
   STARTED
@@ -184,6 +193,8 @@ model Tournament {
   format           Format
   /// Only applies to Double Elimination.
   grandFinalsReset Boolean          @default(true)
+  /// Display only, so unlike the other settings it can be changed at any time.
+  nameRoundsFrom   NameRoundsFrom   @default(TOP_8)
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
@@ -316,7 +327,7 @@ model Stage {
 }
 
 /// Overrides a Stage's default First To for every Match of the Stage whose Participants are all
-/// sure to finish in the top `top` Placements. For example, Top 3 is winners finals, losers finals
+/// sure to finish in the top `top` Placements. For example, Top 3 is Winners Finals, Losers Finals
 /// and Grand Finals. Where several overrides cover a Match, the smallest `top` wins.
 model FirstToOverride {
   stageId String

@@ -1,6 +1,7 @@
 "use client";
 
 import { validCuts, type StageProblem } from "@tournamentarc/bracket-engine";
+import { roundNamingThreshold } from "@tournamentarc/shared";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { SaveStatus } from "@/components/save-status";
@@ -50,6 +51,7 @@ export function StagesEditor({ setup, action }: { setup: SetupPage; action: Save
 function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   const format = engineFormat(setup.format);
   const participants = setup.participants.length;
+  const nameRoundsFrom = roundNamingThreshold(setup.nameRoundsFrom);
   const editable = setup.status === "DRAFT";
   const [initial] = useState(() => draftFromSaved(setup.stages));
   const [draft, setDraft] = useState<StageDraft[]>(initial);
@@ -131,6 +133,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
             stage={stage}
             format={format}
             participants={participants}
+            nameRoundsFrom={nameRoundsFrom}
             entering={entering[i]!}
             editable={editable}
             bad={bad}
@@ -165,6 +168,7 @@ function StageCard({
   stage,
   format,
   participants,
+  nameRoundsFrom,
   entering,
   editable,
   bad,
@@ -179,11 +183,12 @@ function StageCard({
   stage: StageDraft;
   format: ReturnType<typeof engineFormat>;
   participants: number;
+  nameRoundsFrom: number;
   entering: number;
   editable: boolean;
   bad: Set<string>;
   problems: GroupedProblems;
-  stageRounds: Parameters<typeof coverageText>[3];
+  stageRounds: Parameters<typeof coverageText>[4];
   onChange: (patch: Partial<StageDraft>) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
@@ -378,7 +383,7 @@ function StageCard({
                 {top !== null && top >= 1 && (
                   <p className="text-sm text-muted-foreground">
                     {stageRounds || participants < 2
-                      ? coverageText(format, participants, top, stageRounds)
+                      ? coverageText(format, participants, top, nameRoundsFrom, stageRounds)
                       : "Fix the problems above to see which Rounds this covers."}
                   </p>
                 )}

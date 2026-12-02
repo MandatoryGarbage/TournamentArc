@@ -33,6 +33,7 @@ const matchRow = (overrides: Partial<UndoPreviewMatch> = {}): UndoPreviewMatch =
   poolNumber: 1,
   side: "WINNERS",
   round: 1,
+  roundName: "Round 1",
   participantA: "Alice",
   participantB: "Bob",
   result: "Alice DQ'd, Bob wins",
@@ -107,7 +108,16 @@ describe("the Participant panel", () => {
     const dqd = () => data({ dqFromTournament: true, dqAt: "2026-01-01T10:00:00.000Z" });
     const preview = (overrides: Partial<UndoDqPreview> = {}): UndoDqPreview => ({
       matches: [matchRow()],
-      clears: [matchRow({ matchId: "m2", version: 5, round: 2, participantB: null, result: null })],
+      clears: [
+        matchRow({
+          matchId: "m2",
+          version: 5,
+          round: 2,
+          roundName: "Round 2",
+          participantB: null,
+          result: null,
+        }),
+      ],
       blockedBy: [],
       ...overrides,
     });

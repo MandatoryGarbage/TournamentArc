@@ -7,6 +7,7 @@ import {
 } from "@tournamentarc/shared";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
 
 // The Match queue (UI spec §6.1, CONTEXT.md): the Matches an Organizer can act on now.
 
@@ -34,7 +35,7 @@ export async function matchQueue(
 ): Promise<MatchQueueRow[]> {
   const { tournamentId, poolId } = parseInput(matchQueueInput, input);
 
-  const matches = await db.$transaction(async (tx) => {
+  const { matches, naming } = await db.$transaction(async (tx) => {
     const tournament = await tx.tournament.findUnique({
       where: { id: tournamentId },
       select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
@@ -43,7 +44,7 @@ export async function matchQueue(
     // Either Staff role will do: an Admin also counts as an Organizer.
     if (tournament.roles.length === 0) throw new ForbiddenError("ORGANIZER");
 
-    return tx.match.findMany({
+    const matches = await tx.match.findMany({
       where: {
         tournamentId,
         status: { in: ["READY", "IN_PROGRESS"] },
@@ -53,10 +54,12 @@ export async function matchQueue(
       include: { participantA: true, participantB: true, pool: { include: { stage: true } } },
       orderBy: [{ round: "asc" }, { side: "asc" }, { pool: { number: "asc" } }, { position: "asc" }],
     });
+    return { matches, naming: await roundNaming(tx, tournamentId) };
   }, snapshot);
 
   // Array.prototype.sort is stable, so each group keeps the Round order from the query.
-  return matches.map(toRow).sort((a, b) => groupOrder[a.status] - groupOrder[b.status]);
+  const name = roundNamer(naming);
+  return matches.map((m) => toRow(m, name)).sort((a, b) => groupOrder[a.status] - groupOrder[b.status]);
 }
 
 function toRow(
@@ -65,6 +68,7 @@ function toRow(
     participantB: Participant | null;
     pool: { id: string; number: number; label: string | null; stage: { id: string; name: string } };
   },
+  roundName: RoundNamer,
 ): MatchQueueRow {
   if (match.status !== "READY" && match.status !== "IN_PROGRESS") {
     throw new Error(`Match ${match.id} is ${match.status}, so it isn't in the Match queue`);
@@ -84,6 +88,7 @@ function toRow(
     poolLabel: match.pool.label,
     side: match.side,
     round: match.round,
+    roundName: roundName(match),
     position: match.position,
     firstTo: match.firstTo,
     participantA: toParticipant(match, match.participantA),

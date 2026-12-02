@@ -12,6 +12,7 @@ const setup: SetupPage = {
   titles: [{ titleId: "title1", name: "Tekken 8" }],
   format: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
+  nameRoundsFrom: "TOP_8",
   status: "DRAFT",
   published: false,
   participants: [{ participantId: "pa1", playerId: "p1", entryName: "Alice", seed: null }],

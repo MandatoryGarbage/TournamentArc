@@ -32,6 +32,7 @@ function row(overrides: Partial<MatchQueueRow> & { matchId: string }): MatchQueu
     poolLabel: null,
     side: "WINNERS",
     round: 1,
+    roundName: "Round 1",
     position: 1,
     firstTo: 3,
     participantA: { participantId: "a", entryName: "Alice", seed: 1 },

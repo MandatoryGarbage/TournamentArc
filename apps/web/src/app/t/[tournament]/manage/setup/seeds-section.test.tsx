@@ -17,6 +17,7 @@ const setup: SetupPage = {
   titles: [],
   format: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
+  nameRoundsFrom: "TOP_8",
   status: "DRAFT",
   published: false,
   participants: names.map((n, i) => ({

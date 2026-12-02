@@ -1,18 +1,20 @@
-import type {
-  MatchPosition,
-  MatchSource,
-  MatchState,
-  MatchStatus,
-  TournamentMatch,
+import {
+  namedRound,
+  roundName,
+  type MatchPosition,
+  type MatchSource,
+  type MatchState,
+  type MatchStatus,
+  type TournamentMatch,
 } from "@tournamentarc/bracket-engine";
 import {
+  bracketNaming,
   grandFinalsResetSlot,
   matchName,
   matchStates,
   positionKey,
   qualifierSlots,
   resolveSource,
-  roundName,
   sectionMatches,
   sideName,
   type MatchStates,
@@ -29,7 +31,7 @@ import type { BracketData, BracketParticipant, BracketSection } from "./types";
 export interface EntryView {
   /** `null` until the Participant is known. */
   participant: BracketParticipant | null;
-  /** What to show while `participant` is `null`, such as "Loser of Winners Round 2". `null` for a plain blank. */
+  /** What to show while `participant` is `null`, such as "Loser of Winners Semis". `null` for a plain blank. */
   placeholder: string | null;
   /** The Games they won, "DQ" if they were DQ'd from this Match, or `null` before a result (and for a DQ's winner). */
   score: string | null;
@@ -49,7 +51,7 @@ export type NodeView =
   | (Placed & {
       kind: "match";
       position: MatchPosition;
-      /** Such as "Winners Bracket Round 2 Match 3". */
+      /** Such as "Winners Semis Match 2" or "Winners Bracket Round 2 Match 3" (`matchName`). */
       name: string;
       /** `null` for a Match that doesn't exist yet (its Stage hasn't started). */
       status: MatchStatus | null;
@@ -93,16 +95,19 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
   const inSection = new Set(matches.map((m) => positionKey(m.position)));
   const resetSlot = grandFinalsResetSlot(layout, section, states, data.reset);
   const doubleElimination = layout.bracket.format === "doubleElimination";
+  const naming = bracketNaming(layout, data.nameRoundsFrom ?? 8);
+  const heading = (p: MatchPosition) => roundName(naming, p, "heading");
 
   const placeholder = (source: MatchSource): string | null => {
     if (source.kind === "seed") return null;
     if (!inSection.has(positionKey(source.of))) return "Qualifier";
     if (source.kind === "winner") return null;
     const { side, round } = source.of;
-    // Short enough to fit a Match box: "Winners Round 2" is the Round's name (see CONTEXT.md, Round).
-    return side === "grandFinals"
-      ? "Loser of Grand Finals"
-      : `Loser of ${side === "winners" ? "Winners" : "Losers"} Round ${round}`;
+    // Short enough to fit a Match box: the Round's name (see CONTEXT.md, Round), with its side when
+    // it's numbered: "Loser of Winners Semis", "Loser of Winners Round 2".
+    const named = namedRound(naming, source.of);
+    if (named) return `Loser of ${named}`;
+    return `Loser of ${side === "winners" ? "Winners" : "Losers"} Round ${round}`;
   };
 
   const matchNode = (m: TournamentMatch, column: number): NodeView => {
@@ -113,7 +118,7 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
       column,
       row: 0,
       position: m.position,
-      name: matchName(m.position),
+      name: matchName(naming, m.position),
       status: state?.status ?? null,
       entries: [
         matchEntry(state, m.participantA, "A", states, participant, placeholder),
@@ -142,7 +147,7 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
     const ownQualifiers = qualifiers.filter((q) => q.side === side);
     const minRound = Math.min(...own.map((m) => m.position.round));
     const nodes: NodeView[] = own.map((m) => matchNode(m, m.position.round - minRound));
-    const columns = new Map<number, string>(nodes.map((n, i) => [n.column, roundName(own[i]!.position)]));
+    const columns = new Map<number, string>(nodes.map((n, i) => [n.column, heading(own[i]!.position)]));
     const feeders = new Map<string, string[]>(
       own.map((m) => [positionKey(m.position), [m.participantA, m.participantB].flatMap(sourceKey)]),
     );
@@ -152,7 +157,7 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
       const grandFinals = matches.find((m) => m.position.side === "grandFinals");
       if (grandFinals) {
         nodes.push(matchNode(grandFinals, column));
-        columns.set(column, roundName(grandFinals.position));
+        columns.set(column, heading(grandFinals.position));
         feeders.set(positionKey(grandFinals.position), sourceKey(grandFinals.participantA));
         column++;
         const reset = layout.grandFinalsReset!;
@@ -162,7 +167,7 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
               ? matchNode(reset, column)
               : { kind: "resetIfNeeded", key: positionKey(reset.position), column, row: 0 },
           );
-          columns.set(column, roundName(reset.position));
+          columns.set(column, heading(reset.position));
           feeders.set(positionKey(reset.position), [positionKey(grandFinals.position)]);
           column++;
         }

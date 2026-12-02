@@ -120,6 +120,7 @@ describe("matchQueue", () => {
       poolLabel: null,
       side: "WINNERS",
       round: 1,
+      roundName: "Semis",
       position: 1,
       firstTo: 2,
       participantA: {
@@ -134,6 +135,24 @@ describe("matchQueue", () => {
       },
     });
     expect(row!.participantA.seed).toBe(1);
+  });
+
+  it("names each row's Round with the Tournament's Name Rounds from", async () => {
+    const { tournament, organizer } = await setUpStartedStage({
+      format: "SINGLE_ELIMINATION",
+      count: 7,
+      stages: singleStage,
+    });
+    const names = async () => [
+      ...new Set(
+        (await matchQueue(db, organizer.id, { tournamentId: tournament.id })).map((r) => r.roundName),
+      ),
+    ];
+
+    // 7 Participants fill an 8-slot Bracket, so Round 1 is Quarters by default.
+    expect(await names()).toEqual(["Quarters"]);
+    await db.tournament.update({ where: { id: tournament.id }, data: { nameRoundsFrom: "OFF" } });
+    expect(await names()).toEqual(["Round 1"]);
   });
 
   it("returns only the given Pool's Matches with the Pool filter", async () => {

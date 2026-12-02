@@ -43,6 +43,11 @@ export interface BracketData {
   /** Whether Grand Finals Reset is on for this Tournament. Ignored in Single Elimination. */
   reset: boolean;
   /**
+   * The Tournament's "Name Rounds from" setting as bracket-engine takes it (`roundNamingThreshold`):
+   * 8, 16, 32, or 0 to number every Round. Top 8, the default setting, unless given.
+   */
+  nameRoundsFrom?: number;
+  /**
    * Each Stage's name, Stage 1 first, for Qualifier slots ("→ Top 8 (Winners Bracket)"). A Stage
    * without a name here is called "Stage N".
    */
