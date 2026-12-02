@@ -1,8 +1,9 @@
 import type { MatchPanelMatch } from "@tournamentarc/shared";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/operations/result";
 import { renderWithTheme } from "@/test/render";
+import { gamesFor, selectedGames, tapGames } from "@/test/score-input";
 import { MatchPanel } from "./match-panel";
 
 const actions = vi.hoisted(() => ({
@@ -81,8 +82,9 @@ describe("the Match panel", () => {
 
   it("reports a Score with the same Score input", async () => {
     const { user } = renderPanel(match());
-    await user.click(await screen.findByRole("button", { name: "Alice" }));
-    await user.type(screen.getByLabelText("Games won by Bob"), "1");
+    await screen.findByRole("group", { name: "Games won by Alice" });
+    await tapGames(user, "Alice", 3);
+    await tapGames(user, "Bob", 1);
     await user.click(screen.getByRole("button", { name: "Submit Score" }));
     expect(actions.report).toHaveBeenCalledWith(
       expect.objectContaining({ matchId: "m1", version: 4, scoreA: 3, scoreB: 1 }),
@@ -150,11 +152,12 @@ describe("the Match panel", () => {
   it("keeps the Match's entered Score when a save fails and offers Retry", async () => {
     actions.report.mockRejectedValue(new Error("offline"));
     const { user } = renderPanel(match());
-    await user.click(await screen.findByRole("button", { name: "Alice" }));
-    await user.type(screen.getByLabelText("Games won by Bob"), "1");
+    await screen.findByRole("group", { name: "Games won by Alice" });
+    await tapGames(user, "Alice", 3);
+    await tapGames(user, "Bob", 1);
     await user.click(screen.getByRole("button", { name: "Submit Score" }));
     expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
-    expect(screen.getByLabelText("Games won by Alice")).toHaveValue("3");
+    expect(selectedGames("Alice")).toBe(3);
   });
 
   it("is usable one-handed at phone width: a bottom sheet and 48px tap targets", async () => {
@@ -165,6 +168,9 @@ describe("the Match panel", () => {
     for (const name of ["Call", "DQ Alice", "DQ Bob", "Submit Score"]) {
       const button = screen.getByRole("button", { name });
       expect(button.className).toMatch(/\bh-12\b|\bh-10\b/);
+    }
+    for (const button of within(gamesFor("Alice")).getAllByRole("button")) {
+      expect(button.className).toMatch(/\bh-12\b/);
     }
   });
 

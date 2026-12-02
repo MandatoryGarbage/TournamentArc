@@ -2,6 +2,7 @@ import type { MatchPanelMatch, MatchQueueRow } from "@tournamentarc/shared";
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithTheme } from "@/test/render";
+import { selectedGames, tapGames } from "@/test/score-input";
 import { MatchQueue } from "./match-queue";
 
 const actions = vi.hoisted(() => ({
@@ -70,8 +71,8 @@ beforeEach(() => {
 
 async function openAndEnter(user: ReturnType<typeof renderWithTheme>["user"]) {
   await user.click(screen.getByRole("button", { name: "Alice vs Bob" }));
-  await user.click(screen.getByRole("button", { name: "Alice" }));
-  await user.type(screen.getByLabelText("Games won by Bob"), "1");
+  await tapGames(user, "Alice", 3);
+  await tapGames(user, "Bob", 1);
 }
 
 describe("when another Organizer gets there first (expanded queue row)", () => {
@@ -86,7 +87,7 @@ describe("when another Organizer gets there first (expanded queue row)", () => {
       "3–0 to Bob",
     );
     expect(screen.getByRole("button", { name: "Alice vs Bob" })).toBeVisible();
-    expect(screen.getByLabelText("Games won by Bob")).toHaveValue("1");
+    expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
     expect(actions.report).not.toHaveBeenCalled();
     expect(actions.correct).not.toHaveBeenCalled();
@@ -112,7 +113,7 @@ describe("when another Organizer gets there first (expanded queue row)", () => {
     expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
       "3–0 to Bob",
     );
-    expect(screen.getByLabelText("Games won by Bob")).toHaveValue("1");
+    expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
     expect(actions.correct).not.toHaveBeenCalled();
   });

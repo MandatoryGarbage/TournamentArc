@@ -137,7 +137,9 @@ As the Admin edits, the editor shows:
 
 ### 6.3 Entering a Score
 
-- **Tap the winner, then enter the Games for both sides.**
+- **Under each Participant's Entry Name, a row of Game buttons from 0 to First To.** The selected one shows as pressed. The Entry Names are labels, not buttons: the winner is whichever side has First To Games.
+- **Tapping First To on one side fills an empty other side with 0**, so a sweep (2–0, 3–0) is one tap and any other Score two. Games already entered are never thrown away: a loser's count on the other side stays, and only an other side that also had First To falls back to 0, since only one side can win. Tapping a lower number just sets that side's Games.
+- **Nothing submits until Submit is tapped**, so a mis-tap never records a wrong Score.
 - A Score that isn't valid (the winner must have exactly First To Games and the loser fewer) **can't be submitted**, so 2–1 in a First To 3 is refused. The First To is shown on the input.
 - The same input is used to report and to correct.
 

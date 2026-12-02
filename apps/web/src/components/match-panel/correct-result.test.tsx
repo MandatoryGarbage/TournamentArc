@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CorrectionPreviewMatch } from "@/server/correction-view";
 import { renderWithTheme } from "@/test/render";
+import { selectedGames, tapGames } from "@/test/score-input";
 import { MatchPanel } from "./match-panel";
 
 const actions = vi.hoisted(() => ({ load: vi.fn(), preview: vi.fn(), correct: vi.fn() }));
@@ -64,19 +65,19 @@ beforeEach(() => {
 });
 
 describe("Correct result in the Match panel", () => {
-  it("offers Correct result for a Completed Match by default, pre-filled with the Score", async () => {
+  it("offers Correct result for a Completed Match by default, pre-selecting the Score", async () => {
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));
-    expect(await screen.findByLabelText("Games won by Alice")).toHaveValue("3");
-    expect(screen.getByLabelText("Games won by Bob")).toHaveValue("1");
+    await screen.findByRole("group", { name: "Games won by Alice" });
+    expect(selectedGames("Alice")).toBe(3);
+    expect(selectedGames("Bob")).toBe(1);
   });
 
   it("saves a Score-only correction straight away, with no preview", async () => {
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));
-    const bob = await screen.findByLabelText("Games won by Bob");
-    await user.clear(bob);
-    await user.type(bob, "2");
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await tapGames(user, "Bob", 2);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
 
     expect(actions.correct).toHaveBeenCalledWith({
@@ -91,9 +92,9 @@ describe("Correct result in the Match panel", () => {
   it("lists the cleared Matches for a winner change and only saves on Confirm", async () => {
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));
-    await user.click(await screen.findByRole("button", { name: "Bob" }));
-    await user.clear(screen.getByLabelText("Games won by Alice"));
-    await user.type(screen.getByLabelText("Games won by Alice"), "1");
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await tapGames(user, "Bob", 3);
+    await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
 
     const dialog = await screen.findByRole("alertdialog", { name: "Correction preview" });
@@ -113,9 +114,9 @@ describe("Correct result in the Match panel", () => {
   it("cancels a winner change without saving", async () => {
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));
-    await user.click(await screen.findByRole("button", { name: "Bob" }));
-    await user.clear(screen.getByLabelText("Games won by Alice"));
-    await user.type(screen.getByLabelText("Games won by Alice"), "1");
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await tapGames(user, "Bob", 3);
+    await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
     await screen.findByRole("alertdialog", { name: "Correction preview" });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -130,9 +131,9 @@ describe("Correct result in the Match panel", () => {
     });
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));
-    await user.click(await screen.findByRole("button", { name: "Bob" }));
-    await user.clear(screen.getByLabelText("Games won by Alice"));
-    await user.type(screen.getByLabelText("Games won by Alice"), "1");
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await tapGames(user, "Bob", 3);
+    await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
     await screen.findByRole("alertdialog", { name: "Correction preview" });
 
@@ -166,17 +167,15 @@ describe("Correct result in the Match panel", () => {
     );
 
     // Changing the winner isn't sent.
-    await user.click(screen.getByRole("button", { name: "Bob" }));
-    await user.clear(screen.getByLabelText("Games won by Alice"));
-    await user.type(screen.getByLabelText("Games won by Alice"), "1");
+    await tapGames(user, "Bob", 3);
+    await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
     expect(actions.correct).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog", { name: "Correction preview" })).toBeNull();
 
     // A Score-only correction is.
-    await user.click(screen.getByRole("button", { name: "Alice" }));
-    await user.clear(screen.getByLabelText("Games won by Bob"));
-    await user.type(screen.getByLabelText("Games won by Bob"), "0");
+    // One tap: Bob's First To falls back to 0, since only one side can win.
+    await tapGames(user, "Alice", 3);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
     expect(actions.correct).toHaveBeenCalledWith({
       ...base,
@@ -194,8 +193,8 @@ describe("Correct result in the Match panel", () => {
       const { user } = renderPanel(dqd());
       await user.click(await screen.findByRole("button", { name: "Correct result" }));
       expect(await screen.findByText(/Bob was DQ'd in this Match/)).toBeVisible();
-      await user.click(screen.getByRole("button", { name: "Bob" }));
-      await user.type(screen.getByLabelText("Games won by Alice"), "2");
+      await tapGames(user, "Bob", 3);
+      await tapGames(user, "Alice", 2);
       await user.click(screen.getByRole("button", { name: "Save as played result" }));
       await user.click(await screen.findByRole("button", { name: "Confirm correction" }));
       expect(actions.correct).toHaveBeenCalledWith(
@@ -206,8 +205,9 @@ describe("Correct result in the Match panel", () => {
     it("saves a played result for the same winner straight away", async () => {
       const { user } = renderPanel(dqd());
       await user.click(await screen.findByRole("button", { name: "Correct result" }));
-      await user.click(await screen.findByRole("button", { name: "Alice" }));
-      await user.type(screen.getByLabelText("Games won by Bob"), "1");
+      await screen.findByRole("group", { name: "Games won by Alice" });
+      await tapGames(user, "Alice", 3);
+      await tapGames(user, "Bob", 1);
       await user.click(screen.getByRole("button", { name: "Save as played result" }));
       expect(actions.correct).toHaveBeenCalledWith({
         ...base,

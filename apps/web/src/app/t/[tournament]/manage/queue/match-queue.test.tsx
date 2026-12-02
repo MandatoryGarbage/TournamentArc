@@ -3,6 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/operations/result";
 import { renderWithTheme } from "@/test/render";
+import { selectedGames, tapGames } from "@/test/score-input";
 import { MatchQueue, POOL_FILTER_KEY } from "./match-queue";
 
 const actions = vi.hoisted(() => ({
@@ -109,26 +110,21 @@ describe("the Score input", () => {
     await view.user.click(screen.getByRole("button", { name: "Alice vs Bob" }));
     return view;
   }
-  const games = (name: string) => screen.getByRole("textbox", { name: `Games won by ${name}` });
-
   it("shows the First To and refuses 2–1 in a First To 3", async () => {
     const { user } = await open();
     expect(screen.getByText("First To 3")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Alice" }));
-    await user.clear(games("Alice"));
-    await user.type(games("Alice"), "2");
-    await user.type(games("Bob"), "1");
+    await tapGames(user, "Alice", 2);
+    await tapGames(user, "Bob", 1);
 
     expect(screen.getByRole("button", { name: "Submit Score" })).toBeDisabled();
   });
 
-  it("allows 3–1 and reports it", async () => {
+  it("allows 3–1 in two taps and reports it", async () => {
     const { user } = await open();
 
-    await user.click(screen.getByRole("button", { name: "Alice" }));
-    expect(games("Alice")).toHaveValue("3");
-    await user.type(games("Bob"), "1");
+    await tapGames(user, "Alice", 3);
+    await tapGames(user, "Bob", 1);
     await user.click(screen.getByRole("button", { name: "Submit Score" }));
 
     expect(actions.report).toHaveBeenCalledWith({
@@ -143,25 +139,27 @@ describe("the Score input", () => {
     expect(await screen.findByRole("button", { name: "Alice vs Bob", expanded: false })).toBeVisible();
   });
 
-  it("refuses a winner whose Games aren't First To", async () => {
+  it("reports a sweep from one tap on First To, but only on Submit", async () => {
     const { user } = await open();
 
-    await user.click(screen.getByRole("button", { name: "Bob" }));
-    await user.type(games("Alice"), "3");
+    await tapGames(user, "Bob", 3);
+    expect(selectedGames("Alice")).toBe(0);
+    expect(actions.report).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Submit Score" }));
 
-    expect(screen.getByRole("button", { name: "Submit Score" })).toBeDisabled();
+    expect(actions.report).toHaveBeenCalledWith(expect.objectContaining({ scoreA: 0, scoreB: 3 }));
   });
 
   it("keeps the entered Score when a save fails, and Retry sends it again", async () => {
     actions.report.mockResolvedValueOnce({ ok: false, error: { kind: "NetworkError" } });
     const { user } = await open();
-    await user.click(screen.getByRole("button", { name: "Alice" }));
-    await user.type(games("Bob"), "2");
+    await tapGames(user, "Alice", 3);
+    await tapGames(user, "Bob", 2);
     await user.click(screen.getByRole("button", { name: "Submit Score" }));
 
     const alert = await screen.findByRole("alert");
-    expect(games("Alice")).toHaveValue("3");
-    expect(games("Bob")).toHaveValue("2");
+    expect(selectedGames("Alice")).toBe(3);
+    expect(selectedGames("Bob")).toBe(2);
 
     await user.click(within(alert).getByRole("button", { name: "Retry" }));
 
