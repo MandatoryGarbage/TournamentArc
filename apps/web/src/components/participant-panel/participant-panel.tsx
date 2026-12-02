@@ -1,11 +1,19 @@
 "use client";
 
 import type { ParticipantPanelData, UndoDqPreview, UndoPreviewMatch } from "@tournamentarc/shared";
+import { ChevronLeftIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Panel,
+  PanelActions,
+  PanelBody,
+  PanelDescription,
+  PanelHeader,
+  PanelTitle,
+} from "@/components/ui/panel";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import {
@@ -24,18 +32,18 @@ export interface ParticipantPanelProps {
 }
 
 /**
- * The Participant panel (ui-core spec §6.6): a bottom sheet any staff screen opens by Participant id.
- * It shows the Entry Name, Seed and whether they're DQ'd from the Tournament, and is the only place
- * to DQ from the Tournament (with a stronger confirmation) or to undo it (with a preview of what
- * will be cleared). Participants aren't edited here.
+ * The Participant panel (ui-core spec §6.6), which any staff screen opens by Participant id: a bottom
+ * sheet on a phone, a centered dialog on desktop. It shows the Entry Name, Seed and whether they're
+ * DQ'd from the Tournament, and is the only place to DQ from the Tournament (with a stronger
+ * confirmation) or to undo it (with a preview of what will be cleared). Participants aren't edited here.
  */
 export function ParticipantPanel({ participantId, onClose, ...rest }: ParticipantPanelProps) {
   return (
-    <Sheet open={participantId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto">
-        {participantId !== null && <PanelBody key={participantId} participantId={participantId} {...rest} />}
-      </SheetContent>
-    </Sheet>
+    <Panel open={participantId !== null} onClose={onClose}>
+      {participantId !== null && (
+        <ParticipantPanelContents key={participantId} participantId={participantId} {...rest} />
+      )}
+    </Panel>
   );
 }
 
@@ -44,11 +52,20 @@ type Loaded =
   | { status: "failed"; message: string }
   | { status: "ready"; participant: ParticipantPanelData };
 
-function PanelBody({
+/**
+ * What the Participant panel shows, without its container: the Match panel shows it in its own
+ * dialog on desktop, with Back returning to the Match.
+ */
+export function ParticipantPanelContents({
   tournamentId,
   slug,
   participantId,
-}: Omit<ParticipantPanelProps, "participantId" | "onClose"> & { participantId: string }) {
+  onBack,
+}: Omit<ParticipantPanelProps, "participantId" | "onClose"> & {
+  participantId: string;
+  /** Shows a Back button that calls this. */
+  onBack?: () => void;
+}) {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const latest = useRef(0);
 
@@ -74,24 +91,39 @@ function PanelBody({
     void load();
   }, [load]);
 
+  const back = onBack && (
+    <div className="px-2 pt-2 md:px-4 md:pt-4">
+      <Button type="button" variant="ghost" onClick={onBack}>
+        <ChevronLeftIcon aria-hidden />
+        Back
+      </Button>
+    </div>
+  );
+
   if (loaded.status !== "ready") {
     return (
       <>
-        <SheetHeader>
-          <SheetTitle>Participant</SheetTitle>
-          <SheetDescription>{loaded.status === "loading" ? "Loading…" : loaded.message}</SheetDescription>
-        </SheetHeader>
+        {back}
+        <PanelHeader>
+          <PanelTitle>Participant</PanelTitle>
+          <PanelDescription>{loaded.status === "loading" ? "Loading…" : loaded.message}</PanelDescription>
+        </PanelHeader>
         {loaded.status === "failed" && (
-          <div className="px-4 pb-4">
+          <PanelBody>
             <Button type="button" variant="outline" className="h-12" onClick={() => void load()}>
               Retry
             </Button>
-          </div>
+          </PanelBody>
         )}
       </>
     );
   }
-  return <Details participant={loaded.participant} tournamentId={tournamentId} slug={slug} reload={load} />;
+  return (
+    <>
+      {back}
+      <Details participant={loaded.participant} tournamentId={tournamentId} slug={slug} reload={load} />
+    </>
+  );
 }
 
 function Details({
@@ -118,17 +150,17 @@ function Details({
 
   return (
     <>
-      <SheetHeader>
-        <SheetTitle className="flex flex-wrap items-center gap-2 pr-8">
+      <PanelHeader>
+        <PanelTitle className="flex flex-wrap items-center gap-2 pr-8">
           {participant.entryName}
           {participant.dqFromTournament && <Badge variant="destructive">DQ&apos;d from the Tournament</Badge>}
-        </SheetTitle>
-        <SheetDescription>
+        </PanelTitle>
+        <PanelDescription>
           {participant.seed !== null ? `Seed ${participant.seed}` : "No Seed yet"}
-        </SheetDescription>
-      </SheetHeader>
+        </PanelDescription>
+      </PanelHeader>
 
-      <div className="space-y-4 px-4 pb-6">
+      <PanelBody>
         <h3 className="text-sm font-medium">DQ from the Tournament</h3>
         {participant.dqFromTournament ? (
           <UndoSection
@@ -157,7 +189,7 @@ function Details({
               Their opponents advance without playing. You can undo it from this panel, as long as no later
               Stage has started.
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <PanelActions>
               <Button
                 type="button"
                 variant="destructive"
@@ -176,20 +208,22 @@ function Details({
               >
                 Cancel
               </Button>
-            </div>
+            </PanelActions>
           </div>
         ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-12 w-full whitespace-normal text-destructive"
-            onClick={() => setConfirmingDq(true)}
-          >
-            DQ {participant.entryName} from the Tournament
-          </Button>
+          <PanelActions>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 whitespace-normal text-destructive"
+              onClick={() => setConfirmingDq(true)}
+            >
+              DQ {participant.entryName} from the Tournament
+            </Button>
+          </PanelActions>
         )}
         <SaveStatus state={dq.state} onRetry={dq.retry} savedLabel="DQ'd from the Tournament" />
-      </div>
+      </PanelBody>
     </>
   );
 }
@@ -247,9 +281,11 @@ function UndoSection({
         <p className="text-sm text-muted-foreground">
           DQ&apos;d from the Tournament{since}. Their remaining Matches count as DQ losses.
         </p>
-        <Button type="button" variant="outline" className="h-12 w-full" disabled={busy} onClick={showPreview}>
-          Undo DQ from the Tournament
-        </Button>
+        <PanelActions>
+          <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={showPreview}>
+            Undo DQ from the Tournament
+          </Button>
+        </PanelActions>
       </div>
     );
   }
@@ -294,7 +330,7 @@ function UndoSection({
           <MatchList matches={blockedBy} />
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      <PanelActions>
         <Button
           type="button"
           variant="destructive"
@@ -319,7 +355,7 @@ function UndoSection({
         >
           Cancel
         </Button>
-      </div>
+      </PanelActions>
       <SaveStatus state={undo.state} onRetry={undo.retry} savedLabel="DQ undone" />
     </div>
   );

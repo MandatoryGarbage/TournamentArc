@@ -1,12 +1,21 @@
 "use client";
 
 import type { MatchPanelMatch, MatchPanelParticipant } from "@tournamentarc/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ScoreInput } from "@/app/t/[tournament]/manage/queue/score-input";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Panel,
+  PanelActions,
+  PanelBody,
+  PanelDescription,
+  PanelHeader,
+  PanelInactiveProvider,
+  PanelTitle,
+  useIsDesktop,
+} from "@/components/ui/panel";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { CorrectResult } from "./correct-result";
@@ -30,6 +39,12 @@ export interface MatchPanelProps {
    * the names are plain text.
    */
   onParticipantSelect?: (participantId: string) => void;
+  /**
+   * Shows a Participant inside this panel instead, on desktop (spec §6.4): one dialog, whose Back
+   * returns to the Match as it was left, Score entered and all. It's given the Participant's id and
+   * what Back does. Without it, or on a phone, tapping a name calls `onParticipantSelect`.
+   */
+  renderParticipant?: (participantId: string, onBack: () => void) => ReactNode;
   /**
    * Overrides what "Correct result" does for a Completed Match. Without it the panel offers the
    * corrections flow itself (correct-result.tsx), so no screen needs to pass it.
@@ -57,32 +72,80 @@ function roundLabel(m: Pick<MatchPanelMatch, "side" | "round">): string {
 }
 
 /**
- * The Match panel (ui-core spec §6.4): a bottom sheet any staff screen opens by Match id. It reads
- * the Match itself, shows both Participants with their Seeds, the status, First To and the result,
- * and offers what the status allows: Call/Uncall, report a Score and DQ either Participant while
- * Ready or In Progress, and Correct result once Completed.
+ * The Match panel (ui-core spec §6.4), which any staff screen opens by Match id: a bottom sheet on a
+ * phone, a centered dialog on desktop. It reads the Match itself, shows both Participants with their
+ * Seeds, the status, First To and the result, and offers what the status allows: Call/Uncall, report
+ * a Score and DQ either Participant while Ready or In Progress, and Correct result once Completed.
  */
 export function MatchPanel({ matchId, onClose, ...rest }: MatchPanelProps) {
   return (
-    <Sheet open={matchId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto">
-        {matchId !== null && <PanelBody key={matchId} matchId={matchId} {...rest} />}
-      </SheetContent>
-    </Sheet>
+    <Panel open={matchId !== null} onClose={onClose}>
+      {matchId !== null && <MatchOrParticipant key={matchId} matchId={matchId} {...rest} />}
+    </Panel>
+  );
+}
+
+/**
+ * The Match, or on desktop a Participant opened from it. The Match stays mounted underneath, hidden,
+ * so Back finds it as it was left.
+ */
+function MatchOrParticipant({
+  renderParticipant,
+  onParticipantSelect,
+  ...rest
+}: Omit<MatchPanelProps, "matchId" | "onClose"> & { matchId: string }) {
+  const desktop = useIsDesktop();
+  const [participantId, setParticipantId] = useState<string | null>(null);
+  /** The name that opened the Participant, which gets focus back once the Match shows again. */
+  const opener = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (participantId !== null || !opener.current) return;
+    opener.current.focus();
+    opener.current = null;
+  }, [participantId]);
+
+  const select = onParticipantSelect
+    ? (id: string, from: HTMLElement) => {
+        if (desktop && renderParticipant) {
+          opener.current = from;
+          setParticipantId(id);
+        } else {
+          onParticipantSelect(id);
+        }
+      }
+    : undefined;
+  const back = () => setParticipantId(null);
+
+  const showing = participantId !== null && renderParticipant;
+  return (
+    <>
+      {showing && renderParticipant(participantId, back)}
+      <PanelInactiveProvider value={!!showing}>
+        <div hidden={!!showing}>
+          <MatchLoader {...rest} onParticipantSelect={select} />
+        </div>
+      </PanelInactiveProvider>
+    </>
   );
 }
 
 type Loaded =
   { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; match: MatchPanelMatch };
 
-function PanelBody({
+type SelectParticipant = (participantId: string, from: HTMLElement) => void;
+
+function MatchLoader({
   tournamentId,
   slug,
   matchId,
   onParticipantSelect,
   onCorrectResult,
   liveVersion,
-}: Omit<MatchPanelProps, "matchId" | "onClose"> & { matchId: string }) {
+}: Omit<MatchPanelProps, "matchId" | "onClose" | "onParticipantSelect" | "renderParticipant"> & {
+  matchId: string;
+  onParticipantSelect?: SelectParticipant;
+}) {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const latest = useRef(0);
 
@@ -110,16 +173,16 @@ function PanelBody({
   if (loaded.status !== "ready") {
     return (
       <>
-        <SheetHeader>
-          <SheetTitle>Match</SheetTitle>
-          <SheetDescription>{loaded.status === "loading" ? "Loading…" : loaded.message}</SheetDescription>
-        </SheetHeader>
+        <PanelHeader>
+          <PanelTitle>Match</PanelTitle>
+          <PanelDescription>{loaded.status === "loading" ? "Loading…" : loaded.message}</PanelDescription>
+        </PanelHeader>
         {loaded.status === "failed" && (
-          <div className="px-4 pb-4">
+          <PanelBody>
             <Button type="button" variant="outline" className="h-12" onClick={() => void load()}>
               Retry
             </Button>
-          </div>
+          </PanelBody>
         )}
       </>
     );
@@ -154,7 +217,7 @@ function MatchDetails({
   slug: string;
   reload: () => Promise<void>;
   liveVersion?: number | "gone";
-  onParticipantSelect?: (participantId: string) => void;
+  onParticipantSelect?: SelectParticipant;
   onCorrectResult?: (match: MatchPanelMatch) => void;
 }) {
   const [dqTarget, setDqTarget] = useState<MatchPanelParticipant | null>(null);
@@ -219,7 +282,7 @@ function MatchDetails({
       <button
         type="button"
         aria-label={`Open ${p.entryName}`}
-        onClick={() => onParticipantSelect(p.participantId)}
+        onClick={(e) => onParticipantSelect(p.participantId, e.currentTarget)}
         className="flex min-h-12 w-full min-w-0 items-center gap-2 rounded-md text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         {label}
@@ -231,23 +294,25 @@ function MatchDetails({
 
   return (
     <>
-      <SheetHeader>
-        <SheetTitle className="flex flex-wrap items-center gap-2 pr-8">
+      <PanelHeader>
+        <PanelTitle className="flex flex-wrap items-center gap-2 pr-8">
           {a?.entryName ?? "TBD"} vs {b?.entryName ?? "TBD"}
           {inProgress && <Badge>On now</Badge>}
-        </SheetTitle>
-        <SheetDescription>
+        </PanelTitle>
+        <PanelDescription>
           {match.stageName} · {match.poolLabel ?? `Pool ${match.poolNumber}`} · {roundLabel(match)}
-        </SheetDescription>
-      </SheetHeader>
+        </PanelDescription>
+      </PanelHeader>
 
-      <div className="space-y-4 px-4 pb-6">
+      <PanelBody>
         {changed && (
           <div className="space-y-3">
             <MatchChangedNotice match={changed} reported={reported} />
-            <Button type="button" variant="outline" className="h-12 w-full" onClick={() => void reload()}>
-              {reported ? "Cancel" : "Dismiss"}
-            </Button>
+            <PanelActions>
+              <Button type="button" variant="outline" className="h-12" onClick={() => void reload()}>
+                {reported ? "Cancel" : "Dismiss"}
+              </Button>
+            </PanelActions>
           </div>
         )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -270,15 +335,17 @@ function MatchDetails({
 
         {open && both && (
           <div>
-            <Button
-              type="button"
-              variant={inProgress ? "outline" : "secondary"}
-              disabled={busy}
-              onClick={() => void calling.run(base)}
-              className="h-12 w-full"
-            >
-              {inProgress ? "Uncall" : "Call"}
-            </Button>
+            <PanelActions>
+              <Button
+                type="button"
+                variant={inProgress ? "outline" : "secondary"}
+                disabled={busy}
+                onClick={() => void calling.run(base)}
+                className="h-12 md:min-w-32"
+              >
+                {inProgress ? "Uncall" : "Call"}
+              </Button>
+            </PanelActions>
             <SaveStatus state={calling.state} onRetry={calling.retry} className="mt-2" />
           </div>
         )}
@@ -323,7 +390,7 @@ function MatchDetails({
                     DQ <strong>{dqTarget.entryName}</strong>? They lose this Match as a DQ and{" "}
                     {opponent(both, dqTarget).entryName} wins.
                   </p>
-                  <div className="grid grid-cols-2 gap-3">
+                  <PanelActions>
                     <Button
                       type="button"
                       variant="destructive"
@@ -342,7 +409,7 @@ function MatchDetails({
                     >
                       Cancel
                     </Button>
-                  </div>
+                  </PanelActions>
                 </div>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -368,14 +435,11 @@ function MatchDetails({
         {match.status === "COMPLETED" &&
           !reported &&
           (onCorrectResult ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-12 w-full"
-              onClick={() => onCorrectResult(match)}
-            >
-              Correct result
-            </Button>
+            <PanelActions>
+              <Button type="button" variant="outline" className="h-12" onClick={() => onCorrectResult(match)}>
+                Correct result
+              </Button>
+            </PanelActions>
           ) : (
             <CorrectResult
               match={match}
@@ -385,7 +449,7 @@ function MatchDetails({
               onStale={() => void check()}
             />
           ))}
-      </div>
+      </PanelBody>
     </>
   );
 }

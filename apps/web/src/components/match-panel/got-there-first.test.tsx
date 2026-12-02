@@ -1,7 +1,7 @@
 import type { MatchPanelMatch } from "@tournamentarc/shared";
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderWithTheme } from "@/test/render";
+import { forEachWidth, renderWithTheme } from "@/test/render";
 import { selectedGames, tapGames } from "@/test/score-input";
 import { MatchPanel } from "./match-panel";
 
@@ -71,7 +71,7 @@ async function enterAliceWins(user: ReturnType<typeof renderWithTheme>["user"]) 
   await tapGames(user, "Bob", 1);
 }
 
-describe("when another Organizer gets there first (Match panel)", () => {
+forEachWidth("when another Organizer gets there first (Match panel)", () => {
   it("a live update shows what was reported and keeps the Score that was entered", async () => {
     const { user, rerender } = renderWithTheme(panel({ liveVersion: 4 }));
     await enterAliceWins(user);

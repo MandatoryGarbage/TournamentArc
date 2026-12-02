@@ -2,7 +2,7 @@ import type { MatchPanelMatch } from "@tournamentarc/shared";
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/operations/result";
-import { renderWithTheme } from "@/test/render";
+import { forEachWidth, renderWithTheme } from "@/test/render";
 import { gamesFor, selectedGames, tapGames } from "@/test/score-input";
 import { MatchPanel } from "./match-panel";
 
@@ -53,7 +53,7 @@ beforeEach(() => {
   for (const fn of Object.values(actions)) fn.mockReset().mockResolvedValue(ok);
 });
 
-describe("the Match panel", () => {
+forEachWidth("the Match panel", (width) => {
   it("shows both Participants with Seeds, the status and First To", async () => {
     renderPanel(match());
     expect(await screen.findByText("Seed 8")).toBeVisible();
@@ -160,19 +160,22 @@ describe("the Match panel", () => {
     expect(selectedGames("Alice")).toBe(3);
   });
 
-  it("is usable one-handed at phone width: a bottom sheet and 48px tap targets", async () => {
-    renderPanel(match());
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.className).toContain("max-h-[90dvh]");
-    expect(dialog.className).toContain("overflow-y-auto");
-    for (const name of ["Call", "DQ Alice", "DQ Bob", "Submit Score"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button.className).toMatch(/\bh-12\b|\bh-10\b/);
-    }
-    for (const button of within(gamesFor("Alice")).getAllByRole("button")) {
-      expect(button.className).toMatch(/\bh-12\b/);
-    }
-  });
+  it.runIf(width === "mobile")(
+    "is usable one-handed at phone width: a bottom sheet and 48px tap targets",
+    async () => {
+      renderPanel(match());
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.className).toContain("max-h-[90dvh]");
+      expect(dialog.className).toContain("overflow-y-auto");
+      for (const name of ["Call", "DQ Alice", "DQ Bob", "Submit Score"]) {
+        const button = screen.getByRole("button", { name });
+        expect(button.className).toMatch(/\bh-12\b|\bh-10\b/);
+      }
+      for (const button of within(gamesFor("Alice")).getAllByRole("button")) {
+        expect(button.className).toMatch(/\bh-12\b/);
+      }
+    },
+  );
 
   it("is closed with no Match", () => {
     renderWithTheme(<MatchPanel tournamentId="t1" slug="weekly" matchId={null} onClose={() => {}} />);
