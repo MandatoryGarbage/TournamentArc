@@ -1,1 +1,1 @@
-export { ParticipantPanel, type ParticipantPanelProps } from "./participant-panel";
+export { ParticipantPanel, ParticipantPanelContents, type ParticipantPanelProps } from "./participant-panel";
