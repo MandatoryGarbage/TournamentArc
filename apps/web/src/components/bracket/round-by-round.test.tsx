@@ -22,7 +22,7 @@ const shownMatches = () =>
     .flatMap((role) => within(roundList()).queryAllByRole(role, { name: / vs / }))
     .map((el) => el.getAttribute("aria-label")!.split(":")[0]);
 
-const toggle = (name: "Tree" | "Round by Round") => screen.getByRole("button", { name });
+const toggle = (name: "Bracket" | "Round by Round") => screen.getByRole("button", { name });
 
 /** Renders a Bracket already switched to Round-by-Round, the way a device that chose it would. */
 function renderRounds(props: BracketProps) {
@@ -42,7 +42,7 @@ const de4 = () => layoutFor("doubleElimination", 4, oneStage());
 describe("Bracket view toggle", () => {
   it("draws the tree by default", () => {
     renderWithTheme(<Bracket {...bracketData(se8())} />);
-    expect(toggle("Tree")).toHaveAttribute("aria-pressed", "true");
+    expect(toggle("Bracket")).toHaveAttribute("aria-pressed", "true");
     expect(toggle("Round by Round")).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("Bracket view toggle", () => {
     expect(toggle("Round by Round")).toHaveAttribute("aria-pressed", "true");
     expect(roundList()).toHaveAccessibleName("Round 1");
     expect(screen.queryByRole("button", { name: "Zoom in" })).not.toBeInTheDocument();
-    await user.click(toggle("Tree"));
+    await user.click(toggle("Bracket"));
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
@@ -69,11 +69,11 @@ describe("Bracket view toggle", () => {
     const again = renderWithTheme(<Bracket {...bracketData(se8())} />);
     expect(toggle("Round by Round")).toHaveAttribute("aria-pressed", "true");
     expect(roundList()).toBeInTheDocument();
-    await again.user.click(toggle("Tree"));
+    await again.user.click(toggle("Bracket"));
     again.unmount();
 
     renderWithTheme(<Bracket {...bracketData(se8())} />);
-    expect(toggle("Tree")).toHaveAttribute("aria-pressed", "true");
+    expect(toggle("Bracket")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("switches every Bracket on the page together", async () => {

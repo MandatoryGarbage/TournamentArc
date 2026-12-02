@@ -201,7 +201,7 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 
 ### 7.3 Drawing the Bracket
 
-- **Two views:** the **tree**, which is the default on every device and scrolls and zooms on a phone, and a **Round-by-Round** view: one Round at a time as a list, swiped left and right, with tabs for the Winners Bracket and Losers Bracket. The choice is remembered on the device.
+- **Two views:** the **Bracket**, which is the default on every device and scrolls and zooms on a phone, and a **Round-by-Round** view: one Round at a time as a list, swiped left and right, with tabs for the Winners Bracket and Losers Bracket. The choice is remembered on the device.
 - **Each Match shows:** Entry Names, Seeds, Score, its status ("on now" when In Progress) and the winner.
 - **Byes aren't drawn as Matches.** A Participant with a Bye is drawn feeding straight into their next Match.
 - **Round names:** every screen names a Round the same way (the Bracket's column headings, the Match queue, the Match and Participant panels, the correction preview and the First To override text), from one function in the bracket engine. Rounds from the Tournament's **Name Rounds from** setting (Top 8 by default, or Top 16, Top 32 or Off) are named by how many Participants are left when they start, on a full Bracket: Double Elimination has Winners Top 16, Winners Semis, Winners Finals, Losers Top 16, Losers Top 12, Losers Top 8, Losers Quarters, Losers Semis, Losers Finals; Single Elimination has Top 16, Quarters, Semis, Finals. Earlier Rounds are numbered: "Round 2" and "Losers Round 3" in labels, "Round 3" under the Losers Bracket's column heading. Grand Finals and Grand Finals Reset are always named.

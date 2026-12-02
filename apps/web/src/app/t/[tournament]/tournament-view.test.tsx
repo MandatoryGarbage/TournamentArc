@@ -172,7 +172,7 @@ describe("TournamentView", () => {
       await user.click(screen.getByRole("tab", { name: "Top 4" }));
 
       expect(screen.queryByRole("list", { name: "Top 4 Pools" })).not.toBeInTheDocument();
-      // The Bracket wrapper, with the Tree / Round by Round toggle, drawing the Top 4 section.
+      // The Bracket wrapper, with the Bracket / Round by Round toggle, drawing the Top 4 section.
       expect(screen.getByRole("group", { name: "Bracket view" })).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "Losers Bracket" })).toBeInTheDocument();
       expect(screen.getAllByRole("group", { name: /^Grand Finals/ }).length).toBeGreaterThan(0);
