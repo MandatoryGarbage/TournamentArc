@@ -37,7 +37,7 @@ The one complete elimination bracket that holds every Participant in a Tournamen
 _Avoid_: Full bracket, tree, draw
 
 **Projected Bracket**:
-The Bracket as it would be laid out from the current Participants, Seeds and Stages, before the first Stage starts. It shows Pools, Byes and every Participant's path, and can change until the Tournament starts. Admins see it through Preview Bracket, and everyone can see it once the Tournament is Published.
+The Bracket as it would resolve if the higher Seed won every Match, laid out from the current Participants, Seeds and Stages. Before the first Stage starts it shows Pools, Byes and every Participant's path, and can change until the Tournament starts. Admins see it through Preview Bracket, and everyone can see it once the Tournament is Published. A slot in it is *projected* because it assumes Seeds win, which is different from *provisional* (it follows Queued reports).
 _Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
@@ -113,6 +113,14 @@ _Avoid_: Forfeit, walkover, no-show, drop
 **DQ from the Tournament**:
 A Participant is removed from the rest of a Tournament: their current Match and every Match they'd still play end as DQs. An Organizer can undo it.
 _Avoid_: Drop, withdrawal, ban
+
+**Queued report**:
+A result or a DQ in a Match that an Organizer entered while the device had no connection and that hasn't been sent yet. Queued reports are kept in order in the page's memory and sent once the connection returns. A report can depend on an earlier one, because its Match only became Ready through that report's winner. If the server rejects a Queued report it becomes a **Conflict**, and the reports that depend on it are held until the Organizer chooses Correct instead or Discard.
+_Avoid_: Offline report, pending report, draft report, saved report
+
+**Provisional**:
+A result, or a Match slot, drawn on an Organizer's device from Queued reports and not yet confirmed by the server. Only that Organizer sees it. Provisional results advance the Bracket on their device (so the next Match becomes Ready and reportable) as far as the end of the current Stage. Spectators and other Organizers only ever see confirmed state.
+_Avoid_: Pending (a Match status), projected (assumes Seeds win), unsaved
 
 **Placement**:
 A Participant's finishing position in a Tournament. Everyone knocked out in the same Round of the Bracket shares the same Placement (5th, 7th, 9th, 13th, 17th, 25th, 33rd, 49th…), no matter which Pool they were in. There are never tie-breaks. A Participant knocked out by a DQ gets the Placement of that Round, unless they never played a Match, in which case they get no Placement.
