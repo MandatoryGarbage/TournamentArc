@@ -90,7 +90,10 @@ Setup isn't linear. Participants arrive until the deadline and Admins work in di
 
 ### 5.4 Participants
 
-- Added **one at a time**: type a name, and type-ahead offers existing Players. Pick one, or create a new Player with that name. The Entry Name defaults to the Player's name and can be edited.
+- Added **one at a time, in one step**: type a name, and type-ahead offers existing Players. **Picking a result adds the Participant immediately**, whether an existing Player or "Create new Player", with the Player's name as the Entry Name. The Entry Name can be edited afterwards on the Participant's row.
+- **Keyboard:** ↑/↓ move through the results, starting on an exact (case-insensitive) name match, otherwise on "Create new Player". Enter adds the highlighted result. After an add the input clears and keeps focus. The field follows the combobox ARIA pattern.
+- A Player who's already a Participant is shown disabled with that label, and can't be picked or highlighted.
+- While saving the panel shows "Saving…". A failed add keeps the typed name and offers Retry. The new Participant appears, briefly highlighted, once the server confirms.
 - Adding a Player who's already a Participant is refused with that reason.
 - Entry Names can be edited and Participants removed while the Tournament is in Draft.
 

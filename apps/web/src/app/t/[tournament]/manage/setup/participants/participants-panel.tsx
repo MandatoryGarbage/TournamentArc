@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PlayerSearchResult } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
@@ -31,13 +31,38 @@ export interface ParticipantsActions {
   }) => Promise<ActionResult<unknown>>;
 }
 
-type Chosen = { playerId: string; name: string } | { newName: string };
+type Option =
+  | { key: string; kind: "player"; playerId: string; name: string; disabled: boolean }
+  | { key: string; kind: "create"; name: string; disabled: false };
 
 const SEARCH_DELAY_MS = 200;
+const HIGHLIGHT_MS = 2000;
 
-/** Participants (spec §5.4): add one at a time with type-ahead, edit Entry Names, remove, in Draft. */
+/**
+ * Participants (spec §5.4): add one at a time with type-ahead (picking a result adds it, with the
+ * Player's name as the Entry Name), edit Entry Names, remove, in Draft.
+ */
 export function ParticipantsPanel({ setup, actions }: { setup: SetupPage; actions: ParticipantsActions }) {
   const editable = setup.status === "DRAFT";
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const known = useRef<Set<string> | null>(null);
+
+  // Briefly highlight Participants that appear after the first render (the server confirmed them).
+  useEffect(() => {
+    const ids = new Set(setup.participants.map((p) => p.participantId));
+    const previous = known.current;
+    known.current = ids;
+    if (!previous) return;
+    const added = [...ids].filter((id) => !previous.has(id));
+    if (added.length === 0) return;
+    setFresh((current) => new Set([...current, ...added]));
+    const timer = setTimeout(
+      () => setFresh((current) => new Set([...current].filter((id) => !added.includes(id)))),
+      HIGHLIGHT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [setup.participants]);
+
   return (
     <div className="flex flex-col gap-6">
       {editable ? (
@@ -59,6 +84,7 @@ export function ParticipantsPanel({ setup, actions }: { setup: SetupPage; action
               participant={p}
               editable={editable}
               actions={actions}
+              highlighted={fresh.has(p.participantId)}
             />
           ))}
         </ul>
@@ -69,130 +95,144 @@ export function ParticipantsPanel({ setup, actions }: { setup: SetupPage; action
 
 function AddParticipant({ setup, actions }: { setup: SetupPage; actions: ParticipantsActions }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PlayerSearchResult[]>([]);
-  const [chosen, setChosen] = useState<Chosen | null>(null);
-  const [entryName, setEntryName] = useState("");
+  const [found, setFound] = useState<{ query: string; results: PlayerSearchResult[] } | null>(null);
+  const [moved, setMoved] = useState<{ signature: string; index: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const latestSearch = useRef(0);
   const { state, run, retry, saving } = useOperation(actions.add, {
     onSaved: () => {
       setQuery("");
-      setResults([]);
-      setChosen(null);
-      setEntryName("");
+      setFound(null);
+      setMoved(null);
+      inputRef.current?.focus();
     },
   });
 
   const trimmed = query.trim();
   useEffect(() => {
     const attempt = ++latestSearch.current;
-    if (!trimmed || chosen) return;
+    if (!trimmed) return;
     const timer = setTimeout(async () => {
+      let results: PlayerSearchResult[] = [];
       try {
         const result = await actions.search({ tournamentId: setup.tournamentId, query: trimmed });
-        if (attempt === latestSearch.current) setResults(result.ok ? result.value : []);
+        if (result.ok) results = result.value;
       } catch {
-        if (attempt === latestSearch.current) setResults([]);
+        // No type-ahead results: the Admin can still create a new Player.
       }
+      if (attempt === latestSearch.current) setFound({ query: trimmed, results });
     }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [trimmed, chosen, actions, setup.tournamentId]);
+  }, [trimmed, actions, setup.tournamentId]);
 
-  function choose(next: Chosen) {
-    setChosen(next);
-    setEntryName("playerId" in next ? next.name : next.newName);
+  // Options only exist once the search for exactly what is typed has answered, so Enter never
+  // picks a result left over from an earlier query.
+  const options: Option[] = [];
+  if (trimmed && found?.query === trimmed) {
+    for (const r of found.results) {
+      options.push({
+        key: r.playerId,
+        kind: "player",
+        playerId: r.playerId,
+        name: r.name,
+        disabled: r.isParticipant,
+      });
+    }
+    if (!found.results.some((r) => r.name.toLowerCase() === trimmed.toLowerCase())) {
+      options.push({ key: "create", kind: "create", name: trimmed, disabled: false });
+    }
   }
+  const optionsSignature = options.map((o) => o.key).join("|");
+  const lookup = trimmed.toLowerCase();
+  // The highlight starts on an exact name match, otherwise on "Create new Player".
+  const defaultActive = options.findIndex(
+    (o) => !o.disabled && (o.kind === "create" || o.name.toLowerCase() === lookup),
+  );
+  // A move with the arrow keys only counts for the options it was made on.
+  const active = moved?.signature === optionsSignature ? moved.index : defaultActive;
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!chosen || saving || !entryName.trim()) return;
+  function add(option: Option) {
+    if (option.disabled || saving) return;
     void run({
       slug: setup.slug,
       tournamentId: setup.tournamentId,
-      player: "playerId" in chosen ? { playerId: chosen.playerId } : { name: chosen.newName },
-      entryName,
+      player: option.kind === "player" ? { playerId: option.playerId } : { name: option.name },
+      entryName: option.name,
     });
   }
 
-  const shown = trimmed ? results : [];
-  const exact = shown.some((r) => r.name.toLowerCase() === trimmed.toLowerCase());
+  function move(step: 1 | -1) {
+    for (let i = 1; i <= options.length; i++) {
+      const index = (((active + step * i) % options.length) + options.length) % options.length;
+      if (!options[index]?.disabled) {
+        setMoved({ signature: optionsSignature, index });
+        return;
+      }
+    }
+  }
 
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (options.length > 0) move(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const option = options[active];
+      if (option) add(option);
+    }
+  }
+
+  const open = options.length > 0;
+  const activeOption = options[active];
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="participant-player">Player</Label>
         <Input
+          ref={inputRef}
           id="participant-player"
-          value={chosen ? ("playerId" in chosen ? chosen.name : chosen.newName) : query}
-          readOnly={!!chosen}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="participant-player-options"
+          aria-autocomplete="list"
+          aria-activedescendant={open && activeOption ? `participant-option-${activeOption.key}` : undefined}
+          value={query}
           maxLength={100}
           autoComplete="off"
           placeholder="Type a name"
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onKeyDown}
         />
-        {chosen && (
-          <p className="text-sm text-muted-foreground">
-            {"playerId" in chosen ? "Existing Player." : "A new Player will be created."}{" "}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => {
-                setChosen(null);
-                setEntryName("");
-              }}
-            >
-              Change Player
-            </button>
-          </p>
-        )}
-        {!chosen && trimmed && (
-          <ul aria-label="Players" className="flex flex-col rounded-md border">
-            {shown.map((r) => (
-              <li key={r.playerId}>
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
-                  onClick={() => choose({ playerId: r.playerId, name: r.name })}
-                >
-                  <span>{r.name}</span>
-                  {r.isParticipant && <span className="text-muted-foreground">Already a Participant</span>}
-                </button>
+        {open && (
+          <ul
+            id="participant-player-options"
+            role="listbox"
+            aria-label="Players"
+            className="flex flex-col rounded-md border"
+          >
+            {options.map((o, index) => (
+              <li
+                key={o.key}
+                id={`participant-option-${o.key}`}
+                role="option"
+                aria-selected={index === active}
+                aria-disabled={o.disabled || undefined}
+                className={`flex items-center justify-between gap-2 px-3 py-2 text-sm ${
+                  o.disabled ? "text-muted-foreground" : "cursor-pointer hover:bg-accent"
+                } ${index === active ? "bg-accent" : ""}`}
+                // Keep focus in the input when clicking an option.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => add(o)}
+              >
+                <span>{o.kind === "create" ? `Create new Player "${o.name}"` : o.name}</span>
+                {o.disabled && <span>Already a Participant</span>}
               </li>
             ))}
-            {!exact && (
-              <li>
-                <button
-                  type="button"
-                  className="w-full px-3 py-2 text-left text-sm hover:bg-accent"
-                  onClick={() => choose({ newName: trimmed })}
-                >
-                  Create new Player &quot;{trimmed}&quot;
-                </button>
-              </li>
-            )}
           </ul>
         )}
       </div>
-
-      {chosen && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="participant-entry-name">Entry Name</Label>
-          <Input
-            id="participant-entry-name"
-            value={entryName}
-            maxLength={100}
-            autoComplete="off"
-            onChange={(e) => setEntryName(e.target.value)}
-          />
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={!chosen || !entryName.trim() || saving}>
-          Add Participant
-        </Button>
-        <SaveStatus state={state} onRetry={retry} savedLabel="Participant added" />
-      </div>
-    </form>
+      <SaveStatus state={state} onRetry={retry} savedLabel="Participant added" />
+    </div>
   );
 }
 
@@ -201,11 +241,13 @@ function ParticipantRow({
   participant,
   editable,
   actions,
+  highlighted,
 }: {
   setup: SetupPage;
   participant: SetupPage["participants"][number];
   editable: boolean;
   actions: ParticipantsActions;
+  highlighted: boolean;
 }) {
   const [entryName, setEntryName] = useState(participant.entryName);
   const [confirming, setConfirming] = useState(false);
@@ -228,7 +270,9 @@ function ParticipantRow({
   }
 
   return (
-    <li className="flex flex-col gap-2 px-3 py-2">
+    <li
+      className={`flex flex-col gap-2 px-3 py-2 transition-colors duration-700 ${highlighted ? "bg-accent" : ""}`}
+    >
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
