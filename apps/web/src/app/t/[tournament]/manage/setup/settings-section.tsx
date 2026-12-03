@@ -19,7 +19,10 @@ const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
 
 type SaveSettings = (input: SaveSettingsInput) => Promise<ActionResult<{ slug: string }>>;
-type Settings = Pick<SetupPage, "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"> & {
+type Settings = Pick<
+  SetupPage,
+  "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"
+> & {
   titleId: string;
 };
 
@@ -191,8 +194,8 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           <legend className="text-sm font-medium">Round names</legend>
           <p className="text-sm text-muted-foreground">
             Give any Round a name of your own, such as &quot;Pools Finals&quot;. Leave it empty, or press
-            Reset, to use the generated name. Names apply to the whole Bracket, and are cleared if the
-            Format or the number of Participants changes the Bracket.
+            Reset, to use the generated name. Names apply to the whole Bracket, and are cleared if the Format
+            or the number of Participants changes the Bracket.
           </p>
           <ul className="grid gap-2 md:grid-cols-2">
             {setup.rounds.map((round) => {
@@ -216,7 +219,9 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
                     size="sm"
                     disabled={value === ""}
                     aria-label={`Reset ${round.side} ${round.generated} to its generated name`}
-                    onClick={() => setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: "" } })}
+                    onClick={() =>
+                      setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: "" } })
+                    }
                   >
                     Reset
                   </Button>

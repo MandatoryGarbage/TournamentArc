@@ -1,4 +1,10 @@
-import { bracketSize, checkStages, roundKey, roundName, type StageProblem } from "@tournamentarc/bracket-engine";
+import {
+  bracketSize,
+  checkStages,
+  roundKey,
+  roundName,
+  type StageProblem,
+} from "@tournamentarc/bracket-engine";
 import type { Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
 import {
   activeRoundNames,
@@ -198,7 +204,10 @@ function setupRounds(
       ? Array.from({ length: 2 * (winners - 1) }, (_, i) => ({ side: "losers" as const, round: i + 1 }))
       : []),
     ...(format === "doubleElimination"
-      ? [{ side: "grandFinals" as const, round: 1 }, ...(reset ? [{ side: "grandFinals" as const, round: 2 }] : [])]
+      ? [
+          { side: "grandFinals" as const, round: 1 },
+          ...(reset ? [{ side: "grandFinals" as const, round: 2 }] : []),
+        ]
       : []),
   ];
   const sideNames = { winners: "Winners Bracket", losers: "Losers Bracket", grandFinals: "Grand Finals" };

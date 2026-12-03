@@ -25,7 +25,8 @@ export interface RoundNaming {
 }
 
 /** The key a Round's custom name is stored under: "winners:3", "losers:2", "grandFinals:1". */
-export const roundKey = ({ side, round }: Pick<MatchPosition, "side" | "round">): string => `${side}:${round}`;
+export const roundKey = ({ side, round }: Pick<MatchPosition, "side" | "round">): string =>
+  `${side}:${round}`;
 
 /**
  * - `label`: on its own, as the Match queue and panels show it: "Losers Round 3".

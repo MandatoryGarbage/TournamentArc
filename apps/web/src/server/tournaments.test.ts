@@ -241,7 +241,10 @@ describe("editTournamentSettings", () => {
 
     it("are cleared by saving none", async () => {
       const { tournament, admin } = await setUpTournament();
-      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, roundNames: { "winners:1": "A" } });
+      await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        roundNames: { "winners:1": "A" },
+      });
       const { tournament: edited } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
         roundNames: {},
@@ -272,7 +275,10 @@ describe("editTournamentSettings", () => {
     it("are for Admins only", async () => {
       const { tournament, organizer } = await setUpTournament();
       await expect(
-        editTournamentSettings(db, organizer.id, { tournamentId: tournament.id, roundNames: { "winners:1": "A" } }),
+        editTournamentSettings(db, organizer.id, {
+          tournamentId: tournament.id,
+          roundNames: { "winners:1": "A" },
+        }),
       ).rejects.toThrow(ForbiddenError);
     });
 

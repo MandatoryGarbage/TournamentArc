@@ -115,7 +115,10 @@ export async function editTournamentSettings(
           Object.keys(names).length === 0
             ? Prisma.DbNull
             : {
-                format: (settings.format ?? format) === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+                format:
+                  (settings.format ?? format) === "SINGLE_ELIMINATION"
+                    ? "singleElimination"
+                    : "doubleElimination",
                 size: bracketSize(Math.max(2, participants)),
                 names,
               };

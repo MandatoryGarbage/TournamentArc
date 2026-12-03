@@ -301,7 +301,11 @@ export async function tournamentPage(
     })),
     reset: tournament.grandFinalsReset,
     nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
-    roundNames: activeRoundNames(tournament.roundNames, ok.running.layout.bracket.format, ok.running.layout.bracket.size),
+    roundNames: activeRoundNames(
+      tournament.roundNames,
+      ok.running.layout.bracket.format,
+      ok.running.layout.bracket.size,
+    ),
     stageNames: tournament.stages.map((s) => s.name),
   };
 
