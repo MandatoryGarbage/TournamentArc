@@ -13,19 +13,19 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 **Deferred** (separate tickets; the requirements leave room for them):
 
-| Item                                           | Notes                                                                                                    |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Events**                                     | See §9 and [events.md](events.md).                                                                       |
-| Creating Titles by typing                      | v1 uses a fixed, seeded list of Titles.                                                                  |
-| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves.                                           |
-| Scheduling conflict resolver                   | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9). |
-| Live setup                                     | Setup screens updating live for every Admin. Long term.                                                  |
+| Item                                           | Notes                                                                                                                                                                 |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Events**                                     | See §9 and [events.md](events.md).                                                                                                                                    |
+| Creating Titles by typing                      | v1 uses a fixed, seeded list of Titles.                                                                                                                               |
+| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves.                                                                                                        |
+| Scheduling conflict resolver                   | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9).                                                              |
+| Live setup                                     | Setup screens updating live for every Admin. Long term.                                                                                                               |
 | Offline reporting beyond an open page          | Queued reports on an open page are specified in §6.9. Still deferred: persisting the queue across reloads, and opening the app with no connection (a service worker). |
-| Generated Bracket images for link previews     | v1 has text-only Open Graph tags.                                                                        |
-| Player page and "my next Match"                | Needs Players linked to Users.                                                                           |
-| Tournament date and time                       | Belongs with registration and check-in.                                                                  |
-| Assigning Organizers to Pools                  | v1 uses a Pool filter instead.                                                                           |
-| Notifying Players when a Match is called       | Needs Players linked to Users.                                                                           |
+| Generated Bracket images for link previews     | v1 has text-only Open Graph tags.                                                                                                                                     |
+| Player page and "my next Match"                | Needs Players linked to Users.                                                                                                                                        |
+| Tournament date and time                       | Belongs with registration and check-in.                                                                                                                               |
+| Assigning Organizers to Pools                  | v1 uses a Pool filter instead.                                                                                                                                        |
+| Notifying Players when a Match is called       | Needs Players linked to Users.                                                                                                                                        |
 
 ## 2. Who uses what
 
@@ -194,6 +194,7 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 Reporting a result or a DQ in a Match keeps working when the connection drops on a page that's already open. Nothing else does: corrections, DQ from the Tournament, calling Matches and all setup stay online-only. Opening or reloading the app with no connection is not supported, and the queue lives in the page's memory only, so a reload loses it. A "leave this page?" warning shows while the queue isn't empty.
 
 **Entering reports**
+
 - When the Live indicator shows offline or "Reconnecting…", the report is queued at once and the button reads **"Queue report"**. Otherwise the save is tried against the server and falls back to the queue on a network failure or timeout. A server rejection (invalid Score, Match not Ready, stale version) is shown at once and is never queued.
 - While the queue isn't empty, every report goes through it and is sent in order, even if the connection looks fine.
 - **Reports can chain.** The page runs the bracket engine on the queue, so a Queued report advances its winner and the next Match becomes Ready and reportable. The chain ends at the end of the current Stage (starting the next Stage needs the server): once its Pools are complete the page says "Next Stage starts once you're back online".
@@ -201,10 +202,12 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - **Editing** a Queued report reuses the correction rules locally. If the winner changes, a preview lists the Queued reports that depend on it and will be cleared. **Discard** removes a report together with the reports that depend on it, after a confirm that lists them. Results already confirmed by the server can only be changed online (§6.5).
 
 **State on the page**
+
 - A provider in the `manage` layout holds a snapshot of the full started Bracket and the queue. The Match queue, the staff Bracket and the Match panel all read from it. The snapshot is fetched on entering `manage` and replaced on every resync (§8).
 - Live events that arrive while the queue isn't empty are applied to the snapshot (highest `version` wins) and the queue is projected again on top. A Queued report that no longer fits (its Match changed, or has different Participants) becomes a Conflict at once, with the notice from §6.7.
 
 **Sending**
+
 - Sending starts when the Live indicator reconnects or the browser fires `online`, with a retry on a backoff timer as a fallback.
 - Reports are sent **one at a time, in the order they were entered**. Each uses the Match `version` from the previous server response, not the version first seen.
 - A report is only sent if the Match on the server still has the same two Participants as when it was queued.
@@ -214,6 +217,7 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - If the sign-in has expired the queue **pauses** ("Sign in again to send N reports") and resumes after an in-page sign-in that doesn't leave the page. If the User's access was removed, the reports show as **Not allowed** until discarded.
 
 **The queue list**
+
 - A **counter chip** ("5 not sent") beside the Live indicator on every `manage` screen opens the list in a centered dialog on desktop and a bottom sheet on a phone (§6.4).
 - Each report shows its status (Queued, Sending, Sent, Conflict, Blocked by a conflict, Not allowed) and offers Edit, Discard, Correct instead and **Send now** where they apply.
 - When the queue empties, a toast ("5 reports sent") shows and changed Matches flash as usual (§8).
