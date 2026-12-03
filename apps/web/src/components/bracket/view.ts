@@ -5,6 +5,8 @@ import {
   type MatchSource,
   type MatchState,
   type MatchStatus,
+  type ProjectedMatch,
+  type Projection,
   type TournamentMatch,
 } from "@tournamentarc/bracket-engine";
 import {
@@ -36,6 +38,10 @@ export interface EntryView {
   /** The Games they won, "DQ" if they were DQ'd from this Match, or `null` before a result (and for a DQ's winner). */
   score: string | null;
   winner: boolean;
+  /** Only with a projection: `participant` is projected, because it assumes the higher Seed wins. */
+  projected?: boolean;
+  /** Only with a projection: the projected winner of a Match without a result yet. */
+  projectedWinner?: boolean;
 }
 
 interface Placed {
@@ -56,6 +62,8 @@ export type NodeView =
       /** `null` for a Match that doesn't exist yet (its Stage hasn't started). */
       status: MatchStatus | null;
       entries: [EntryView, EntryView];
+      /** Only with a projection: either Participant is projected. */
+      projected?: boolean;
     })
   /** The faded "Reset (if needed)" slot. */
   | (Placed & { kind: "resetIfNeeded" })
@@ -64,7 +72,9 @@ export type NodeView =
       /** Such as "→ Top 8 (Winners Bracket)". */
       label: string;
       entry: EntryView;
-    });
+    })
+  /** Only with a projection: the Tournament winner, at the end of the Bracket. */
+  | (Placed & { kind: "winner"; entry: EntryView });
 
 export interface SideView {
   side: "winners" | "losers";
@@ -83,8 +93,19 @@ export interface BracketView {
   sides: SideView[];
 }
 
-/** Lays out a section of the Bracket for drawing. Throws a RangeError for a Pool the layout doesn't have. */
-export function bracketView(data: BracketData, section: BracketSection = { kind: "bracket" }): BracketView {
+/**
+ * Lays out a section of the Bracket for drawing. Throws a RangeError for a Pool the layout doesn't have.
+ *
+ * With a `projection` (the engine's `projectRemaining` for the same Match states), every slot not
+ * decided yet is filled from it and marked projected, Grand Finals Reset is drawn only if it's
+ * projected (or exists), and the Tournament winner is drawn at the end of the Bracket. Without one,
+ * nothing is projected.
+ */
+export function bracketView(
+  data: BracketData,
+  section: BracketSection = { kind: "bracket" },
+  projection?: Projection,
+): BracketView {
   const { layout } = data;
   const states = matchStates(data.matches);
   const bySeed = new Map(data.participants.map((p) => [p.seed, p]));
@@ -93,7 +114,13 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
 
   const matches = sectionMatches(layout, section);
   const inSection = new Set(matches.map((m) => positionKey(m.position)));
-  const resetSlot = grandFinalsResetSlot(layout, section, states, data.reset);
+  const projectedMatches = new Map<string, ProjectedMatch>(
+    (projection?.matches ?? []).map((m) => [positionKey(m.position), m]),
+  );
+  let resetSlot = grandFinalsResetSlot(layout, section, states, data.reset);
+  if (projection && resetSlot === "ifNeeded") {
+    resetSlot = projectedMatches.has(positionKey(layout.grandFinalsReset!.position)) ? "match" : "none";
+  }
   const doubleElimination = layout.bracket.format === "doubleElimination";
   const naming = bracketNaming(layout, data.nameRoundsFrom ?? 8, data.roundNames);
   const heading = (p: MatchPosition) => roundName(naming, p, "heading");
@@ -112,6 +139,11 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
 
   const matchNode = (m: TournamentMatch, column: number): NodeView => {
     const state = states.get(positionKey(m.position)) ?? null;
+    const projected = projectedMatches.get(positionKey(m.position)) ?? null;
+    const entries: [EntryView, EntryView] = [
+      matchEntry(state, projected, m.participantA, "A", states, participant, placeholder),
+      matchEntry(state, projected, m.participantB, "B", states, participant, placeholder),
+    ];
     return {
       kind: "match",
       key: positionKey(m.position),
@@ -120,24 +152,47 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
       position: m.position,
       name: matchName(naming, m.position),
       status: state?.status ?? null,
-      entries: [
-        matchEntry(state, m.participantA, "A", states, participant, placeholder),
-        matchEntry(state, m.participantB, "B", states, participant, placeholder),
-      ],
+      entries,
+      ...(projection && { projected: entries.some((e) => e.projected) }),
     };
   };
 
   const stageName = (stage: number) => data.stageNames?.[stage - 1] ?? `Stage ${stage}`;
   const qualifierNode = (slot: QualifierSlot, column: number): NodeView => {
-    const seed = resolveSource(slot.source, states);
+    let seed = resolveSource(slot.source, states);
+    let projected = false;
+    if (seed === null) {
+      const next = projectedMatches.get(positionKey(slot.destination.match));
+      if (next) {
+        seed = slot.destination.participant === "A" ? next.participantA : next.participantB;
+        projected = true;
+      }
+    }
     return {
       kind: "qualifier",
       key: `qualifier:${positionKey(slot.destination.match)}:${slot.destination.participant}`,
       column,
       row: 0,
       label: `→ ${stageName(slot.nextStage)}${doubleElimination ? ` (${sideName(slot.side)})` : ""}`,
-      entry: { participant: participant(seed), placeholder: null, score: null, winner: false },
+      entry: {
+        participant: participant(seed),
+        placeholder: null,
+        score: null,
+        winner: false,
+        ...(projected && { projected }),
+      },
     };
+  };
+
+  /** The Match that decides the Tournament, if it's drawn in this section: the Bracket's last Match, or the Reset. */
+  const deciding = (): string | null => {
+    const { bracket } = layout;
+    const last =
+      bracket.format === "singleElimination"
+        ? positionKey({ side: "winners", round: bracket.rounds, position: 1 })
+        : positionKey({ side: "grandFinals", round: 1, position: 1 });
+    if (!inSection.has(last)) return null;
+    return resetSlot === "match" ? positionKey(layout.grandFinalsReset!.position) : last;
   };
 
   const qualifiers = qualifierSlots(layout, section);
@@ -171,6 +226,25 @@ export function bracketView(data: BracketData, section: BracketSection = { kind:
           feeders.set(positionKey(reset.position), [positionKey(grandFinals.position)]);
           column++;
         }
+      }
+      const last = projection ? deciding() : null;
+      if (projection && last !== null) {
+        nodes.push({
+          kind: "winner",
+          key: "winner",
+          column,
+          row: 0,
+          entry: {
+            participant: participant(projection.winner),
+            placeholder: null,
+            score: null,
+            winner: !projection.winnerProjected,
+            ...(projection.winnerProjected && { projected: true }),
+          },
+        });
+        columns.set(column, projection.winnerProjected ? "Projected winner" : "Winner");
+        feeders.set("winner", [last]);
+        column++;
       }
     }
     for (const slot of ownQualifiers) {
@@ -208,6 +282,7 @@ const sourceKey = (source: MatchSource): string[] =>
 
 function matchEntry(
   state: MatchState | null,
+  projection: ProjectedMatch | null,
   source: MatchSource,
   which: "A" | "B",
   states: MatchStates,
@@ -215,11 +290,19 @@ function matchEntry(
   placeholder: (source: MatchSource) => string | null,
 ): EntryView {
   // A Match that exists is the truth. One that doesn't yet is filled from its sources.
-  const seed = state
+  let seed = state
     ? which === "A"
       ? state.participantA
       : state.participantB
     : resolveSource(source, states);
+  // A projection fills only what isn't known yet.
+  let projected = false;
+  if (projection && seed === null) {
+    seed = which === "A" ? projection.participantA : projection.participantB;
+    projected = true;
+  } else if (projection) {
+    projected = which === "A" ? projection.projectedA : projection.projectedB;
+  }
   const result = state?.result ?? null;
   let score: string | null = null;
   if (result?.outcome === "played") score = String(which === "A" ? result.scoreA : result.scoreB);
@@ -229,5 +312,7 @@ function matchEntry(
     placeholder: seed === null ? placeholder(source) : null,
     score,
     winner: seed !== null && result?.winner === seed,
+    ...(projected && { projected }),
+    ...(projection && seed === projection.winner && { projectedWinner: true }),
   };
 }

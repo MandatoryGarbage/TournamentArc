@@ -10,6 +10,8 @@ export type { RoundNameStyle, RoundNaming } from "./round-names";
 export { applyDqFromTournament, reportResult, startStage, tournamentProgress } from "./progression";
 export { clearResults, correctionImpact, correctResult } from "./correction";
 export type { Correction, CorrectionImpact, CorrectionProblemCode } from "./correction";
+export { projectRemaining } from "./projection";
+export type { ProjectedMatch, Projection } from "./projection";
 export { tournamentPlacements } from "./placements";
 export type { ParticipantPlacement } from "./placements";
 export type {

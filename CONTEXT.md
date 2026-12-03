@@ -37,7 +37,7 @@ The one complete elimination bracket that holds every Participant in a Tournamen
 _Avoid_: Full bracket, tree, draw
 
 **Projected Bracket**:
-The Bracket as it would resolve if the higher Seed won every Match, laid out from the current Participants, Seeds and Stages. Before the first Stage starts it shows Pools, Byes and every Participant's path, and can change until the Tournament starts. Admins see it through Preview Bracket, and everyone can see it once the Tournament is Published. A slot in it is _projected_ because it assumes Seeds win, which is different from _provisional_ (it follows Queued reports).
+The Bracket as it would resolve if the higher Seed won every Match, laid out from the current Participants, Seeds and Stages. Before the first Stage starts it shows Pools, Byes and every Participant's path, and can change until the Tournament starts. Admins see it through Preview Bracket, and everyone can see it once the Tournament is Published. While the Tournament runs, it's projected from the current results: Completed Matches keep their real results and only the Matches still to be decided assume the higher Seed wins. Any Bracket can show it with "Show projected results". A slot in it is _projected_ because it assumes Seeds win, which is different from _provisional_ (it follows Queued reports).
 _Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
