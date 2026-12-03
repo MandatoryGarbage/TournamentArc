@@ -65,7 +65,7 @@ An empty slot in the Bracket when there are fewer Participants than slots. The P
 _Avoid_: Walkover, free win
 
 **Round**:
-One column of Matches in the Winners Bracket or Losers Bracket. Later Rounds are named by how many Participants are still in the Tournament when they start, counted on a full Bracket: "Winners Semis" (8 left), "Winners Finals", "Losers Top 8", "Losers Quarters" (6 left), "Losers Semis", "Losers Finals"; in Single Elimination "Quarters", "Semis", "Finals". Earlier Rounds are numbered, such as "Round 2" or "Losers Round 3". Where naming starts is the Tournament's **Name Rounds from** setting: Top 8 (the default), Top 16, Top 32 or Off (every Round numbered).
+One column of Matches in the Winners Bracket or Losers Bracket. Later Rounds are named by how many Participants are still in the Tournament when they start, counted on a full Bracket: "Winners Semis" (8 left), "Winners Finals", "Losers Top 8", "Losers Quarters" (6 left), "Losers Semis", "Losers Finals"; in Single Elimination "Quarters", "Semis", "Finals". Earlier Rounds are numbered, such as "Round 2" or "Losers Round 3". Where naming starts is the Tournament's **Name Rounds from** setting: Top 8 (the default), Top 16, Top 32 or Off (every Round numbered). An Admin can also give any Round a **custom name** ("Pools Finals"), which replaces the generated one everywhere. It belongs to the Round for the whole Bracket, and is cleared when the Format or the Bracket's size changes.
 _Avoid_: Game, stage
 
 **Winners Bracket**:

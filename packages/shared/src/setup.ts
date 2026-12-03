@@ -19,6 +19,14 @@ export function roundNamingThreshold(setting: NameRoundsFrom): number {
   return { TOP_8: 8, TOP_16: 16, TOP_32: 32, OFF: 0 }[setting];
 }
 
+/** A custom Round name (CONTEXT.md, Round). Empty after trimming means "use the generated name". */
+export const ROUND_NAME_MAX_LENGTH = 40;
+export const customRoundName = z.string().trim().max(ROUND_NAME_MAX_LENGTH);
+
+/** Custom Round names by `roundKey` ("winners:3"). Only Rounds with a name are present. */
+export const roundNames = z.record(z.string().regex(/^(winners|losers|grandFinals):\d+$/), customRoundName);
+export type RoundNames = Record<string, string>;
+
 export const createTournamentInput = z.object({
   name,
   /** Defaults to a free slug suggested from the name. */
@@ -40,6 +48,8 @@ export const editTournamentSettingsInput = z.object({
   grandFinalsReset: z.boolean().optional(),
   /** Display only, so it can be changed at any time, unlike the rest. */
   nameRoundsFrom: nameRoundsFrom.optional(),
+  /** Replaces every custom Round name. Display only, so also changeable at any time. */
+  roundNames: roundNames.optional(),
 });
 export type EditTournamentSettingsInput = z.input<typeof editTournamentSettingsInput>;
 
@@ -166,4 +176,34 @@ export interface PlayerSearchResult {
   name: string;
   /** Whether this Player is already a Participant in the Tournament searched from. */
   isParticipant: boolean;
+}
+
+/**
+ * Custom Round names as stored: tied to the Format and Bracket size they were written for, because
+ * Round numbers mean something else once either changes. See `activeRoundNames`.
+ */
+export const storedRoundNames = z.object({
+  format: z.enum(["singleElimination", "doubleElimination"]),
+  size: z.number().int(),
+  names: roundNames,
+});
+export type StoredRoundNames = z.infer<typeof storedRoundNames>;
+
+/** Drops names that are empty, so "reset to default" is just clearing the field. */
+export function withoutBlankNames(names: RoundNames): RoundNames {
+  return Object.fromEntries(Object.entries(names).filter(([, name]) => name.trim() !== ""));
+}
+
+/**
+ * The custom names in force: those stored for this Format and Bracket size. A resize (Participants
+ * join or leave) or a Format change clears them, so no stale name lands on a different Round.
+ */
+export function activeRoundNames(
+  stored: unknown,
+  format: StoredRoundNames["format"],
+  size: number,
+): RoundNames {
+  const parsed = storedRoundNames.safeParse(stored);
+  if (!parsed.success || parsed.data.format !== format || parsed.data.size !== size) return {};
+  return parsed.data.names;
 }

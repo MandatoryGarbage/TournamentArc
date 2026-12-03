@@ -195,6 +195,8 @@ model Tournament {
   grandFinalsReset Boolean          @default(true)
   /// Display only, so unlike the other settings it can be changed at any time.
   nameRoundsFrom   NameRoundsFrom   @default(TOP_8)
+  /// Custom Round names as { format, size, names }, see activeRoundNames. Null when there are none.
+  roundNames       Json?
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)

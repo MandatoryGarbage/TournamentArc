@@ -35,6 +35,7 @@ Relationships are given as cardinalities. "Derived" means the bracket engine can
 - Name, Title, Format (Single or Double Elimination).
 - Grand Finals Reset on/off. Only applies to Double Elimination, and is on by default.
 - Name Rounds from: Top 8 (the default), Top 16, Top 32 or Off. From which Round on Rounds are named instead of numbered (CONTEXT.md, Round). Display only, so unlike the other settings it can be changed at any time, even after Stage 1 starts.
+- Round names: names an Admin gives individual Rounds by hand ("Pools Finals"), keyed by side and Round number, one per Round for the whole Bracket (not per Stage or Pool). A custom name replaces the generated one everywhere, whatever Name Rounds from says. Display only, changeable at any time. Stored with the Format and Bracket size they were written for, and ignored (so effectively cleared) once either changes. Empty means the generated name.
 - Status: **Draft** → **Started** → **Completed**. Derived: Started when the first Stage starts, Completed when the last Stage completes.
 - Has many Stages (ordered), Participants, and staff roles.
 
@@ -149,7 +150,7 @@ Each event is published to the Tournament's room after its transaction commits:
 - `stage.completed`
 - `tournament.completed`
 - `participant.updated`: DQ from the Tournament applied or undone.
-- `tournament.updated`: Name Rounds from changed after Stage 1 started.
+- `tournament.updated`: Name Rounds from or the Round names changed after Stage 1 started.
 
 ## 4. Rules
 

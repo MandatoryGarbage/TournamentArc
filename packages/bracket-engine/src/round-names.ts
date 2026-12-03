@@ -17,7 +17,16 @@ export interface RoundNaming {
    * Participants are left at its start (8, 16 or 32). 0 numbers every Round.
    */
   nameRoundsFrom: number;
+  /**
+   * Names an Admin gave Rounds by hand, keyed by `roundKey`. A custom name replaces the generated
+   * one everywhere the Round is named, whatever "Name Rounds from" says.
+   */
+  custom?: Readonly<Record<string, string>>;
 }
+
+/** The key a Round's custom name is stored under: "winners:3", "losers:2", "grandFinals:1". */
+export const roundKey = ({ side, round }: Pick<MatchPosition, "side" | "round">): string =>
+  `${side}:${round}`;
 
 /**
  * - `label`: on its own, as the Match queue and panels show it: "Losers Round 3".
@@ -53,6 +62,8 @@ export function participantsLeft(format: Format, size: number, { side, round }: 
  * `null` when it's numbered. Grand Finals and its Reset are always named.
  */
 export function namedRound(naming: RoundNaming, ref: RoundRef): string | null {
+  const custom = naming.custom?.[roundKey(ref)];
+  if (custom) return custom;
   if (ref.side === "grandFinals") return ref.round === 1 ? "Grand Finals" : "Grand Finals Reset";
   const left = participantsLeft(naming.format, naming.size, ref)!;
   if (left > naming.nameRoundsFrom) return null;

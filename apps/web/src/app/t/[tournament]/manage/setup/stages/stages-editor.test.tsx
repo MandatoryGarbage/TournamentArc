@@ -34,6 +34,8 @@ const setupWith = (stages: SetupPage["stages"], over: Partial<SetupPage> = {}): 
   format: "DOUBLE_ELIMINATION",
   grandFinalsReset: true,
   nameRoundsFrom: "TOP_8",
+  roundNames: {},
+  rounds: [],
   status: "DRAFT",
   published: false,
   participants,

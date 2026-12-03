@@ -5,7 +5,7 @@ export { singleEliminationLayout } from "./single-elimination";
 export { checkStages, tournamentLayout } from "./stages";
 export { overrideCoverage, validCuts } from "./cuts";
 export type { OverrideCoverage, ValidCut } from "./cuts";
-export { namedRound, participantsLeft, roundName } from "./round-names";
+export { namedRound, participantsLeft, roundKey, roundName } from "./round-names";
 export type { RoundNameStyle, RoundNaming } from "./round-names";
 export { applyDqFromTournament, reportResult, startStage, tournamentProgress } from "./progression";
 export { clearResults, correctionImpact, correctResult } from "./correction";

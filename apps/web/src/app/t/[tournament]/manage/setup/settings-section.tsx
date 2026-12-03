@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { SLUG_MAX_LENGTH } from "@tournamentarc/shared";
+import { ROUND_NAME_MAX_LENGTH, SLUG_MAX_LENGTH, withoutBlankNames } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,10 @@ const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
 
 type SaveSettings = (input: SaveSettingsInput) => Promise<ActionResult<{ slug: string }>>;
-type Settings = Pick<SetupPage, "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom"> & {
+type Settings = Pick<
+  SetupPage,
+  "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"
+> & {
   titleId: string;
 };
 
@@ -30,13 +33,14 @@ function savedSettings(setup: SetupPage): Settings {
     format: setup.format,
     grandFinalsReset: setup.grandFinalsReset,
     nameRoundsFrom: setup.nameRoundsFrom,
+    roundNames: setup.roundNames,
     titleId: setup.title.titleId,
   };
 }
 
 /**
- * Settings (spec §5.2): name, slug while Unpublished, Title, Format, Name Rounds from and Grand Finals
- * Reset. Name Rounds from is display only, so it stays editable after the Tournament starts.
+ * Settings (spec §5.2): name, slug while Unpublished, Title, Format, Name Rounds from, Round names and Grand
+ * Finals Reset. Name Rounds from and Round names are display only, so it stays editable after the Tournament starts.
  */
 export function SettingsSection({ setup, action }: SetupSectionProps & { action: SaveSettings }) {
   const saved = savedSettings(setup);
@@ -64,6 +68,9 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     ...(editable &&
       draft.grandFinalsReset !== saved.grandFinalsReset && { grandFinalsReset: draft.grandFinalsReset }),
     ...(draft.nameRoundsFrom !== saved.nameRoundsFrom && { nameRoundsFrom: draft.nameRoundsFrom }),
+    ...(JSON.stringify(withoutBlankNames(draft.roundNames)) !== JSON.stringify(saved.roundNames) && {
+      roundNames: draft.roundNames,
+    }),
   };
   const dirty = Object.keys(changes).length > 0;
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
@@ -81,7 +88,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
       description={
         editable
           ? undefined
-          : "The settings are locked once the Tournament has started, except Name Rounds from."
+          : "The settings are locked once the Tournament has started, except Name Rounds from and Round names."
       }
     >
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
@@ -182,6 +189,47 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
                 : "Later Rounds are named, such as Winners Semis and Losers Top 8. Earlier ones are numbered."}
           </p>
         </div>
+
+        <fieldset className="flex flex-col gap-2 md:col-span-2">
+          <legend className="text-sm font-medium">Round names</legend>
+          <p className="text-sm text-muted-foreground">
+            Give any Round a name of your own, such as &quot;Pools Finals&quot;. Leave it empty, or press
+            Reset, to use the generated name. Names apply to the whole Bracket, and are cleared if the Format
+            or the number of Participants changes the Bracket.
+          </p>
+          <ul className="grid gap-2 md:grid-cols-2">
+            {setup.rounds.map((round) => {
+              const value = draft.roundNames[round.key] ?? "";
+              return (
+                <li key={round.key} className="flex items-center gap-2">
+                  <Input
+                    aria-label={`${round.side} ${round.generated}`}
+                    value={value}
+                    placeholder={round.generated}
+                    maxLength={ROUND_NAME_MAX_LENGTH}
+                    autoComplete="off"
+                    onChange={(e) =>
+                      setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: e.target.value } })
+                    }
+                  />
+                  <span className="w-28 shrink-0 text-xs text-muted-foreground">{round.side}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={value === ""}
+                    aria-label={`Reset ${round.side} ${round.generated} to its generated name`}
+                    onClick={() =>
+                      setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: "" } })
+                    }
+                  >
+                    Reset
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
 
         {draft.format === "DOUBLE_ELIMINATION" && (
           <div className="flex items-start gap-3 md:col-span-2">

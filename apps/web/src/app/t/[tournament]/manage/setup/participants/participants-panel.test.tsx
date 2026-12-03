@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SetupPage } from "@/server/setup-page";
 import { renderWithTheme } from "@/test/render";
@@ -13,6 +13,8 @@ const setup: SetupPage = {
   format: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
   nameRoundsFrom: "TOP_8",
+  roundNames: {},
+  rounds: [],
   status: "DRAFT",
   published: false,
   participants: [{ participantId: "pa1", playerId: "p1", entryName: "Alice", seed: null }],
@@ -49,13 +51,11 @@ function fakeActions(overrides: Partial<ParticipantsActions> = {}): Participants
 }
 
 describe("ParticipantsPanel adding", () => {
-  it("adds an existing Player picked from the type-ahead, Entry Name defaulting to their name", async () => {
+  it("adds an existing Player in one step when picked, Entry Name being their name", async () => {
     const actions = fakeActions();
     const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
-    await user.type(screen.getByLabelText("Player"), "Bob");
-    await user.click(await screen.findByRole("button", { name: "Bobby" }));
-    expect(screen.getByLabelText("Entry Name")).toHaveValue("Bobby");
-    await user.click(screen.getByRole("button", { name: "Add Participant" }));
+    await user.type(screen.getByRole("combobox", { name: "Player" }), "Bob");
+    await user.click(await screen.findByRole("option", { name: "Bobby" }));
     expect(actions.add).toHaveBeenCalledWith({
       slug: "weekly-12",
       tournamentId: "t1",
@@ -63,26 +63,81 @@ describe("ParticipantsPanel adding", () => {
       entryName: "Bobby",
     });
     expect(await screen.findByText("Participant added")).toBeVisible();
-    expect(screen.getByLabelText("Player")).toHaveValue("");
+    expect(screen.queryByLabelText("Entry Name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Participant" })).toBeNull();
   });
 
-  it("creates a new Player with the typed name and an edited Entry Name", async () => {
+  it("creates a new Player and Participant in one step", async () => {
     const actions = fakeActions();
     const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
-    await user.type(screen.getByLabelText("Player"), "Zed");
-    await user.click(await screen.findByRole("button", { name: /Create new Player "Zed"/ }));
-    await user.clear(screen.getByLabelText("Entry Name"));
-    await user.type(screen.getByLabelText("Entry Name"), "Zed | Team X");
-    await user.click(screen.getByRole("button", { name: "Add Participant" }));
+    await user.type(screen.getByRole("combobox", { name: "Player" }), "Zed");
+    await user.click(await screen.findByRole("option", { name: /Create new Player "Zed"/ }));
     expect(actions.add).toHaveBeenCalledWith({
       slug: "weekly-12",
       tournamentId: "t1",
       player: { name: "Zed" },
-      entryName: "Zed | Team X",
+      entryName: "Zed",
     });
   });
 
-  it("shows the reason when the Player is already a Participant and keeps the inputs", async () => {
+  it("adds the highlighted result on Enter, clears the input and keeps focus", async () => {
+    const actions = fakeActions();
+    const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
+    const input = screen.getByRole("combobox", { name: "Player" });
+    await user.type(input, "Zed");
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /Create new Player "Zed"/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+    await user.keyboard("{Enter}");
+    expect(actions.add).toHaveBeenCalledWith(
+      expect.objectContaining({ player: { name: "Zed" }, entryName: "Zed" }),
+    );
+    await screen.findByText("Participant added");
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+  });
+
+  it("starts on an exact match and moves with the arrow keys, skipping disabled results", async () => {
+    const actions = fakeActions({
+      search: vi.fn(async () =>
+        ok([
+          { playerId: "p1", name: "Bob", isParticipant: true },
+          { playerId: "p2", name: "Bobby", isParticipant: false },
+          { playerId: "p3", name: "Bobo", isParticipant: false },
+        ]),
+      ),
+    });
+    const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
+    const input = screen.getByRole("combobox", { name: "Player" });
+    await user.type(input, "Bobby");
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "Bobby" })).toHaveAttribute("aria-selected", "true"),
+    );
+    expect(input).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Bobby" }).id);
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("option", { name: "Bobo" })).toHaveAttribute("aria-selected", "true");
+    // An exact match exists, so there is no Create option. Wraps past the disabled "Bob".
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("option", { name: "Bobby" })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("option", { name: "Bobo" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not add an Already a Participant result", async () => {
+    const actions = fakeActions();
+    const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
+    await user.type(screen.getByRole("combobox", { name: "Player" }), "Alice");
+    const option = await screen.findByRole("option", { name: /^Alice\s*Already a Participant/ });
+    expect(option).toHaveAttribute("aria-disabled", "true");
+    await user.click(option);
+    await user.keyboard("{Enter}");
+    expect(actions.add).not.toHaveBeenCalled();
+  });
+
+  it("shows the reason for a failed add and keeps the typed name", async () => {
     const actions = fakeActions({
       add: vi.fn(async () => ({
         ok: false as const,
@@ -94,11 +149,28 @@ describe("ParticipantsPanel adding", () => {
       })),
     });
     const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
-    await user.type(screen.getByLabelText("Player"), "Ali");
-    await user.click(await screen.findByRole("button", { name: /^Alices*Already a Participant/ }));
-    await user.click(screen.getByRole("button", { name: "Add Participant" }));
+    const input = screen.getByRole("combobox", { name: "Player" });
+    await user.type(input, "Bob");
+    await user.click(await screen.findByRole("option", { name: "Bobby" }));
     expect(await screen.findByText(/already a Participant in this Tournament/)).toBeVisible();
-    expect(screen.getByLabelText("Entry Name")).toHaveValue("Alice");
+    expect(input).toHaveValue("Bob");
+  });
+
+  it("offers Retry after a failed add, which sends the same Participant again", async () => {
+    const add = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false as const, error: { kind: "NetworkError" as const } })
+      .mockResolvedValue(ok({}));
+    const actions = fakeActions({ add });
+    const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
+    await user.type(screen.getByRole("combobox", { name: "Player" }), "Zed");
+    await user.click(await screen.findByRole("option", { name: /Create new Player/ }));
+    await user.click(await screen.findByRole("button", { name: /Retry/ }));
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenLastCalledWith(
+      expect.objectContaining({ player: { name: "Zed" }, entryName: "Zed" }),
+    );
+    expect(await screen.findByText("Participant added")).toBeVisible();
   });
 });
 
@@ -133,7 +205,7 @@ describe("ParticipantsPanel editing and removing", () => {
 
   it("offers no adding, editing or removing once the Tournament has started", () => {
     renderWithTheme(<ParticipantsPanel setup={{ ...setup, status: "STARTED" }} actions={fakeActions()} />);
-    expect(screen.queryByLabelText("Player")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByText("Alice")).toBeVisible();

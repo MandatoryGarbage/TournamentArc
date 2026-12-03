@@ -21,6 +21,7 @@ export async function ProjectedSection({ setup }: SetupSectionProps) {
         preview={preview}
         reset={setup.grandFinalsReset}
         nameRoundsFrom={roundNamingThreshold(setup.nameRoundsFrom)}
+        roundNames={setup.roundNames}
       />
     </SetupSection>
   );
