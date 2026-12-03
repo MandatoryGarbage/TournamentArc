@@ -1,9 +1,11 @@
 "use client";
 
+import { projectRemaining } from "@tournamentarc/bracket-engine";
 import { ListIcon } from "lucide-react";
 import { BracketIcon } from "@/components/icons/bracket-icon";
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { BracketTree } from "./bracket-tree";
 import { RoundByRound } from "./round-by-round";
@@ -27,15 +29,48 @@ export function Bracket({
 }: BracketProps) {
   const sectionKey = section.kind === "bracket" ? "bracket" : `${section.stage}:${section.pool}`;
   const { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames } = data;
+  // Off on every load, and never remembered (issue #132).
+  const [showProjected, setShowProjected] = useState(false);
+  const projection = useMemo(() => {
+    if (!showProjected) return undefined;
+    // The order of DQs only matters when both Participants of a Match were DQ'd; Seed order stands in.
+    const dqFromTournament = participants
+      .filter((p) => p.dqFromTournament)
+      .map((p) => p.seed)
+      .sort((a, b) => a - b);
+    return projectRemaining({ layout, reset, dqFromTournament }, matches);
+  }, [showProjected, layout, reset, matches, participants]);
   const view = useMemo(
     () =>
-      bracketView({ layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames }, section),
+      bracketView(
+        { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames },
+        section,
+        projection,
+      ),
     // `section` is an object literal at most call sites, so depend on what it says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, sectionKey],
+    [layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, sectionKey, projection],
   );
   const choice = useBracketViewChoice();
-  const toggle = <ViewToggle choice={choice} />;
+  const id = useId();
+  const toggle = (
+    <>
+      <ViewToggle choice={choice} />
+      <div className="flex items-center gap-2">
+        <input
+          id={`${id}-projected`}
+          type="checkbox"
+          className="size-4 accent-primary"
+          checked={showProjected}
+          onChange={(e) => setShowProjected(e.target.checked)}
+        />
+        <Label htmlFor={`${id}-projected`} className="font-normal">
+          Show projected results
+        </Label>
+      </div>
+      {showProjected && <ProjectedLegend />}
+    </>
+  );
 
   return (
     <section aria-label={label} className={cn("flex flex-col gap-2", className)}>
@@ -52,6 +87,21 @@ const choices: { value: BracketViewChoice; label: string; Icon: typeof ListIcon 
   { value: "tree", label: "Bracket", Icon: BracketIcon },
   { value: "rounds", label: "Round by Round", Icon: ListIcon },
 ];
+
+/** Explains projected slots: a dashed box with an italic, muted Entry Name, as `match-box` draws them. */
+function ProjectedLegend() {
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span
+        aria-hidden
+        className="inline-block h-3.5 w-5 rounded-sm border border-dashed border-muted-foreground"
+      />
+      <span>
+        <span className="italic">Projected</span>: assumes the higher Seed wins every remaining Match
+      </span>
+    </p>
+  );
+}
 
 function ViewToggle({ choice }: { choice: BracketViewChoice }) {
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, TrophyIcon } from "lucide-react";
 import { useFlashing } from "@/components/live/live-context";
 import { cn } from "@/lib/utils";
 import { positionKey } from "./section";
@@ -46,6 +46,29 @@ export function Node({
           </span>
         </div>
       );
+    case "winner": {
+      const projected = node.entry.projected ?? false;
+      const label = projected ? "Projected winner" : "Winner";
+      return (
+        <div
+          role="group"
+          aria-label={`${label}: ${entryText(node.entry)}`}
+          data-projected={projected || undefined}
+          className={cn(
+            "flex size-full flex-col justify-center gap-1 rounded-md border bg-card px-2",
+            projected && "border-dashed border-muted-foreground/60",
+          )}
+        >
+          <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+            <TrophyIcon aria-hidden className="size-3.5 shrink-0" />
+            {label}
+          </span>
+          <span className={cn("flex min-w-0 items-center gap-1.5 text-sm", !projected && "font-semibold")}>
+            <EntryLabel entry={node.entry} />
+          </span>
+        </div>
+      );
+    }
   }
 }
 
@@ -75,6 +98,8 @@ function MatchBox({
   );
   const boxClass = cn(
     "relative flex size-full flex-col justify-center rounded-md border bg-card text-left text-card-foreground shadow-xs",
+    // Projected (assumes Seeds win): dashed, unlike any reported or provisional result.
+    node.projected && "border-dashed border-muted-foreground/60 shadow-none",
     onNow && "border-primary ring-1 ring-primary",
     flash && "match-flash",
   );
@@ -118,6 +143,12 @@ function EntryRow({ entry }: { entry: EntryView }) {
           <span className="sr-only">winner</span>
         </>
       )}
+      {entry.projectedWinner && (
+        <>
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="sr-only">projected winner</span>
+        </>
+      )}
       <span
         className={cn(
           "ml-auto w-6 shrink-0 text-right tabular-nums",
@@ -148,7 +179,13 @@ function EntryLabel({ entry }: { entry: EntryView }) {
   return (
     <>
       <span className="w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{p.seed}</span>
-      <span className="truncate">{p.entryName}</span>
+      <span
+        data-projected={entry.projected || undefined}
+        className={cn("truncate", entry.projected && "font-normal text-muted-foreground italic")}
+      >
+        {p.entryName}
+        {entry.projected && <span className="sr-only"> (projected)</span>}
+      </span>
       {p.dqFromTournament && <DqTag />}
     </>
   );
@@ -164,4 +201,6 @@ function DqTag() {
 
 const participantText = (p: BracketParticipant) => `${p.entryName}${p.dqFromTournament ? " (DQ'd)" : ""}`;
 const entryText = (e: EntryView) =>
-  e.participant ? participantText(e.participant) : (e.placeholder ?? "to be decided");
+  e.participant
+    ? `${participantText(e.participant)}${e.projected ? " (projected)" : ""}`
+    : (e.placeholder ?? "to be decided");
