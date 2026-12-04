@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slug } from "./slugs";
 
 // Inputs to the operations that run a Tournament (docs/specs/tournament-core.md §3.2).
 
@@ -136,6 +137,28 @@ export interface MatchQueueRow {
   participantA: MatchQueueParticipant;
   participantB: MatchQueueParticipant;
 }
+
+/** The Bracket snapshot (UI spec §6.9): a read of a whole Tournament's Bracket, so it takes no version. */
+export const bracketSnapshotInput = z.object({ tournamentId: id });
+export type BracketSnapshotInput = z.input<typeof bracketSnapshotInput>;
+
+/** Offline reporting's fresh read of one Match (UI spec §6.9 "Sending"): no version either. */
+export const readMatchInput = z.object({ tournamentId: id, matchId: id });
+export type ReadMatchInput = z.input<typeof readMatchInput>;
+
+/**
+ * One Queued report as offline reporting sends it (UI spec §6.9): Report result or DQ in a Match,
+ * with the Tournament's `slug` so the `manage` pages can be refreshed. The result is the same
+ * shape a correction takes.
+ */
+export const sendQueuedReportInput = z.object({
+  tournamentId: id,
+  slug,
+  matchId: id,
+  version,
+  result: correctedResult,
+});
+export type SendQueuedReportInput = z.input<typeof sendQueuedReportInput>;
 
 /** The Match panel (UI spec §6.4): a read of one Match, so it takes no version. */
 export const matchPanelInput = z.object({ tournamentId: id, matchId: id });

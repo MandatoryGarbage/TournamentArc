@@ -267,6 +267,10 @@ describe("projecting Queued reports", () => {
       expect(byId.second!.status).toBe("queued");
       expect(byId.dependent!.status).toBe("blocked");
       expect(byId.dependent!.conflictReason).toBe(BLOCKED_BY_CONFLICT);
+      // The structured reasons, so nothing parses the messages.
+      expect(byId.dependent!.rejection).toBe("blocked");
+      expect(byId.first!.rejection).toBe("notReady");
+      expect(byId.independent!.rejection).toBeUndefined();
       expect(byId.independent!.status).toBe("queued");
       // The Match the blocked report waits on isn't advanced by it.
       expect(rowAt(projection.matches, winnersAt(2, 1)).status).not.toBe("COMPLETED");

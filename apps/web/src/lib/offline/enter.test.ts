@@ -67,6 +67,31 @@ describe("checkReport", () => {
     });
     expect(verdict.ok).toBe(false);
     expect(!verdict.ok && verdict.message).toContain("isn't a valid Score");
+    expect(!verdict.ok && verdict.reason).toBe("invalidScore");
+  });
+
+  it("says which check failed: not ready for a Match that isn't Ready, not in the Match for a stranger's DQ", () => {
+    const snapshot = makeSnapshot({ seeds: 8 });
+    const pending = rowAt(snapshot.matches, winnersAt(2, 1));
+    const notReady = checkReport(snapshot, [], {
+      matchId: pending.id,
+      position: winnersAt(2, 1),
+      participantAId: "x",
+      participantBId: "y",
+      result: aWins,
+    });
+    expect(!notReady.ok && notReady.reason).toBe("notReady");
+
+    const m = rowAt(snapshot.matches, winnersAt(1, 1));
+    const stranger = checkReport(snapshot, [], {
+      matchId: m.id,
+      position: winnersAt(1, 1),
+      participantAId: m.participantAId!,
+      participantBId: m.participantBId!,
+      // A seeded Participant, but of another Match.
+      result: { outcome: "DQ", dqParticipantId: rowAt(snapshot.matches, winnersAt(1, 2)).participantAId! },
+    });
+    expect(!stranger.ok && stranger.reason).toBe("notInMatch");
   });
 });
 

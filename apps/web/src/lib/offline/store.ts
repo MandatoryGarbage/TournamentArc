@@ -1,6 +1,6 @@
 import type { LiveMatch, LiveUpdateEvent } from "@tournamentarc/shared";
 import type { ConnectionState } from "@/lib/live/use-live-tournament";
-import type { ActionResult, OperationFailure } from "@/lib/operations/result";
+import type { ActionResult, LocalRejectionReason, OperationFailure } from "@/lib/operations/result";
 import { retryDelay } from "./backoff";
 import { mergeMatches } from "./engine-state";
 import {
@@ -99,6 +99,13 @@ const emptyCounts: QueueCounts = {
 
 const isNetworkFailure = (e: OperationFailure) => e.kind === "NetworkError" || e.kind === "TimeoutError";
 
+/** A failure that retrying can't fix: the User has no access here, or the Tournament isn't there. The feature stays inert. */
+const isFinalFailure = (e: OperationFailure) =>
+  e.kind === "ForbiddenError" || e.kind === "SignedOutError" || e.kind === "NotFoundError";
+
+/** Why a refused discard did nothing, shown by the queue list. */
+export const BEING_SENT = "Reports are being sent. Try again in a moment.";
+
 function countOf(queue: readonly QueuedReport[]): QueueCounts {
   const counts = { ...emptyCounts };
   for (const r of queue) counts[r.status]++;
@@ -183,8 +190,12 @@ export function createOfflineStore(deps: OfflineDeps) {
     }
   }
 
+  /** The queue as the screen shows it: while a replay runs, its statuses (Sending, Conflict, Blocked) are drawn over the store's. */
+  const shownQueue = () =>
+    live ? queue.map((r) => (live!.has(r.id) ? { ...r, status: live!.get(r.id)! } : r)) : queue;
+
   function publish() {
-    const shown = live ? queue.map((r) => (live!.has(r.id) ? { ...r, status: live!.get(r.id)! } : r)) : queue;
+    const shown = shownQueue();
     const counts = countOf(shown);
     state = {
       enabled: snapshot !== null,
@@ -242,7 +253,11 @@ export function createOfflineStore(deps: OfflineDeps) {
     recompute();
   }
 
-  async function fetchSnapshot(): Promise<void> {
+  /** Whether the last refetch failed, so the retry must read the snapshot again before sending on top of it. */
+  let refetchFailed = false;
+
+  /** Returns whether the snapshot was read. A failure schedules a retry unless it's one retrying can't fix. */
+  async function fetchSnapshot(): Promise<boolean> {
     buffer = { matches: [], removed: new Set() };
     let result: ActionResult<BracketSnapshot | null>;
     try {
@@ -253,12 +268,17 @@ export function createOfflineStore(deps: OfflineDeps) {
     const folded = result.ok && result.value ? withBuffered(result.value) : null;
     buffer = null;
     if (!result.ok) {
-      if (isNetworkFailure(result.error)) scheduleRetry();
-      return;
+      refetchFailed = true;
+      // Any other failure (an unexpected server error, say) may pass too: leaving the feature inert
+      // until a reload would lose the queue's safety net for the whole session.
+      if (!isFinalFailure(result.error)) scheduleRetry();
+      return false;
     }
+    refetchFailed = false;
     attempt = 0;
     snapshot = folded;
     recompute();
+    return true;
   }
 
   // --- Sending --------------------------------------------------------------------------
@@ -280,7 +300,7 @@ export function createOfflineStore(deps: OfflineDeps) {
     timer = setTimeout(
       () => {
         timer = null;
-        void request({ refetch: snapshot === null, force: true });
+        void request({ refetch: snapshot === null || refetchFailed, force: true });
       },
       retryDelay(attempt++, deps.random),
     );
@@ -310,7 +330,9 @@ export function createOfflineStore(deps: OfflineDeps) {
       while (want) {
         const current = want;
         want = null;
-        if (current.refetch) await fetchSnapshot();
+        // The queue is sent on top of the replaced snapshot (§6.9). If it couldn't be read, sending
+        // on the stale one could turn a report into a spurious Conflict: wait for the retry instead.
+        if (current.refetch && !(await fetchSnapshot())) continue;
         await replayOnce(current.force);
       }
     } finally {
@@ -373,21 +395,18 @@ export function createOfflineStore(deps: OfflineDeps) {
 
   // --- Entering reports ------------------------------------------------------------------
 
-  const rejection = (message: string): SubmitOutcome => ({
+  /** Refused on this device: not a server rule, so it isn't dressed up as one. */
+  const rejection = (reason: LocalRejectionReason, message: string): SubmitOutcome => ({
     kind: "rejected",
-    error: {
-      kind: "RuleViolationError",
-      rule: message.startsWith(CHANGED_SINCE_QUEUED) ? "MATCH_NOT_READY" : "INVALID_SCORE",
-      message,
-    },
+    error: { kind: "LocalRejection", reason, message },
   });
 
   /** Validate on the projection and put the report at the end of the queue. */
   function enter(matchId: string, result: QueuedResult): SubmitOutcome {
-    if (!snapshot || !projection) return rejection("Offline reporting isn't ready yet.");
+    if (!snapshot || !projection) return rejection("notLoaded", "Offline reporting isn't ready yet.");
     const match = projection.matches.find((m) => m.id === matchId);
     if (!match?.participantAId || !match.participantBId) {
-      return rejection(`${CHANGED_SINCE_QUEUED} It isn't ready for a result.`);
+      return rejection("notReady", `${CHANGED_SINCE_QUEUED} It isn't ready for a result.`);
     }
     const report = {
       matchId,
@@ -401,7 +420,7 @@ export function createOfflineStore(deps: OfflineDeps) {
       result,
     };
     const verdict = checkReport(snapshot, queue, report);
-    if (!verdict.ok) return rejection(verdict.message);
+    if (!verdict.ok) return rejection(verdict.reason, verdict.message);
     queue = enqueue(queue, report);
     recompute();
     return { kind: "queued" };
@@ -446,7 +465,7 @@ export function createOfflineStore(deps: OfflineDeps) {
 
   function edit(id: string, result: QueuedResult) {
     if (!snapshot || replaying) {
-      return { ok: false as const, message: "Reports are being sent. Try again in a moment.", cleared: [] };
+      return { ok: false as const, message: BEING_SENT, cleared: [] };
     }
     const outcome = editQueued(snapshot, queue, id, result);
     if (outcome.ok) {
@@ -456,15 +475,23 @@ export function createOfflineStore(deps: OfflineDeps) {
     return outcome;
   }
 
-  function discard(id: string): { removed: QueuedReport[] } {
-    const report = queue.find((r) => r.id === id);
+  /**
+   * Decides on the status the screen shows (`shownQueue`), so a report listed as a Conflict mid-run
+   * can be discarded even though the store's own copy still says `queued`. Whatever goes is also
+   * remembered in `discardedDuringReplay`, so the run's end doesn't put it back.
+   */
+  function discard(id: string): { removed: QueuedReport[]; refused?: string } {
+    const shown = shownQueue();
+    const report = shown.find((r) => r.id === id);
     if (!snapshot || !report) return { removed: [] };
     // A report that's waiting to be sent can't be taken out from under a run that is sending the queue.
-    if (replaying && (report.status === "queued" || report.status === "sending")) return { removed: [] };
-    const out = discardReports(snapshot, queue, id);
+    if (replaying && (report.status === "queued" || report.status === "sending")) {
+      return { removed: [], refused: BEING_SENT };
+    }
+    const out = discardReports(snapshot, shown, id);
     const gone = new Set(out.removed.map((r) => r.id));
     gone.forEach((g) => discardedDuringReplay.add(g));
-    queue = out.queue;
+    queue = queue.filter((r) => !gone.has(r.id));
     // A resolved Conflict frees the reports it held: check them against fresh server state, then send.
     if (report.status === "conflict") needsRecheck = true;
     recompute();
@@ -565,7 +592,7 @@ export function createOfflineStore(deps: OfflineDeps) {
     previewEdit: (id: string, result: QueuedResult) =>
       snapshot ? previewEdit(snapshot, queue, id, result) : [],
     edit,
-    previewDiscard: (id: string) => (snapshot ? previewDiscard(snapshot, queue, id) : []),
+    previewDiscard: (id: string) => (snapshot ? previewDiscard(snapshot, shownQueue(), id) : []),
     discard,
     correctionSaved,
     requestCorrection(reportId: string) {

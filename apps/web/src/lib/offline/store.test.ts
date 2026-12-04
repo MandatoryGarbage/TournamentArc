@@ -76,6 +76,46 @@ describe("loading", () => {
     expect(store.getState().projection).toBeNull();
   });
 
+  function failingLoad(first: OperationFailure) {
+    const server = new FakeServer(makeSnapshot({ seeds: 8 }));
+    const loadSnapshot = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: first })
+      .mockImplementation(async () => ({ ok: true, value: server.fetch() }));
+    const store = createOfflineStore({
+      tournamentId: "t1",
+      loadSnapshot,
+      send: server.send,
+      loadMatch: server.loadMatch,
+      isOnline: () => true,
+      random: () => 0,
+    });
+    store.reportConnection("live");
+    return { store, loadSnapshot };
+  }
+
+  it("retries a failed first load on the backoff, whatever the failure", async () => {
+    const { store, loadSnapshot } = failingLoad({ kind: "UnexpectedError" });
+    await store.load();
+    expect(store.getState().enabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await store.idle();
+    expect(loadSnapshot).toHaveBeenCalledTimes(2);
+    expect(store.getState().enabled).toBe(true);
+  });
+
+  it.each([
+    { kind: "ForbiddenError", required: "ORGANIZER" },
+    { kind: "SignedOutError" },
+    { kind: "NotFoundError", entity: "Tournament", id: "t1" },
+  ] as OperationFailure[])("stays inert, without retrying, after $kind", async (failure) => {
+    const { store, loadSnapshot } = failingLoad(failure);
+    await store.load();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(loadSnapshot).toHaveBeenCalledTimes(1);
+    expect(store.getState().enabled).toBe(false);
+  });
+
   it("holds the snapshot and an empty projection", async () => {
     const { store } = await setup();
     const s = store.getState();
@@ -182,19 +222,43 @@ describe("entering a report: queue or send", () => {
     expect(store.getState().queue).toEqual([]);
   });
 
-  it("shows an invalid Score at once when offline and never queues it", async () => {
+  it("shows an invalid Score at once when offline and never queues it, as a local rejection", async () => {
     const { store, report } = await setup();
     goOffline(store);
     const outcome = await report(winnersAt(1, 1), played(1, 1));
-    expect(outcome).toMatchObject({ kind: "rejected", error: { kind: "RuleViolationError" } });
+    expect(outcome).toMatchObject({
+      kind: "rejected",
+      error: { kind: "LocalRejection", reason: "invalidScore" },
+    });
     expect(store.getState().queue).toEqual([]);
   });
 
-  it("refuses to queue a Match that isn't Ready", async () => {
+  it("refuses to queue a Match that isn't Ready, as not ready", async () => {
     const { store, id } = await setup();
     goOffline(store);
     const outcome = await store.submitReport({ matchId: id(winnersAt(2, 1)), result: aWins, version: 1 });
-    expect(outcome.kind).toBe("rejected");
+    expect(outcome).toMatchObject({
+      kind: "rejected",
+      error: { kind: "LocalRejection", reason: "notReady" },
+    });
+  });
+
+  it("refuses a DQ of someone who isn't in the Match, as not in the Match", async () => {
+    const { store, id } = await setup();
+    goOffline(store);
+    const outcome = await store.submitReport({
+      matchId: id(winnersAt(1, 1)),
+      // A seeded Participant, but of another Match.
+      result: {
+        outcome: "DQ",
+        dqParticipantId: rowAt(store.getState().snapshot!.matches, winnersAt(1, 2)).participantAId!,
+      },
+      version: 1,
+    });
+    expect(outcome).toMatchObject({
+      kind: "rejected",
+      error: { kind: "LocalRejection", reason: "notInMatch" },
+    });
   });
 
   it("queues a DQ the same way", async () => {
@@ -262,6 +326,25 @@ describe("live events and resyncs", () => {
     expect(rowAt(store.getState().snapshot!.matches, winnersAt(1, 2)).status).toBe("COMPLETED");
     expect(store.getState().queue).toEqual([]);
     expect(server.at(winnersAt(1, 1)).status).toBe("COMPLETED");
+  });
+
+  it("does not send on a stale snapshot when the refetch fails: it waits for the retry, which reads first", async () => {
+    const { store, server, loadSnapshot, report } = await setup();
+    goOffline(store);
+    await report(winnersAt(1, 1));
+    loadSnapshot.mockRejectedValueOnce(new Error("offline"));
+    store.reportConnection("live");
+    store.reportResync();
+    await store.idle();
+    expect(server.calls).toHaveLength(0);
+    expect(store.getState().queue.map((r) => r.status)).toEqual(["queued"]);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await store.idle();
+    // The retry read the snapshot again, then sent on top of it.
+    expect(loadSnapshot).toHaveBeenCalledTimes(3);
+    expect(server.calls).toHaveLength(1);
+    expect(store.getState().queue).toEqual([]);
   });
 
   it("reads the snapshot again for events that aren't about Matches", async () => {
@@ -567,6 +650,61 @@ describe("conflicts, edit and discard", () => {
     expect(store.getState().queue).toHaveLength(2);
     expect(store.getState().queue[0]!.result).toEqual(bWins);
     expect(store.edit(first!.id, played(1, 1)).ok).toBe(false);
+  });
+
+  describe("while a run is sending", () => {
+    /** Two reports; the first fails with a Conflict, and the second's send is held open until `release`. */
+    async function midRun() {
+      const ctx = await setup();
+      goOffline(ctx.store);
+      await ctx.report(winnersAt(1, 1));
+      await ctx.report(winnersAt(1, 2));
+      ctx.server.faults.push({
+        before: { kind: "RuleViolationError", rule: "INVALID_SCORE", message: "No." },
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let calls = 0;
+      ctx.send.mockImplementation(async (input) => {
+        if (++calls === 2) await gate;
+        return ctx.server.send(input);
+      });
+      ctx.store.reportConnection("live");
+      ctx.store.reportResync();
+      await vi.waitFor(() => expect(Object.values(statuses(ctx.store))).toContain("sending"));
+      return { ...ctx, release };
+    }
+
+    it("discards a report the list shows as a Conflict, and it is neither sent nor put back", async () => {
+      const ctx = await midRun();
+      const [first, second] = ctx.store.getState().queue;
+      expect(ctx.store.getState().replaying).toBe(true);
+      expect([first!.status, second!.status]).toEqual(["conflict", "sending"]);
+
+      const out = ctx.store.discard(first!.id);
+      expect(out.refused).toBeUndefined();
+      expect(out.removed.map((r) => r.id)).toEqual([first!.id]);
+      expect(ctx.store.getState().queue.map((r) => r.id)).toEqual([second!.id]);
+
+      ctx.release();
+      await ctx.store.idle();
+      expect(ctx.store.getState().queue).toEqual([]);
+      // One attempt at the first report (the Conflict) and the second's send; never a resend.
+      expect(ctx.server.calls).toHaveLength(2);
+    });
+
+    it("refuses, with a reason, to discard a report that is being sent", async () => {
+      const ctx = await midRun();
+      const sending = ctx.store.getState().queue.find((r) => r.status === "sending")!;
+      const out = ctx.store.discard(sending.id);
+      expect(out.removed).toEqual([]);
+      expect(out.refused).toBe("Reports are being sent. Try again in a moment.");
+      expect(ctx.store.edit(sending.id, bWins)).toMatchObject({ ok: false, message: out.refused });
+      ctx.release();
+      await ctx.store.idle();
+      // The second was sent; the first stays a Conflict for the Organizer to resolve.
+      expect(ctx.store.getState().queue.map((r) => r.status)).toEqual(["conflict"]);
+    });
   });
 
   it("discards a report with the reports that depend on it", async () => {

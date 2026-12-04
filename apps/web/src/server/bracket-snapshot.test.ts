@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { snapshotRoundKey } from "@/lib/offline/types";
 import { bracketSnapshot } from "./bracket-snapshot";
-import { ForbiddenError, NotFoundError } from "./errors";
+import { ForbiddenError, InvalidInputError, NotFoundError } from "./errors";
 import { reportResult } from "./matches";
 import { db } from "./testing/db";
 import { setUpSeeded, setUpStartedStage } from "./testing/fixtures";
@@ -157,5 +157,20 @@ describe("bracketSnapshot", () => {
     );
 
     expect(JSON.parse(JSON.stringify(after))).toEqual(after);
+  });
+});
+
+describe("bracketSnapshot input", () => {
+  it("rejects a malformed Tournament id", async () => {
+    const { organizer } = await setUpStartedStage({
+      format: "SINGLE_ELIMINATION",
+      count: 4,
+      stages: [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 3 }],
+    });
+    for (const tournamentId of ["", { not: "" }, undefined, 3]) {
+      await expect(bracketSnapshot(db, organizer.id, { tournamentId } as never)).rejects.toBeInstanceOf(
+        InvalidInputError,
+      );
+    }
   });
 });

@@ -1,3 +1,4 @@
+import type { LocalRejectionReason } from "@/lib/operations/result";
 import { winnerOfQueued } from "./engine-state";
 import { bySeq, dependentsOf, projectQueue, reportDependencies } from "./project";
 import type { BracketSnapshot, QueuedReport, QueuedResult } from "./types";
@@ -7,7 +8,9 @@ import type { BracketSnapshot, QueuedReport, QueuedResult } from "./types";
 // affected, so the UI can show the confirm first and apply it after.
 
 /** A report as the UI enters it, before the queue gives it an id and a place in the order. */
-export type NewReport = Omit<QueuedReport, "id" | "seq" | "status" | "conflictReason"> & { id?: string };
+export type NewReport = Omit<QueuedReport, "id" | "seq" | "status" | "conflictReason" | "rejection"> & {
+  id?: string;
+};
 
 /** The report goes at the end of the queue as `queued`. `seq` is strictly increasing. */
 export function enqueue(queue: readonly QueuedReport[], report: NewReport): QueuedReport[] {
@@ -24,10 +27,12 @@ export function checkReport(
   snapshot: BracketSnapshot,
   queue: readonly QueuedReport[],
   report: NewReport,
-): { ok: true } | { ok: false; message: string } {
+): { ok: true } | { ok: false; reason: LocalRejectionReason; message: string } {
   const next = enqueue(queue, report);
   const added = projectQueue(snapshot, next).queue.find((r) => r.seq === next[next.length - 1]!.seq);
-  if (added && added.status !== "queued") return { ok: false, message: added.conflictReason ?? "" };
+  if (added && added.status !== "queued") {
+    return { ok: false, reason: added.rejection ?? "notReady", message: added.conflictReason ?? "" };
+  }
   return { ok: true };
 }
 

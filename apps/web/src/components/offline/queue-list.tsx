@@ -136,6 +136,8 @@ export function QueueList({ open, onClose }: { open: boolean; onClose: () => voi
   const router = useRouter();
   const pathname = usePathname();
   const [action, setAction] = useState<Action | null>(null);
+  // Why the last Discard or confirmed Edit did nothing, shown on that row instead of closing silently.
+  const [refusal, setRefusal] = useState<{ id: string; message: string } | null>(null);
   const snapshot = offline?.snapshot ?? null;
   if (!offline || !snapshot) return null;
 
@@ -187,6 +189,11 @@ export function QueueList({ open, onClose }: { open: boolean; onClose: () => voi
                 {report.conflictReason && (report.status === "conflict" || report.status === "blocked") && (
                   <p className="text-destructive">{report.conflictReason}</p>
                 )}
+                {refusal?.id === report.id && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {refusal.message}
+                  </p>
+                )}
                 {!mine && (
                   <div className="flex flex-wrap gap-2">
                     {editable && (
@@ -220,13 +227,14 @@ export function QueueList({ open, onClose }: { open: boolean; onClose: () => voi
                         size="sm"
                         variant="ghost"
                         aria-label={`Discard ${matchName(snapshot, report)}`}
-                        onClick={() =>
+                        onClick={() => {
+                          setRefusal(null);
                           setAction({
                             kind: "confirmDiscard",
                             id: report.id,
                             dependents: offline.previewDiscard(report.id),
-                          })
-                        }
+                          });
+                        }}
                       >
                         Discard
                       </Button>
@@ -254,7 +262,13 @@ export function QueueList({ open, onClose }: { open: boolean; onClose: () => voi
                         type="button"
                         size="sm"
                         onClick={() => {
-                          offline.edit(report.id, mine.result);
+                          const outcome = offline.edit(report.id, mine.result);
+                          if (!outcome.ok) {
+                            setRefusal({
+                              id: report.id,
+                              message: outcome.message || "That result can't be used.",
+                            });
+                          }
                           setAction(null);
                         }}
                       >
@@ -284,7 +298,9 @@ export function QueueList({ open, onClose }: { open: boolean; onClose: () => voi
                         size="sm"
                         variant="destructive"
                         onClick={() => {
-                          offline.discard(report.id);
+                          const outcome = offline.discard(report.id);
+                          // A run started since the dialog opened and is sending this report: say so.
+                          if (outcome.refused) setRefusal({ id: report.id, message: outcome.refused });
                           setAction(null);
                         }}
                       >

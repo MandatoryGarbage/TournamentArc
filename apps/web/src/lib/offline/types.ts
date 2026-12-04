@@ -1,6 +1,6 @@
 import type { MatchPosition, RunningTournament } from "@tournamentarc/bracket-engine";
 import type { LiveMatch } from "@tournamentarc/shared";
-import type { OperationFailure } from "@/lib/operations/result";
+import type { LocalRejectionReason, OperationFailure } from "@/lib/operations/result";
 
 // Offline reporting (ui-core spec §6.9, ADR-0003, CONTEXT.md "Queued report", "Provisional").
 // The shared contract between the server snapshot, the pure queue core (projection, edits, replay)
@@ -78,6 +78,8 @@ export interface QueuedReport {
   status: QueuedReportStatus;
   /** For a Conflict: the server's message, or why it no longer fits (spec §6.7 notice). */
   conflictReason?: string;
+  /** Set with `conflictReason` when the projection held the report: which check it failed, so a refused new report needs no message parsing. */
+  rejection?: LocalRejectionReason;
 }
 
 /** What a queued-report Server Action returns: every Match the report wrote, with new versions. */

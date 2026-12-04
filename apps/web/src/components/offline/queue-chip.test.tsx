@@ -266,6 +266,26 @@ describe("the queue list", () => {
     expect(chip()).toHaveAccessibleName(/^1 not sent/);
   });
 
+  it("says why when a discard is refused because the report is being sent, instead of closing silently", async () => {
+    const ctx = setup();
+    await queueChain(ctx);
+    const dialog = await openList(ctx.user);
+    // Confirm on the last report, then let a run start that holds every send open.
+    const discards = within(dialog).getAllByRole("button", { name: /^Discard / });
+    await ctx.user.click(discards[discards.length - 1]!);
+    const confirm = within(dialog).getByRole("alertdialog", { name: "Confirm discard" });
+    h.send.mockImplementation(() => new Promise(() => {}));
+    act(() => ctx.socket.connect());
+    await waitFor(() => expect(within(dialog).getByText("Sending")).toBeInTheDocument());
+
+    await ctx.user.click(within(confirm).getByRole("button", { name: "Discard" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Reports are being sent. Try again in a moment.",
+    );
+    expect(within(dialog).queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(3);
+  });
+
   it("a Conflict shows its reason, holds its dependents and offers Correct instead", async () => {
     const ctx = setup();
     await queueChain(ctx);

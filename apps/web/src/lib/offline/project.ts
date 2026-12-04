@@ -2,6 +2,7 @@ import {
   reportResult,
   tournamentProgress,
   type MatchSource,
+  type ProgressionProblemCode,
   type MatchState,
   type ReportedResult,
   type TournamentMatch,
@@ -17,6 +18,7 @@ import {
   toReportedResult,
   withState,
 } from "./engine-state";
+import type { LocalRejectionReason } from "@/lib/operations/result";
 import type { BracketSnapshot, QueuedReport } from "./types";
 
 // Projection (ui-core §6.9, ADR-0003): the bracket engine's `reportResult` run in the browser over
@@ -31,6 +33,23 @@ export const BLOCKED_BY_CONFLICT = "Waiting for an earlier report that has a con
 
 /** Statuses of reports the projection doesn't apply: they wait for the Organizer or for access. */
 const HELD: ReadonlySet<QueuedReport["status"]> = new Set(["conflict", "blocked", "notAllowed"]);
+
+/** The engine's rejection codes, in the terms a refused report is shown in. */
+const engineReasons: Record<ProgressionProblemCode, LocalRejectionReason> = {
+  invalidScore: "invalidScore",
+  notInMatch: "notInMatch",
+  // The rest all mean the Match can't take a result on this projection.
+  unknownStage: "notReady",
+  stageStarted: "notReady",
+  previousStageNotComplete: "notReady",
+  unknownMatch: "notReady",
+  matchNotReady: "notReady",
+};
+
+interface Refusal {
+  reason: LocalRejectionReason;
+  message: string;
+}
 
 export const bySeq = (a: QueuedReport, b: QueuedReport): number => a.seq - b.seq;
 
@@ -161,32 +180,41 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
   const settled = new Map<string, QueuedReport>();
   const satisfied: string[] = [];
 
-  const hold = (r: QueuedReport, status: "conflict" | "blocked", conflictReason: string) => {
+  const hold = (
+    r: QueuedReport,
+    status: "conflict" | "blocked",
+    conflictReason: string,
+    rejection: LocalRejectionReason,
+  ) => {
     held.add(r.id);
-    settled.set(r.id, { ...r, status, conflictReason });
+    settled.set(r.id, { ...r, status, conflictReason, rejection });
   };
 
-  /** Why `r` can't be applied to the current projection, or null after applying it. */
-  const apply = (r: QueuedReport): string | "satisfied" | null => {
+  /** Why `r` can't be applied to the current projection, `"satisfied"`, or null after applying it. */
+  const apply = (r: QueuedReport): Refusal | "satisfied" | null => {
     const k = positionKey(r.position);
     const at = states.findIndex((s) => positionKey(s.position) === k);
     const match = states[at];
     const a = index.seedOf(r.participantAId);
     const b = index.seedOf(r.participantBId);
-    if (!match || a === undefined || b === undefined) return CHANGED_SINCE_QUEUED;
+    if (!match || a === undefined || b === undefined) {
+      return { reason: "notReady", message: CHANGED_SINCE_QUEUED };
+    }
     const reported = toReportedResult(r.result, index);
     const server = baseByKey.get(k);
     if (server?.status === "completed" && server.participantA === a && server.participantB === b) {
       if (resultAgrees(server, reported)) return "satisfied";
     }
     if (match.participantA !== a || match.participantB !== b) {
-      return `${CHANGED_SINCE_QUEUED} It has different Participants now.`;
+      return { reason: "notReady", message: `${CHANGED_SINCE_QUEUED} It has different Participants now.` };
     }
     if (match.status !== "ready" && match.status !== "inProgress") {
-      return `${CHANGED_SINCE_QUEUED} It can't take a result any more.`;
+      return { reason: "notReady", message: `${CHANGED_SINCE_QUEUED} It can't take a result any more.` };
     }
     const progression = reportResult(running, states, r.position, reported);
-    if (progression.status === "rejected") return progression.message;
+    if (progression.status === "rejected") {
+      return { reason: engineReasons[progression.code], message: progression.message };
+    }
     states = progression.matches;
     return null;
   };
@@ -198,7 +226,7 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
       continue;
     }
     if ((dependsOn.get(r.id) ?? []).some((d) => held.has(d))) {
-      hold(r, "blocked", BLOCKED_BY_CONFLICT);
+      hold(r, "blocked", BLOCKED_BY_CONFLICT, "blocked");
       continue;
     }
     const verdict = apply(r);
@@ -207,7 +235,7 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
     else if (verdict === "satisfied") {
       satisfied.push(r.id);
       settled.set(r.id, stripReason(r));
-    } else hold(r, "conflict", verdict);
+    } else hold(r, "conflict", verdict.message, verdict.reason);
   }
 
   // Projected rows: unchanged Matches are the snapshot's own objects.
@@ -248,7 +276,7 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
 }
 
 function stripReason(r: QueuedReport): QueuedReport {
-  const { conflictReason: _dropped, ...rest } = r;
+  const { conflictReason: _dropped, rejection: _code, ...rest } = r;
   return rest;
 }
 

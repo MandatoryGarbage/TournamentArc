@@ -232,3 +232,52 @@ describe("loadMatchAction", () => {
     });
   });
 });
+
+// The actions take whatever the browser sends, so each one checks its input before it does anything.
+describe("input validation", () => {
+  const invalid = { ok: false, error: { kind: "InvalidInputError" } };
+
+  it("rejects malformed ids on the reads, including an object that would become a Prisma filter", async () => {
+    const { target, input } = await setUp();
+    for (const matchId of [{ not: "" }, "", 7, undefined]) {
+      expect(await loadMatchAction({ tournamentId: input.tournamentId, matchId } as never)).toMatchObject(
+        invalid,
+      );
+    }
+    for (const tournamentId of [{ not: "" }, "", null]) {
+      expect(await loadMatchAction({ tournamentId, matchId: target.id } as never)).toMatchObject(invalid);
+      expect(await loadBracketSnapshotAction({ tournamentId } as never)).toMatchObject(invalid);
+    }
+    expect(await loadBracketSnapshotAction(undefined as never)).toMatchObject(invalid);
+  });
+
+  it("rejects a bad slug and a malformed result before sending anything", async () => {
+    const { target, input } = await setUp();
+    const good = { ...input, version: target.version, result: played };
+    const results = [
+      { outcome: "PLAYED", scoreA: -1, scoreB: 0 },
+      { outcome: "PLAYED", scoreA: 1.5, scoreB: 0 },
+      { outcome: "PLAYED", scoreA: "3", scoreB: 0 },
+      { outcome: "PLAYED", scoreA: 3 },
+      { outcome: "DQ" },
+      { outcome: "DQ", dqParticipantId: "" },
+      { outcome: "FORFEIT", scoreA: 3, scoreB: 0 },
+      null,
+    ];
+    for (const result of results) {
+      expect(await sendQueuedReportAction({ ...good, result } as never)).toMatchObject(invalid);
+    }
+    for (const slug of ["../../admin", "Not A Slug", "", "a//b", { x: 1 }]) {
+      expect(await sendQueuedReportAction({ ...good, slug } as never)).toMatchObject(invalid);
+    }
+    for (const matchId of [{ not: "" }, ""]) {
+      expect(await sendQueuedReportAction({ ...good, matchId } as never)).toMatchObject(invalid);
+    }
+    expect(await sendQueuedReportAction({ ...good, version: -1 })).toMatchObject(invalid);
+
+    // Nothing was sent or revalidated, and a valid one still goes through.
+    expect((await db.match.findUniqueOrThrow({ where: { id: target.id } })).version).toBe(target.version);
+    expect(revalidated).not.toContain("/t/../../admin/manage");
+    expect(await sendQueuedReportAction(good)).toMatchObject({ ok: true });
+  });
+});

@@ -1,9 +1,10 @@
 import { roundName, type BracketSide as EngineSide } from "@tournamentarc/bracket-engine";
+import { bracketSnapshotInput, type BracketSnapshotInput } from "@tournamentarc/shared";
 import { snapshotRoundKey, type BracketSnapshot } from "@/lib/offline/types";
 import { loadBracket } from "./bracket-state";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { toLiveMatch } from "./live-updates";
-import type { Db } from "./operation";
+import { parseInput, type Db } from "./operation";
 import { roundNaming } from "./round-names";
 
 const storedSide = { winners: "WINNERS", losers: "LOSERS", grandFinals: "GRAND_FINALS" } as const;
@@ -24,9 +25,9 @@ const snapshot = { isolationLevel: "RepeatableRead" } as const;
 export async function bracketSnapshot(
   db: Db,
   actingUserId: string,
-  input: { tournamentId: string },
+  input: BracketSnapshotInput,
 ): Promise<BracketSnapshot | null> {
-  const { tournamentId } = input;
+  const { tournamentId } = parseInput(bracketSnapshotInput, input);
   return db.$transaction(async (tx) => {
     const tournament = await tx.tournament.findUnique({
       where: { id: tournamentId },
