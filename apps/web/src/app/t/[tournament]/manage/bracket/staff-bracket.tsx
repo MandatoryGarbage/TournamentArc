@@ -1,6 +1,8 @@
 import type { Role } from "@tournamentarc/db";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { Badge } from "@/components/ui/badge";
+import { ProvisionalPool } from "@/components/offline/provisional-pool";
+import { StageBoundaryNotice } from "@/components/offline/stage-boundary-notice";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { poolName } from "../../pool-grid";
 import { statusNames } from "../../tournament-view";
@@ -43,6 +45,7 @@ export function StaffBracket({
   return (
     <div className="flex flex-col gap-8">
       <LiveIndicator className="self-start" />
+      <StageBoundaryNotice />
       {page.stages.map((stage) => (
         <section key={stage.stageId} aria-label={stage.name} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -64,6 +67,7 @@ export function StaffBracket({
           {stage.pools.map((pool) => (
             <div key={pool.poolId} className="flex flex-col gap-2">
               {stage.pools.length > 1 && <h3 className="font-medium">{poolName(pool)}</h3>}
+              <ProvisionalPool poolId={pool.poolId} complete={pool.complete} />
               <MatchBracket
                 {...bracket}
                 staff

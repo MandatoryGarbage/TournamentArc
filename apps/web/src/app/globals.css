@@ -109,6 +109,18 @@
   }
 }
 
+/* Provisional state (ui-core spec §6.9): drawn from Queued reports, not sent yet. A dashed border and diagonal
+   stripes, from theme tokens so it reads in light and dark. Always paired with a "Not sent" badge. */
+.provisional-surface {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--foreground) 45%, transparent);
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 7px,
+    color-mix(in oklab, var(--muted-foreground) 16%, transparent) 7px 8px
+  );
+}
+
 /* A Match that just became Ready slides into the Match queue (ui-core spec §6.1). */
 @keyframes queue-slide-in {
   from {

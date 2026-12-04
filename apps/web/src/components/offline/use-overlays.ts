@@ -1,0 +1,68 @@
+"use client";
+
+import type { MatchState } from "@tournamentarc/bracket-engine";
+import type { MatchQueueRow } from "@tournamentarc/shared";
+import { useEffect, useMemo } from "react";
+import {
+  overlayBracketMatches,
+  overlayMatchRefs,
+  overlayQueueRows,
+  poolCompletion,
+  type BracketMatchRef,
+  type BracketOverlay,
+  type QueueRowData,
+} from "@/lib/offline/overlay";
+import { useOfflineReporting } from "./offline-reporting";
+
+// Thin hooks over lib/offline/overlay.ts. Each is the identity outside the `manage` layout, while
+// the feature is inert and while the queue is empty.
+
+/** The Match queue's rows with Queued reports applied (spec §6.9 "Provisional state"). */
+export function useQueueRows(rows: MatchQueueRow[]): QueueRowData[] {
+  const offline = useOfflineReporting();
+  const snapshot = offline?.snapshot ?? null;
+  const projection = offline?.projection ?? null;
+  return useMemo(() => overlayQueueRows(rows, snapshot, projection), [rows, snapshot, projection]);
+}
+
+const none: ReadonlySet<string> = new Set();
+
+/** The staff Bracket's Match states with Queued reports applied, and which of them are Provisional. */
+export function useBracketOverlay(matches: readonly MatchState[]): BracketOverlay {
+  const offline = useOfflineReporting();
+  const snapshot = offline?.snapshot ?? null;
+  const projection = offline?.projection ?? null;
+  return useMemo(
+    () => (offline ? overlayBracketMatches(matches, snapshot, projection) : { matches, provisional: none }),
+    [offline, matches, snapshot, projection],
+  );
+}
+
+/** The Bracket's Match refs (id, position, version) plus Matches only the projection has. */
+export function useMatchRefs<T extends BracketMatchRef>(
+  stored: readonly T[],
+): readonly (T | BracketMatchRef)[] {
+  const projection = useOfflineReporting()?.projection ?? null;
+  return useMemo(() => overlayMatchRefs(stored, projection), [stored, projection]);
+}
+
+/** A Pool's completion with Queued reports applied. */
+export function usePoolCompletion(poolId: string, serverComplete: boolean) {
+  const projection = useOfflineReporting()?.projection ?? null;
+  return poolCompletion(poolId, serverComplete, projection);
+}
+
+/**
+ * "Correct instead?" on a Conflict asks the screen to open the Match's panel, where the normal
+ * online correction runs. The screen that owns the panel calls this with what opens it.
+ */
+export function useOpenMatchOnCorrection(open: (matchId: string) => void) {
+  const offline = useOfflineReporting();
+  const request = offline?.correctionRequest ?? null;
+  const clear = offline?.clearCorrectionRequest;
+  useEffect(() => {
+    if (!request || !clear) return;
+    open(request.matchId);
+    clear();
+  }, [request, clear, open]);
+}

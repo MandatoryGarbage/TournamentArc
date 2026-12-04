@@ -54,6 +54,12 @@ export interface BracketData {
    * without a name here is called "Stage N".
    */
   stageNames?: readonly string[];
+  /**
+   * `positionKey`s of Matches whose state comes from Queued reports (offline reporting, ui-core
+   * §6.9): drawn as Provisional. Their results never fill a Qualifier slot, and a later Stage's
+   * Match is never filled from them. None unless given.
+   */
+  provisional?: ReadonlySet<string>;
 }
 
 export interface BracketProps extends BracketData {

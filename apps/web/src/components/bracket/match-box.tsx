@@ -89,6 +89,11 @@ function MatchBox({
       <EntryRow entry={a} />
       <span aria-hidden className="block h-px bg-border" />
       <EntryRow entry={b} />
+      {node.provisional && (
+        <span className="absolute -top-2.5 left-2 rounded-full border border-dashed bg-background px-1.5 text-[10px] leading-4 font-semibold text-foreground uppercase">
+          not sent
+        </span>
+      )}
       {onNow && (
         <span className="absolute -top-2.5 right-2 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground uppercase">
           on now
@@ -98,6 +103,8 @@ function MatchBox({
   );
   const boxClass = cn(
     "relative flex size-full flex-col justify-center rounded-md border bg-card text-left text-card-foreground shadow-xs",
+    // Decided by a Queued report, not the server (offline reporting): drawn differently from a confirmed result.
+    node.provisional && "provisional-surface",
     // Projected (assumes Seeds win): dashed, unlike any reported or provisional result.
     node.projected && "border-dashed border-muted-foreground/60 shadow-none",
     onNow && "border-primary ring-1 ring-primary",
@@ -108,6 +115,7 @@ function MatchBox({
       <button
         type="button"
         aria-label={label}
+        data-provisional={node.provisional || undefined}
         className={cn(
           boxClass,
           "cursor-pointer outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
@@ -119,7 +127,12 @@ function MatchBox({
     );
   }
   return (
-    <div role="group" aria-label={label} className={boxClass}>
+    <div
+      role="group"
+      aria-label={label}
+      data-provisional={node.provisional || undefined}
+      className={boxClass}
+    >
       {content}
     </div>
   );

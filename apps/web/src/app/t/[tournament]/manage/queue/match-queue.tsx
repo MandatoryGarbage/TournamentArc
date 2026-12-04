@@ -1,15 +1,15 @@
 "use client";
 
-import type { MatchQueueRow } from "@tournamentarc/shared";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import type { QueueRowData } from "@/lib/offline/overlay";
 import { QueueRow } from "./queue-row";
 
 export const POOL_FILTER_KEY = "tournamentarc:queue-pool:";
 const ALL = "all";
 
 export interface MatchQueueProps {
-  rows: MatchQueueRow[];
+  rows: QueueRowData[];
   tournamentId: string;
   slug: string;
   /** Epoch ms when the server rendered, so the first paint and the server agree on the timers. */
@@ -67,7 +67,7 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
   const [previous, setPrevious] = useState(rows);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [held, setHeld] = useState<ReadonlyMap<string, MatchQueueRow>>(new Map());
+  const [held, setHeld] = useState<ReadonlyMap<string, QueueRowData>>(new Map());
   const setOpen = (matchId: string, open: boolean) => {
     setExpanded((e) => {
       if (e.has(matchId) === open) return e;
@@ -128,7 +128,7 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
   const active = pools.some((p) => p.id === filter) ? filter : ALL;
   const shown = active === ALL ? visible : visible.filter((r) => r.poolId === active);
 
-  const list = (title: string, items: MatchQueueRow[]) =>
+  const list = (title: string, items: QueueRowData[]) =>
     items.length > 0 && (
       <section aria-label={title} className="space-y-2">
         <h2 className="text-sm font-medium text-muted-foreground">

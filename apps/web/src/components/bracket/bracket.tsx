@@ -28,7 +28,7 @@ export function Bracket({
   ...data
 }: BracketProps) {
   const sectionKey = section.kind === "bracket" ? "bracket" : `${section.stage}:${section.pool}`;
-  const { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames } = data;
+  const { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, provisional } = data;
   // Off on every load, and never remembered (issue #132).
   const [showProjected, setShowProjected] = useState(false);
   const projection = useMemo(() => {
@@ -43,13 +43,24 @@ export function Bracket({
   const view = useMemo(
     () =>
       bracketView(
-        { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames },
+        { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, provisional },
         section,
         projection,
       ),
     // `section` is an object literal at most call sites, so depend on what it says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, sectionKey, projection],
+    [
+      layout,
+      matches,
+      participants,
+      reset,
+      stageNames,
+      nameRoundsFrom,
+      roundNames,
+      provisional,
+      sectionKey,
+      projection,
+    ],
   );
   const choice = useBracketViewChoice();
   const id = useId();

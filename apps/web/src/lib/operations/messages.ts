@@ -24,6 +24,7 @@ export function failureMessage(failure: OperationFailure): string {
     case "StaleMatchVersionError":
       return "This Match has changed since you opened it, most likely because another Organizer got there first. Check it and decide again.";
     case "RuleViolationError":
+    case "LocalRejection":
       return failure.message;
     case "WinnerChangeNotConfirmedError":
       return `Changing the winner clears ${plural(failure.clears.length, "later Match", "later Matches")}. Check them and confirm to go ahead.`;
