@@ -7,7 +7,16 @@ import tseslint from "typescript-eslint";
 const webFiles = ["apps/web/**/*.{js,jsx,ts,tsx,mjs}"];
 
 export default defineConfig([
-  globalIgnores(["**/node_modules/**", "**/.next/**", "**/dist/**", "**/.turbo/**", "**/generated/**"]),
+  globalIgnores([
+    "**/node_modules/**",
+    "**/.next/**",
+    "**/.next-e2e/**",
+    "**/test-results/**",
+    "**/playwright-report/**",
+    "**/dist/**",
+    "**/.turbo/**",
+    "**/generated/**",
+  ]),
 
   // Everything except the Next.js app: plain TypeScript rules.
   {

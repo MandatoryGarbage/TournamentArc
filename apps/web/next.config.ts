@@ -17,6 +17,9 @@ const devHosts = (process.env.DEV_ALLOWED_ORIGINS ?? "")
   .map((origin) => new URL(origin).hostname);
 
 const nextConfig: NextConfig = {
+  // The end-to-end run builds into its own directory (see playwright.config.ts), so it can run next
+  // to `pnpm dev`.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: devHosts,
   // Workspace packages ship TypeScript source, so Next compiles them.
   transpilePackages: ["@tournamentarc/bracket-engine", "@tournamentarc/shared"],

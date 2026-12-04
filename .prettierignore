@@ -1,5 +1,8 @@
 pnpm-lock.yaml
 **/generated/**
 **/.next/**
+**/.next-e2e/**
+**/test-results/**
+**/playwright-report/**
 **/dist/**
 **/.turbo/**

@@ -9,6 +9,7 @@ import type { LiveSocket } from "@/lib/live/connection";
 import type { LivePageData } from "@/lib/live/page-data";
 import { useLiveTournament } from "@/lib/live/use-live-tournament";
 import { changedMatches, noteMatch, noteRead, readIsBehind, type MatchVersions } from "@/lib/live/versions";
+import { useLiveBridge } from "@/components/offline/live-bridge";
 import { LiveContext } from "./live-context";
 
 /** How long a changed Match flashes. */
@@ -49,20 +50,32 @@ export function LiveTournament({
   const enabled = page.status !== "DRAFT";
 
   const seen = useRef<MatchVersions>(new Map());
+  // Inside `manage` the offline-reporting provider hears the connection, each event and each resync.
+  const bridge = useLiveBridge();
 
   // Refreshing: one at a time, with one more queued if something arrives meanwhile.
   const [refreshing, startRefresh] = useTransition();
   const running = useRef(false);
   const queued = useRef(false);
   const catchUps = useRef(0);
+  // A refresh wanted while the bridge said not to start one (below); it runs once that's safe.
+  const owed = useRef(false);
   const refresh = useCallback(() => {
+    // Inside `manage` no refresh starts while offline, Reconnecting or replaying the queue. Next treats
+    // a failed RSC fetch (fetchServerResponse's catch) as an MPA navigation: the browser lands on its
+    // error page and the Queued reports, which live in page memory only, are gone.
+    if (bridge && !bridge.canRefresh()) {
+      owed.current = true;
+      return;
+    }
+    owed.current = false;
     if (running.current) {
       queued.current = true;
       return;
     }
     running.current = true;
     startRefresh(() => router.refresh());
-  }, [router]);
+  }, [router, bridge]);
   // After every commit that isn't mid-refresh: that refresh is done, so run the queued one.
   useEffect(() => {
     if (refreshing) return;
@@ -79,6 +92,14 @@ export function LiveTournament({
   useEffect(() => {
     refreshRef.current = refresh;
   });
+  // The owed refresh runs as soon as the bridge says it's safe (back Live, replay finished).
+  useEffect(
+    () =>
+      bridge?.onRefreshable(() => {
+        if (owed.current) refreshRef.current();
+      }),
+    [bridge],
+  );
   useEffect(() => {
     if (!readIsBehind(seen.current, page.matches)) catchUps.current = 0;
     else if (catchUps.current++ < maxCatchUps) refreshRef.current();
@@ -103,6 +124,7 @@ export function LiveTournament({
 
   const onEvent = useCallback(
     (event: LiveUpdateEvent) => {
+      bridge?.reportEvent(event);
       if (event.type === "match.updated" && !event.removed) {
         // An older copy than we have: nothing to catch up on.
         if (!noteMatch(seen.current, event.match)) return;
@@ -110,16 +132,27 @@ export function LiveTournament({
       if (event.type === "stage.started") toast(`${event.stage.name} started`);
       refresh();
     },
-    [refresh],
+    [refresh, bridge],
   );
+  const onResync = useCallback(() => {
+    // This refresh covers whatever was owed.
+    owed.current = false;
+    // Joining the room is what makes the state "live"; say so now rather than at the next render.
+    bridge?.reportConnection("live");
+    bridge?.reportResync();
+    refresh();
+  }, [refresh, bridge]);
 
   const state = useLiveTournament({
     tournamentId: page.tournamentId,
     enabled,
     onEvent,
-    onResync: refresh,
+    onResync,
     createSocket,
   });
+  useEffect(() => {
+    if (enabled) bridge?.reportConnection(state);
+  }, [bridge, enabled, state]);
 
   const value = useMemo(() => (enabled ? { state, flashing } : null), [enabled, state, flashing]);
   return <LiveContext value={value}>{children}</LiveContext>;

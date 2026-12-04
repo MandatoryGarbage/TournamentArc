@@ -72,6 +72,24 @@ Admin" is used instead: sign in once with Discord (see below), then run it again
 it first deletes every Tournament whose slug starts with `demo-`, then creates them again. It refuses
 to run when `NODE_ENV` is `production`.
 
+## End-to-end tests
+
+Playwright drives a real Chromium against the app. Prerequisites: `pnpm install`, `pnpm db:up` (Postgres and
+Redis), the root `.env`, and a one-time `pnpm --filter @tournamentarc/web exec playwright install chromium`.
+
+```bash
+pnpm --filter @tournamentarc/web test:e2e                # headless
+pnpm --filter @tournamentarc/web exec playwright test --ui   # or --headed, --debug
+```
+
+It starts its own web app (`next dev` on :3100, built into `apps/web/.next-e2e`) and realtime service
+(:4100), so it runs alongside `pnpm dev`. It reuses servers already on those ports unless `CI` is set. It uses
+the `<DATABASE_URL's database>_e2e` database (or `E2E_DATABASE_URL`, whose name must end in `_e2e`), migrated
+and emptied before each run, never your development data. Tests are in `apps/web/e2e`: `fixtures.ts` creates a
+started Tournament through the real server operations and signs Users in by writing a Session row and cookie
+(no Discord), and `env.ts` holds the ports. It isn't part of `pnpm test`. Reports and traces land in
+`apps/web/test-results` and `playwright-report`.
+
 ## Sign-in with Discord
 
 Signing in uses Discord through [Better Auth](https://www.better-auth.com). Everything else works

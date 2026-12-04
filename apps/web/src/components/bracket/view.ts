@@ -64,6 +64,8 @@ export type NodeView =
       entries: [EntryView, EntryView];
       /** Only with a projection: either Participant is projected. */
       projected?: boolean;
+      /** A Queued report decides this Match (or fed it): its state isn't confirmed by the server. */
+      provisional?: boolean;
     })
   /** The faded "Reset (if needed)" slot. */
   | (Placed & { kind: "resetIfNeeded" })
@@ -108,6 +110,12 @@ export function bracketView(
 ): BracketView {
   const { layout } = data;
   const states = matchStates(data.matches);
+  // Qualifier slots, and Matches that don't exist yet, are filled from confirmed results only.
+  const provisional = data.provisional ?? noPositions;
+  const confirmed =
+    provisional.size === 0
+      ? states
+      : matchStates(data.matches.filter((m) => !provisional.has(positionKey(m.position))));
   const bySeed = new Map(data.participants.map((p) => [p.seed, p]));
   const participant = (seed: number | null): BracketParticipant | null =>
     seed === null ? null : (bySeed.get(seed) ?? { seed, entryName: `Seed ${seed}` });
@@ -141,8 +149,8 @@ export function bracketView(
     const state = states.get(positionKey(m.position)) ?? null;
     const projected = projectedMatches.get(positionKey(m.position)) ?? null;
     const entries: [EntryView, EntryView] = [
-      matchEntry(state, projected, m.participantA, "A", states, participant, placeholder),
-      matchEntry(state, projected, m.participantB, "B", states, participant, placeholder),
+      matchEntry(state, projected, m.participantA, "A", confirmed, participant, placeholder),
+      matchEntry(state, projected, m.participantB, "B", confirmed, participant, placeholder),
     ];
     return {
       kind: "match",
@@ -154,12 +162,13 @@ export function bracketView(
       status: state?.status ?? null,
       entries,
       ...(projection && { projected: entries.some((e) => e.projected) }),
+      ...(provisional.has(positionKey(m.position)) && { provisional: true }),
     };
   };
 
   const stageName = (stage: number) => data.stageNames?.[stage - 1] ?? `Stage ${stage}`;
   const qualifierNode = (slot: QualifierSlot, column: number): NodeView => {
-    let seed = resolveSource(slot.source, states);
+    let seed = resolveSource(slot.source, confirmed);
     let projected = false;
     if (seed === null) {
       const next = projectedMatches.get(positionKey(slot.destination.match));
@@ -275,6 +284,8 @@ export function bracketView(
   }
   return { sides };
 }
+
+const noPositions: ReadonlySet<string> = new Set();
 
 /** The node a winner source is drawn coming from. Losers drop in from another side, so no line. */
 const sourceKey = (source: MatchSource): string[] =>

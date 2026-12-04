@@ -1,21 +1,24 @@
 "use client";
 
-import type { MatchQueueRow } from "@tournamentarc/shared";
 import { ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CorrectResult } from "@/components/match-panel/correct-result";
 import { isStale, MatchChangedNotice, useFreshMatch } from "@/components/match-panel/match-changed";
 import { SaveStatus } from "@/components/save-status";
+import { useOfflineReporting } from "@/components/offline/offline-reporting";
+import { resultText } from "@/components/offline/queue-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { elapsedLabel } from "@/lib/matches/score";
-import { useOperation } from "@/lib/operations/use-operation";
+import type { QueueRowData } from "@/lib/offline/overlay";
+import type { ActionResult } from "@/lib/operations/result";
+import { DEFAULT_TIMEOUT_MS, useOperation } from "@/lib/operations/use-operation";
 import { cn } from "@/lib/utils";
 import { callMatchAction, reportResultAction, uncallMatchAction } from "./actions";
 import { ScoreInput } from "./score-input";
 
 export interface QueueRowProps {
-  row: MatchQueueRow;
+  row: QueueRowData;
   tournamentId: string;
   slug: string;
   /** Epoch ms "now", for the time since called. */
@@ -60,9 +63,44 @@ export function QueueRow({
   const call = useOperation(callMatchAction);
   const uncall = useOperation(uncallMatchAction);
   // The row leaves the queue once the refresh lands, so closing is only a courtesy.
-  const report = useOperation(reportResultAction, { onSaved: () => setOpen(false) });
+  //
+  // Inside `manage`, a report goes through offline reporting (ui-core §6.9): sent, or Queued when
+  // there's no connection or the queue isn't empty. A Queued report isn't confirmed, so it never
+  // shows as "Reported": the row closes and draws as Provisional.
+  const offline = useOfflineReporting();
+  const submit = offline?.submitReport;
+  const [queued, setQueued] = useState(false);
+  const reportAction = useMemo(
+    () =>
+      submit
+        ? async (input: Parameters<typeof reportResultAction>[0]): Promise<ActionResult<void>> => {
+            const outcome = await submit({
+              matchId: input.matchId,
+              version: input.version,
+              result: { outcome: "PLAYED", scoreA: input.scoreA, scoreB: input.scoreB },
+            });
+            setQueued(outcome.kind === "queued");
+            return outcome.kind === "rejected"
+              ? { ok: false, error: outcome.error }
+              : { ok: true, value: undefined };
+          }
+        : reportResultAction,
+    [submit],
+  );
+  const report = useOperation(reportAction, {
+    // The store's own 15s timeout comes first and queues; this one is only the backstop.
+    timeoutMs: submit ? DEFAULT_TIMEOUT_MS + 5_000 : DEFAULT_TIMEOUT_MS,
+    onSaved: () => setOpen(false),
+  });
   const inProgress = row.status === "IN_PROGRESS";
   const calling = inProgress ? uncall : call;
+  // Calling is online-only, and a Provisional Match isn't callable on the server (it's Pending, or
+  // already reported as far as this device is concerned).
+  const callable = !row.provisional;
+  const queuedReport =
+    row.provisional === "reported" && offline?.snapshot
+      ? offline.queue.find((r) => r.id === row.queuedReportId)
+      : undefined;
   const names = [row.participantA.entryName, row.participantB.entryName] as const;
   const saving = call.saving || uncall.saving || report.saving;
 
@@ -94,8 +132,11 @@ export function QueueRow({
 
   return (
     <li
+      data-provisional={row.provisional}
+      data-queue-status={row.queueStatus}
       className={cn(
         "rounded-lg border bg-card text-card-foreground",
+        row.provisional && "provisional-surface",
         isNew && "queue-slide-in border-primary/60",
       )}
     >
@@ -127,23 +168,39 @@ export function QueueRow({
               {row.stageName} · {row.poolLabel ?? `Pool ${row.poolNumber}`}
             </span>
             <span>{row.roundName}</span>
+            {row.provisional === "ready" && <span>Ready once the unsent reports are sent</span>}
+            {queuedReport && offline?.snapshot && (
+              <span
+                data-queued-result
+                className="provisional-surface rounded-md border px-1.5 text-foreground"
+              >
+                {resultText(offline.snapshot, queuedReport)}
+              </span>
+            )}
             {inProgress && row.calledAt && <span>Called {elapsedLabel(row.calledAt, now)} ago</span>}
           </span>
         </button>
         {isNew && <Badge variant="secondary">New</Badge>}
         {inProgress && <Badge>On now</Badge>}
-        <Button
-          type="button"
-          variant={inProgress ? "outline" : "secondary"}
-          disabled={calling.saving || gone}
-          onClick={() => {
-            onTouched?.(row.matchId);
-            void calling.run(base);
-          }}
-          className="h-12 min-w-20"
-        >
-          {inProgress ? "Uncall" : "Call"}
-        </Button>
+        {row.provisional && (
+          <Badge variant="outline" className="bg-background">
+            Not sent
+          </Badge>
+        )}
+        {callable && (
+          <Button
+            type="button"
+            variant={inProgress ? "outline" : "secondary"}
+            disabled={calling.saving || gone}
+            onClick={() => {
+              onTouched?.(row.matchId);
+              void calling.run(base);
+            }}
+            className="h-12 min-w-20"
+          >
+            {inProgress ? "Uncall" : "Call"}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -181,10 +238,14 @@ export function QueueRow({
             names={names}
             firstTo={row.firstTo}
             saving={report.saving || correcting !== null}
-            submitLabel={reported ? "Correct instead?" : undefined}
+            submitLabel={reported ? "Correct instead?" : offline?.wouldQueue ? "Queue report" : undefined}
             onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
           />
-          <SaveStatus state={report.state} onRetry={report.retry} savedLabel="Reported" />
+          <SaveStatus
+            state={queued && report.state.status === "saved" ? { status: "idle" } : report.state}
+            onRetry={report.retry}
+            savedLabel="Reported"
+          />
           {reported && correcting && changed && (
             <CorrectResult
               match={changed}
@@ -192,7 +253,10 @@ export function QueueRow({
               slug={slug}
               proposed={correcting}
               onClose={() => setCorrecting(null)}
-              onCorrected={cancel}
+              onCorrected={() => {
+                offline?.correctionSaved(row.matchId);
+                cancel();
+              }}
             />
           )}
         </div>

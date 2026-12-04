@@ -7,11 +7,16 @@ venv/
 dist/
 build/
 .next/
+.next-e2e/
 out/
 coverage/
 .turbo/
 *.tsbuildinfo
 next-env.d.ts
+
+# Playwright
+test-results/
+playwright-report/
 
 # Generated code
 **/src/generated/

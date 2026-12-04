@@ -1,9 +1,10 @@
 "use client";
 
 import type { MatchPanelMatch, MatchPanelParticipant } from "@tournamentarc/shared";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScoreInput } from "@/app/t/[tournament]/manage/queue/score-input";
 import { SaveStatus } from "@/components/save-status";
+import { useOfflineReporting } from "@/components/offline/offline-reporting";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,8 +17,10 @@ import {
   PanelTitle,
   useIsDesktop,
 } from "@/components/ui/panel";
+import { isSyntheticMatchId } from "@/lib/offline/engine-state";
+import { panelMatchFromSnapshot, type LocalPanelMatch } from "@/lib/offline/overlay";
 import type { ActionResult } from "@/lib/operations/result";
-import { useOperation } from "@/lib/operations/use-operation";
+import { DEFAULT_TIMEOUT_MS, useOperation } from "@/lib/operations/use-operation";
 import { CorrectResult } from "./correct-result";
 import { isStale, MatchChangedNotice, useFreshMatch } from "./match-changed";
 import {
@@ -125,7 +128,7 @@ function MatchOrParticipant({
 }
 
 type Loaded =
-  { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; match: MatchPanelMatch };
+  { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; match: LocalPanelMatch };
 
 type SelectParticipant = (participantId: string, from: HTMLElement) => void;
 
@@ -143,35 +146,67 @@ function MatchLoader({
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const latest = useRef(0);
 
+  // Offline reporting (ui-core §6.9): a Match that Queued reports touch, or made Ready, doesn't
+  // exist on the server in that state, and with no connection nothing loads from it. Either way the
+  // panel is built from the snapshot and the projection instead.
+  const offline = useOfflineReporting();
+  const snapshot = offline?.snapshot ?? null;
+  const projection = offline?.projection ?? null;
+  const local = useMemo(
+    () => (snapshot && projection ? panelMatchFromSnapshot(snapshot, projection, matchId) : null),
+    [snapshot, projection, matchId],
+  );
+  const preferLocal =
+    local !== null &&
+    offline !== null &&
+    (isSyntheticMatchId(matchId) ||
+      offline.projection!.provisionalMatchIds.has(matchId) ||
+      offline.connection === "offline" ||
+      offline.connection === "reconnecting");
+  const localRef = useRef({ local, preferLocal });
+  useEffect(() => {
+    localRef.current = { local, preferLocal };
+  });
+
   const load = useCallback(async () => {
+    if (localRef.current.preferLocal) return;
     const mine = ++latest.current;
+    // The device went offline between the check and the answer: show the snapshot's Match.
+    const fallBack = () => {
+      const { local: copy } = localRef.current;
+      setLoaded(
+        copy ? { status: "ready", match: copy } : { status: "failed", message: "Couldn't load this Match." },
+      );
+    };
     let result: ActionResult<MatchPanelMatch>;
     try {
       result = await loadMatchPanelAction({ tournamentId, matchId });
     } catch {
-      if (mine === latest.current) setLoaded({ status: "failed", message: "Couldn't load this Match." });
+      if (mine === latest.current) fallBack();
       return;
     }
     if (mine !== latest.current) return;
-    setLoaded(
-      result.ok
-        ? { status: "ready", match: result.value }
-        : { status: "failed", message: "Couldn't load this Match." },
-    );
+    if (result.ok) setLoaded({ status: "ready", match: result.value });
+    else if (result.error.kind === "NetworkError" || result.error.kind === "TimeoutError") fallBack();
+    else setLoaded({ status: "failed", message: "Couldn't load this Match." });
   }, [tournamentId, matchId]);
 
   useEffect(() => {
+    // Fetching, then setting state when the answer arrives: the effect only starts the request.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
-  }, [load]);
+  }, [load, preferLocal]);
 
-  if (loaded.status !== "ready") {
+  const shown: Loaded = preferLocal && local ? { status: "ready", match: local } : loaded;
+
+  if (shown.status !== "ready") {
     return (
       <>
         <PanelHeader>
           <PanelTitle>Match</PanelTitle>
-          <PanelDescription>{loaded.status === "loading" ? "Loading…" : loaded.message}</PanelDescription>
+          <PanelDescription>{shown.status === "loading" ? "Loading…" : shown.message}</PanelDescription>
         </PanelHeader>
-        {loaded.status === "failed" && (
+        {shown.status === "failed" && (
           <PanelBody>
             <Button type="button" variant="outline" className="h-12" onClick={() => void load()}>
               Retry
@@ -184,7 +219,7 @@ function MatchLoader({
 
   return (
     <MatchDetails
-      match={loaded.match}
+      match={shown.match}
       tournamentId={tournamentId}
       slug={slug}
       reload={load}
@@ -206,7 +241,7 @@ function MatchDetails({
   onParticipantSelect,
   onCorrectResult,
 }: {
-  match: MatchPanelMatch;
+  match: LocalPanelMatch;
   tournamentId: string;
   slug: string;
   reload: () => Promise<void>;
@@ -227,8 +262,62 @@ function MatchDetails({
   };
   const call = useOperation(callMatchPanelAction, { onSaved });
   const uncall = useOperation(uncallMatchPanelAction, { onSaved });
-  const report = useOperation(reportResultPanelAction, { onSaved });
-  const dq = useOperation(dqInMatchPanelAction, { onSaved });
+
+  // Inside `manage`, a result or DQ goes through offline reporting (ui-core §6.9): sent, or Queued
+  // when there's no connection or the queue isn't empty. A Queued one isn't confirmed, so it never
+  // shows as "Reported"/"DQ recorded": the Match shows as Provisional instead. Everything else here
+  // (Call, Uncall, corrections) stays online-only.
+  const offline = useOfflineReporting();
+  const submit = offline?.submitReport;
+  const [queued, setQueued] = useState<{ report: boolean; dq: boolean }>({ report: false, dq: false });
+  const reportAction = useMemo(
+    () =>
+      submit
+        ? async (input: Parameters<typeof reportResultPanelAction>[0]): Promise<ActionResult<void>> => {
+            const outcome = await submit({
+              matchId: input.matchId,
+              version: input.version,
+              result: { outcome: "PLAYED", scoreA: input.scoreA, scoreB: input.scoreB },
+            });
+            setQueued((q) => ({ ...q, report: outcome.kind === "queued" }));
+            return outcome.kind === "rejected"
+              ? { ok: false, error: outcome.error }
+              : { ok: true, value: undefined };
+          }
+        : reportResultPanelAction,
+    [submit],
+  );
+  const dqAction = useMemo(
+    () =>
+      submit
+        ? async (input: Parameters<typeof dqInMatchPanelAction>[0]): Promise<ActionResult<void>> => {
+            const outcome = await submit({
+              matchId: input.matchId,
+              version: input.version,
+              result: { outcome: "DQ", dqParticipantId: input.dqParticipantId },
+            });
+            setQueued((q) => ({ ...q, dq: outcome.kind === "queued" }));
+            return outcome.kind === "rejected"
+              ? { ok: false, error: outcome.error }
+              : { ok: true, value: undefined };
+          }
+        : dqInMatchPanelAction,
+    [submit],
+  );
+  // The store's own 15s timeout comes first and queues; this one is only the backstop.
+  const timeoutMs = submit ? DEFAULT_TIMEOUT_MS + 5_000 : DEFAULT_TIMEOUT_MS;
+  const report = useOperation(reportAction, { onSaved, timeoutMs });
+  const dq = useOperation(dqAction, { onSaved, timeoutMs });
+  const onCorrectionSaved = () => {
+    offline?.correctionSaved(loadedMatch.matchId);
+    onSaved();
+  };
+  const provisional = loadedMatch.provisional;
+  // Ready only because of Queued reports on this device: the server still has it Pending.
+  const provisionalReady =
+    !provisional &&
+    loadedMatch.status === "READY" &&
+    (offline?.projection?.provisionalMatchIds.has(loadedMatch.matchId) ?? false);
   const busy = call.saving || uncall.saving || report.saving || dq.saving;
 
   // The Match changed under the Organizer (spec §6.7): the screen's live version moved ahead of the
@@ -289,7 +378,10 @@ function MatchDetails({
   return (
     <>
       <PanelHeader>
-        <PanelTitle className="flex flex-wrap items-center gap-2 pr-8">
+        <PanelTitle
+          className="flex flex-wrap items-center gap-2 pr-8"
+          data-provisional={provisional ? "reported" : undefined}
+        >
           {a?.entryName ?? "TBD"} vs {b?.entryName ?? "TBD"}
           {inProgress && <Badge>On now</Badge>}
         </PanelTitle>
@@ -309,9 +401,26 @@ function MatchDetails({
             </PanelActions>
           </div>
         )}
+        {provisional && (
+          <p
+            role="status"
+            data-provisional="reported"
+            data-queue-status={provisional.status}
+            className="provisional-surface rounded-md border p-3 text-sm"
+          >
+            <strong className="mr-1 rounded-full border bg-background px-2 py-0.5 text-xs">Not sent.</strong>{" "}
+            This result is queued on this device until you&apos;re back online.
+          </p>
+        )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Status</dt>
-          <dd>{statusLabel[match.status]}</dd>
+          {provisionalReady ? (
+            <dd data-provisional="ready" className="provisional-surface w-fit rounded-md border px-1.5">
+              Ready once the unsent reports are sent
+            </dd>
+          ) : (
+            <dd>{statusLabel[match.status]}</dd>
+          )}
           <dt className="text-muted-foreground">First To</dt>
           <dd>{match.firstTo}</dd>
           {match.result && (
@@ -327,7 +436,7 @@ function MatchDetails({
           {participant(b)}
         </div>
 
-        {open && both && (
+        {open && both && !provisional && !provisionalReady && (
           <div>
             <PanelActions>
               <Button
@@ -351,10 +460,14 @@ function MatchDetails({
               names={[both[0].entryName, both[1].entryName]}
               firstTo={match.firstTo}
               saving={busy || correcting !== null}
-              submitLabel={reported ? "Correct instead?" : undefined}
+              submitLabel={reported ? "Correct instead?" : offline?.wouldQueue ? "Queue report" : undefined}
               onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
             />
-            <SaveStatus state={report.state} onRetry={report.retry} savedLabel="Reported" />
+            <SaveStatus
+              state={queued.report && report.state.status === "saved" ? { status: "idle" } : report.state}
+              onRetry={report.retry}
+              savedLabel="Reported"
+            />
           </div>
         )}
 
@@ -366,7 +479,7 @@ function MatchDetails({
             proposed={correcting}
             onClose={() => setCorrecting(null)}
             onStale={() => void check()}
-            onCorrected={onSaved}
+            onCorrected={onCorrectionSaved}
           />
         )}
 
@@ -392,7 +505,7 @@ function MatchDetails({
                       disabled={busy}
                       onClick={() => void dq.run({ ...base, dqParticipantId: dqTarget.participantId })}
                     >
-                      Confirm DQ {dqTarget.entryName}
+                      {offline?.wouldQueue ? "Queue DQ of" : "Confirm DQ"} {dqTarget.entryName}
                     </Button>
                     <Button
                       type="button"
@@ -421,13 +534,18 @@ function MatchDetails({
                   ))}
                 </div>
               )}
-              <SaveStatus state={dq.state} onRetry={dq.retry} savedLabel="DQ recorded" />
+              <SaveStatus
+                state={queued.dq && dq.state.status === "saved" ? { status: "idle" } : dq.state}
+                onRetry={dq.retry}
+                savedLabel="DQ recorded"
+              />
             </div>
           </>
         )}
 
         {match.status === "COMPLETED" &&
           !reported &&
+          !provisional &&
           (onCorrectResult ? (
             <PanelActions>
               <Button type="button" variant="outline" className="h-12" onClick={() => onCorrectResult(match)}>
@@ -439,7 +557,7 @@ function MatchDetails({
               match={match}
               tournamentId={tournamentId}
               slug={slug}
-              onCorrected={onSaved}
+              onCorrected={onCorrectionSaved}
               onStale={() => void check()}
             />
           ))}
