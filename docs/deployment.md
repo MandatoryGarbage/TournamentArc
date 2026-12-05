@@ -66,6 +66,26 @@ The build context is the repo root for both Dockerfiles.
 
 5. Deploy each service from the repo root: `railway up -s web -d` and `railway up -s realtime -d`.
 
+## Custom domain (staging)
+
+The domain `tournament-arc.games` was bought through Railway (Railway-managed DNS). Staging uses
+`staging.tournament-arc.games` (web) and `live.staging.tournament-arc.games` (realtime).
+
+1. `railway domain staging.tournament-arc.games -s web` and
+   `railway domain live.staging.tournament-arc.games -s realtime`. Railway created the CNAME and the
+   `_railway-verify` TXT records itself, so creating them by hand fails as a duplicate.
+2. Wait for the `.games` registry to publish a new domain (it did within about 15 minutes) and for public resolvers
+   to drop their cached "doesn't exist" answer. A machine's own DNS cache can lag longer. Pinning the address checks it
+   early: `curl --resolve staging.tournament-arc.games:443:<ip> https://staging.tournament-arc.games/api/health`.
+3. In the Discord application, add `https://staging.tournament-arc.games/api/auth/callback/discord` as a redirect
+   URL. Keep the old one until the switch is checked.
+4. Set `BETTER_AUTH_URL=https://staging.tournament-arc.games` and
+   `REALTIME_URL=https://live.staging.tournament-arc.games` on web, and
+   `WEB_ORIGIN=https://staging.tournament-arc.games` on realtime. Setting a variable redeploys the service.
+
+Checked afterwards in the browser: the page loads, sign-in returns to the new domain, and a Match reported in the staff queue
+updates a second, never-reloaded tab live.
+
 ## Things that turned out differently from the plan
 
 - **No `railway.toml`.** Railway rejects setting a config file path: "Config as Code (railway.json /
