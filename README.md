@@ -42,9 +42,9 @@ pnpm dev          # web on http://localhost:3000, realtime on http://localhost:4
 ### Live updates
 
 The Tournament, Stage and Pool pages update live. The browser connects to the realtime service at
-`NEXT_PUBLIC_REALTIME_URL` (default `http://localhost:4000`), which relays what the web app publishes
-to Redis. Because it's a `NEXT_PUBLIC_` variable, it's read when the web app is built, so set it before
-`pnpm build` in production. The realtime service's `WEB_ORIGIN` must be the web app's origin (CORS).
+`REALTIME_URL` (default `http://localhost:4000`), which relays what the web app publishes
+to Redis. The web app reads `REALTIME_URL` when it serves a page, not when it is built, so one build
+can point at any realtime service. The realtime service's `WEB_ORIGIN` must be the web app's origin (CORS).
 
 ### Demo data
 
@@ -115,7 +115,7 @@ as **Network** (for example `http://192.168.1.67:3000`).
 1. In `.env`, set `DEV_ALLOWED_ORIGINS` to that address: `DEV_ALLOWED_ORIGINS=http://192.168.1.67:3000`.
    Several can be listed, comma-separated. This lets Next serve its dev scripts to the phone, has
    signing in return to that address instead of `localhost`, and lets the phone connect for live
-   updates. Leave `BETTER_AUTH_URL` and `NEXT_PUBLIC_REALTIME_URL` on `localhost`: live updates use
+   updates. Leave `BETTER_AUTH_URL` and `REALTIME_URL` on `localhost`: live updates use
    the page's own host when the page isn't on `localhost`.
 2. In the Discord Developer Portal, on the app's **OAuth2** page, add the matching redirect:
    `http://192.168.1.67:3000/api/auth/callback/discord`. Discord refuses to send the phone back
@@ -125,6 +125,30 @@ as **Network** (for example `http://192.168.1.67:3000`).
 
 The LAN address can change when your router hands out a new one; update both places if it does.
 `localhost` keeps working alongside it.
+
+## Running the production images
+
+Each deployable app has a Dockerfile; build from the repo root:
+
+```bash
+docker build -f apps/web/Dockerfile -t tournamentarc-web .
+docker build -f apps/realtime/Dockerfile -t tournamentarc-realtime .
+```
+
+The images read everything from environment variables (no `.env` file, nothing baked in), so one build
+serves any environment. With `pnpm db:up` running (the addresses below are for Docker Desktop; on Linux use
+`--network host` and `localhost`):
+
+```bash
+docker run --rm -e DATABASE_URL=postgresql://tournamentarc:tournamentarc@host.docker.internal:5432/tournamentarc   tournamentarc-web sh -c "cd /app/migrate && node_modules/.bin/prisma migrate deploy"   # apply migrations
+docker run -p 4000:4000 -e REDIS_URL=redis://host.docker.internal:6379 -e WEB_ORIGIN=http://localhost:3000   tournamentarc-realtime
+docker run -p 3000:3000 -e DATABASE_URL=postgresql://tournamentarc:tournamentarc@host.docker.internal:5432/tournamentarc   -e REDIS_URL=redis://host.docker.internal:6379 -e BETTER_AUTH_URL=http://localhost:3000   -e BETTER_AUTH_SECRET=<openssl rand -base64 32> -e REALTIME_URL=http://localhost:4000 tournamentarc-web
+```
+
+- **web** listens on `PORT` (default 3000). `GET /api/health` is 200 while Postgres answers, 503 otherwise.
+- **realtime** listens on `PORT`, then `REALTIME_PORT`, then 4000. `GET /health` is 200 while Redis
+  answers, 503 otherwise.
+- The web image carries Prisma's CLI in `/app/migrate`, for running migrations before a release.
 
 ## Scripts
 

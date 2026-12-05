@@ -14,15 +14,19 @@ export interface LiveSocket {
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** Where the realtime service is when `REALTIME_URL` isn't set. */
+export const DEFAULT_REALTIME_URL = "http://localhost:4000";
+
 /**
- * Where the realtime service is (`NEXT_PUBLIC_REALTIME_URL`, see .env.example). When that's on
- * localhost but the page isn't, as on a phone opening the dev server at the PC's LAN address, it's
- * the same port on the page's host instead: localhost on the phone is the phone.
+ * Where the browser reaches the realtime service. `configured` is the server's `REALTIME_URL`
+ * (see .env.example), read at run time and handed down to the page. When that's on localhost but
+ * the page isn't, as on a phone opening the dev server at the PC's LAN address, it's the same port
+ * on the page's host instead: localhost on the phone is the phone.
  */
 export function realtimeUrl(
+  configured: string = DEFAULT_REALTIME_URL,
   pageHostname = typeof window === "undefined" ? undefined : window.location.hostname,
 ): string {
-  const configured = process.env.NEXT_PUBLIC_REALTIME_URL || "http://localhost:4000";
   const url = new URL(configured);
   if (!pageHostname || !LOOPBACK.has(url.hostname) || LOOPBACK.has(pageHostname)) return configured;
   url.hostname = pageHostname;
@@ -30,8 +34,8 @@ export function realtimeUrl(
 }
 
 /** A real Socket.IO socket to the realtime service. It reconnects by itself, backing off. */
-export function createRealtimeSocket(): LiveSocket {
-  return io(realtimeUrl());
+export function createRealtimeSocket(configuredUrl?: string): LiveSocket {
+  return io(realtimeUrl(configuredUrl || undefined));
 }
 
 /** Every event name the service emits, one per `type`. Listed in full so a new type is a type error. */

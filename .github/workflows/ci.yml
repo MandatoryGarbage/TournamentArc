@@ -65,3 +65,10 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # A broken Dockerfile fails the PR. Nothing is pushed.
+      - name: Build the web image
+        run: docker build -f apps/web/Dockerfile .
+
+      - name: Build the realtime image
+        run: docker build -f apps/realtime/Dockerfile .
