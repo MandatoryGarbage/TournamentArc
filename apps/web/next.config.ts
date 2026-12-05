@@ -19,6 +19,10 @@ const devHosts = (process.env.DEV_ALLOWED_ORIGINS ?? "")
 const nextConfig: NextConfig = {
   // The end-to-end run builds into its own directory (see playwright.config.ts), so it can run next
   // to `pnpm dev`.
+  // A self-contained server for the Docker image (apps/web/Dockerfile). The tracing root is the repo
+  // root so the workspace packages and the Prisma client are included.
+  output: "standalone",
+  outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: devHosts,
   // Workspace packages ship TypeScript source, so Next compiles them.

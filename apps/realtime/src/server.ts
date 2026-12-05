@@ -29,14 +29,30 @@ export interface RealtimeServer {
  * emitted to that Tournament's room under its `type`.
  */
 export async function startRealtimeServer(options: RealtimeOptions): Promise<RealtimeServer> {
+  // A subscribed connection can't run other commands, so the health check's PING has its own.
+  // Both reconnect by themselves if Redis goes away.
+  const health = createClient({ url: options.redisUrl, disableOfflineQueue: true });
+  health.on("error", (error: unknown) => console.error("Redis health-check client:", error));
+
   const httpServer = createServer((req, res) => {
     if (req.url === "/health") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ status: "ok" }));
+      void checkRedis().then((ok) => {
+        res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok }));
+      });
       return;
     }
     res.writeHead(404).end();
   });
+
+  async function checkRedis(): Promise<boolean> {
+    try {
+      // Fails at once while disconnected (offline queue off), so the check never hangs.
+      return (await health.ping()) === "PONG";
+    } catch {
+      return false;
+    }
+  }
 
   const io = new Server(httpServer, { cors: { origin: options.webOrigins } });
 
@@ -54,8 +70,9 @@ export async function startRealtimeServer(options: RealtimeOptions): Promise<Rea
     });
   });
 
-  // Listening first keeps /health up while Redis is still unreachable.
+  // Listening first keeps /health up (answering 503) while Redis is still unreachable.
   await new Promise<void>((resolve) => httpServer.listen(options.port, resolve));
+  void health.connect().catch((error: unknown) => console.error("Redis health-check client:", error));
 
   // A subscribed connection can't run other commands, so it's one of its own. It reconnects and
   // resubscribes by itself if Redis goes away.
@@ -85,6 +102,7 @@ export async function startRealtimeServer(options: RealtimeOptions): Promise<Rea
     port: (httpServer.address() as AddressInfo).port,
     async close() {
       await subscriber.close();
+      health.destroy();
       // Closes the HTTP server too, and disconnects every client.
       await io.close();
     },

@@ -85,19 +85,14 @@ describe("the live connection", () => {
 });
 
 describe("realtimeUrl", () => {
-  it("is NEXT_PUBLIC_REALTIME_URL, or localhost:4000 when unset", () => {
-    vi.stubEnv("NEXT_PUBLIC_REALTIME_URL", "");
-    expect(realtimeUrl("localhost")).toBe("http://localhost:4000");
-    vi.stubEnv("NEXT_PUBLIC_REALTIME_URL", "https://live.example.com");
-    expect(realtimeUrl("192.168.1.67")).toBe("https://live.example.com");
-    vi.unstubAllEnvs();
+  it("is the configured address, or localhost:4000 when unset", () => {
+    expect(realtimeUrl(undefined, "localhost")).toBe("http://localhost:4000");
+    expect(realtimeUrl("https://live.example.com", "192.168.1.67")).toBe("https://live.example.com");
   });
 
   it("points at the page's host when it's on localhost but the page isn't, as on a phone over the LAN", () => {
-    vi.stubEnv("NEXT_PUBLIC_REALTIME_URL", "http://localhost:4000");
-    expect(realtimeUrl("192.168.1.67")).toBe("http://192.168.1.67:4000");
-    expect(realtimeUrl("127.0.0.1")).toBe("http://localhost:4000");
-    expect(realtimeUrl(undefined)).toBe("http://localhost:4000");
-    vi.unstubAllEnvs();
+    expect(realtimeUrl("http://localhost:4000", "192.168.1.67")).toBe("http://192.168.1.67:4000");
+    expect(realtimeUrl("http://localhost:4000", "127.0.0.1")).toBe("http://localhost:4000");
+    expect(realtimeUrl("http://localhost:4000", undefined)).toBe("http://localhost:4000");
   });
 });
