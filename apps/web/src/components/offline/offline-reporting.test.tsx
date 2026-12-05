@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   snapshot: vi.fn(),
   send: vi.fn(),
   loadMatch: vi.fn(),
+  currentUser: vi.fn(),
   loadPanel: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -25,6 +26,7 @@ vi.mock("@/app/t/[tournament]/manage/offline-actions", () => ({
   loadBracketSnapshotAction: h.snapshot,
   sendQueuedReportAction: h.send,
   loadMatchAction: h.loadMatch,
+  currentUserAction: h.currentUser,
 }));
 vi.mock("@/app/t/[tournament]/manage/queue/actions", () => ({
   callMatchAction: vi.fn(),
@@ -55,9 +57,16 @@ function setup() {
   }));
   // The panel's own read fails like any request with no connection.
   h.loadPanel.mockRejectedValue(new Error("offline"));
+  h.currentUser.mockResolvedValue({ ok: true, value: { id: "u1", name: "Alice" } });
 
   const tree = (read: MatchQueueRow[]) => (
-    <OfflineReporting tournamentId="t1" slug="weekly" role="ORGANIZER" status="STARTED">
+    <OfflineReporting
+      tournamentId="t1"
+      slug="weekly"
+      role="ORGANIZER"
+      status="STARTED"
+      owner={{ id: "u1", name: "Alice" }}
+    >
       <LiveTournament
         page={{
           tournamentId: "t1",
@@ -287,7 +296,13 @@ describe("offline reporting on the Bracket", () => {
       position: states[i]!.position,
     }));
     const { user } = renderWithTheme(
-      <OfflineReporting tournamentId="t1" slug="weekly" role="ORGANIZER" status="STARTED">
+      <OfflineReporting
+        tournamentId="t1"
+        slug="weekly"
+        role="ORGANIZER"
+        status="STARTED"
+        owner={{ id: "u1", name: "Alice" }}
+      >
         <LiveTournament
           page={{ tournamentId: "t1", status: "STARTED", matches: stored }}
           createSocket={() => socket}

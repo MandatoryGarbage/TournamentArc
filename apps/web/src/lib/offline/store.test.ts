@@ -17,6 +17,10 @@ import {
 } from "./testing";
 import type { BracketSnapshot, SendQueuedReport } from "./types";
 
+const OWNER = { id: "u1", name: "Alice" };
+/** Who the fake session says is signed in now. */
+const signedIn: { user: { id: string; name: string } | null } = { user: OWNER };
+
 const network: Fault = { before: { kind: "NetworkError" } };
 const timeout: Fault = { before: { kind: "TimeoutError" } };
 
@@ -32,6 +36,8 @@ async function setup({ snapshot = makeSnapshot({ seeds: 8 }), online = true }: O
   const loadSnapshot = vi.fn(async () => ({ ok: true as const, value: server.fetch() }));
   const store = createOfflineStore({
     tournamentId: "t1",
+    owner: OWNER,
+    currentUser: async () => signedIn.user,
     loadSnapshot,
     send,
     loadMatch: server.loadMatch,
@@ -55,6 +61,7 @@ const statuses = (store: OfflineStore) =>
   Object.fromEntries(store.getState().queue.map((r) => [r.id, r.status]));
 
 beforeEach(() => {
+  signedIn.user = OWNER;
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -65,6 +72,8 @@ describe("loading", () => {
   it("is inert until a snapshot arrives, and for a Tournament without one", async () => {
     const store = createOfflineStore({
       tournamentId: "t1",
+      owner: OWNER,
+      currentUser: async () => signedIn.user,
       loadSnapshot: async () => ({ ok: true, value: null }),
       send: vi.fn(),
       loadMatch: async () => null,
@@ -84,6 +93,8 @@ describe("loading", () => {
       .mockImplementation(async () => ({ ok: true, value: server.fetch() }));
     const store = createOfflineStore({
       tournamentId: "t1",
+      owner: OWNER,
+      currentUser: async () => signedIn.user,
       loadSnapshot,
       send: server.send,
       loadMatch: server.loadMatch,
@@ -196,6 +207,8 @@ describe("entering a report: queue or send", () => {
     };
     const hung = createOfflineStore({
       tournamentId: "t1",
+      owner: OWNER,
+      currentUser: async () => signedIn.user,
       loadSnapshot: async () => ({ ok: true, value: server.fetch() }),
       send: hang,
       loadMatch: server.loadMatch,
@@ -513,7 +526,12 @@ describe("sending", () => {
     store.reportConnection("live");
     store.reportResync();
     await store.idle();
-    expect(store.getState().paused).toEqual({ reason: "signedOut", count: 2 });
+    expect(store.getState().paused).toEqual({
+      reason: "signedOut",
+      count: 2,
+      owner: "Alice",
+      otherUser: false,
+    });
     expect(statuses(store)).toEqual(expect.objectContaining({}));
     expect(store.getState().queue.every((r) => r.status === "queued")).toBe(true);
 
@@ -526,6 +544,51 @@ describe("sending", () => {
     expect(store.getState().paused).toBeNull();
     expect(store.getState().queue).toEqual([]);
     expect(server.at(winnersAt(1, 2)).status).toBe("COMPLETED");
+  });
+
+  it("stays paused and sends nothing when a different User signed in, then resumes for the owner", async () => {
+    const { store, server } = await queued();
+    server.faults.push({ before: { kind: "SignedOutError" } });
+    store.reportConnection("live");
+    store.reportResync();
+    await store.idle();
+    const sent = server.calls.length;
+
+    signedIn.user = { id: "u2", name: "Bob" };
+    await store.resume();
+    await store.sendNow();
+    await store.idle();
+    expect(store.getState().paused).toEqual({
+      reason: "signedOut",
+      count: 2,
+      owner: "Alice",
+      otherUser: true,
+    });
+    expect(server.calls).toHaveLength(sent);
+
+    signedIn.user = null;
+    await store.resume();
+    expect(store.getState().paused).toMatchObject({ otherUser: false });
+    expect(server.calls).toHaveLength(sent);
+
+    signedIn.user = OWNER;
+    await store.resume();
+    expect(store.getState().paused).toBeNull();
+    expect(store.getState().queue).toEqual([]);
+    expect(server.at(winnersAt(1, 2)).status).toBe("COMPLETED");
+  });
+
+  it("stays paused when who is signed in can't be checked", async () => {
+    const { store, server } = await queued();
+    server.faults.push({ before: { kind: "SignedOutError" } });
+    store.reportConnection("live");
+    store.reportResync();
+    await store.idle();
+    const sent = server.calls.length;
+    signedIn.user = null;
+    await store.resume();
+    expect(store.getState().paused).not.toBeNull();
+    expect(server.calls).toHaveLength(sent);
   });
 
   it("marks reports Not allowed when access was removed, and keeps them until discarded", async () => {

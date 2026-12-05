@@ -15,7 +15,13 @@ export default async function ManageLayout({ children, params }: LayoutProps<"/t
 
   // The provider sits above every page, so Queued reports and the snapshot survive a page's own refreshes.
   return (
-    <OfflineReporting tournamentId={area.tournamentId} slug={area.slug} role={area.role} status={area.status}>
+    <OfflineReporting
+      tournamentId={area.tournamentId}
+      slug={area.slug}
+      role={area.role}
+      status={area.status}
+      owner={{ id: area.user.id, name: area.user.name }}
+    >
       <div className="mx-auto max-w-5xl px-4 pt-4 pb-24 md:pb-8">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Link href={`/t/${area.slug}`} className="text-lg font-semibold tracking-tight hover:underline">
