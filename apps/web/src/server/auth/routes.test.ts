@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TEST_AUTH_ENV, cookieHeader, signedInHeaders, testAuth } from "../testing/auth";
 import { db } from "../testing/db";
 import { createUser } from "../testing/fixtures";
-import { createAuth, parseOrigins, type AuthEnv } from "./config";
+import {
+  CLOSED_BETA_ERROR,
+  createAuth,
+  parseDiscordIds,
+  parseOrigins,
+  type Auth,
+  type AuthEnv,
+} from "./config";
 import { handleSignIn, handleSignOut } from "./routes";
 import { userFromHeaders } from "./session";
 
@@ -63,9 +70,9 @@ afterEach(() => {
 });
 
 /** Signs in through /sign-in and the Discord callback, as a browser would. Returns the final response. */
-async function signInWithDiscord(returnTo?: string): Promise<Response> {
+async function signInWithDiscord(returnTo?: string, auth: Auth = testAuth): Promise<Response> {
   const query = returnTo === undefined ? "" : `?${new URLSearchParams({ returnTo })}`;
-  const start = await handleSignIn(testAuth, TEST_AUTH_ENV, new Request(`${BASE}/sign-in${query}`));
+  const start = await handleSignIn(auth, TEST_AUTH_ENV, new Request(`${BASE}/sign-in${query}`));
   expect(start.status).toBe(302);
 
   const authorize = new URL(start.headers.get("location")!);
@@ -77,7 +84,7 @@ async function signInWithDiscord(returnTo?: string): Promise<Response> {
   const callback = new URL(`${BASE}/api/auth/callback/discord`);
   callback.searchParams.set("code", "discord-code");
   callback.searchParams.set("state", authorize.searchParams.get("state")!);
-  return testAuth.handler(
+  return auth.handler(
     new Request(callback, { headers: { cookie: cookieHeader(start.headers.getSetCookie()) } }),
   );
 }
@@ -289,5 +296,65 @@ describe("parseOrigins", () => {
       "http://my-pc.local:3000",
     ]);
     expect(parseOrigins(undefined)).toEqual([]);
+  });
+});
+
+describe("closed beta (BETA_ALLOWED_DISCORD_IDS)", () => {
+  function betaAuth(ids: string[] | undefined) {
+    return createAuth(db, { ...TEST_AUTH_ENV, betaAllowedDiscordIds: ids });
+  }
+
+  it("creates a User for a Discord id on the list", async () => {
+    const auth = betaAuth(["111", discord.profile.id]);
+
+    const done = await signInWithDiscord(undefined, auth);
+
+    expect(locationPath(done)).toBe("/");
+    expect(await db.user.count({ where: { email: discord.profile.email } })).toBe(1);
+    expect(await userFromHeaders(auth, signedInHeadersFrom(done))).not.toBeNull();
+  });
+
+  it("creates no User for a Discord id that isn't on the list, and sends them to the closed-beta page", async () => {
+    const auth = betaAuth(["111", "222"]);
+
+    const done = await signInWithDiscord("/t/weekly", auth);
+
+    expect(done.status).toBe(302);
+    const location = new URL(done.headers.get("location")!, BASE);
+    expect(location.pathname).toBe("/sign-in/error");
+    expect(location.searchParams.get("error")).toBe(CLOSED_BETA_ERROR);
+    expect(await db.user.count({ where: { email: discord.profile.email } })).toBe(0);
+    expect(await db.account.count({ where: { accountId: discord.profile.id } })).toBe(0);
+    expect(await userFromHeaders(auth, signedInHeadersFrom(done))).toBeNull();
+  });
+
+  it("still signs in an existing User who isn't on the list", async () => {
+    await signInWithDiscord(); // signs up while sign-up is open
+    const auth = betaAuth(["222"]);
+
+    const done = await signInWithDiscord("/t/weekly", auth);
+
+    expect(locationPath(done)).toBe("/t/weekly");
+    expect(await db.user.count({ where: { email: discord.profile.email } })).toBe(1);
+    expect(await userFromHeaders(auth, signedInHeadersFrom(done))).not.toBeNull();
+  });
+
+  it("lets everyone sign up when the list is unset", async () => {
+    const done = await signInWithDiscord(undefined, betaAuth(undefined));
+
+    expect(locationPath(done)).toBe("/");
+    expect(await db.user.count({ where: { email: discord.profile.email } })).toBe(1);
+  });
+});
+
+describe("parseDiscordIds", () => {
+  it("reads a comma-separated list, ignoring blanks and spaces", () => {
+    expect(parseDiscordIds(" 123 , ,456")).toEqual(["123", "456"]);
+  });
+
+  it("is undefined, meaning sign-up is open, when unset or blank", () => {
+    expect(parseDiscordIds(undefined)).toBeUndefined();
+    expect(parseDiscordIds("")).toBeUndefined();
+    expect(parseDiscordIds(" , ")).toBeUndefined();
   });
 });

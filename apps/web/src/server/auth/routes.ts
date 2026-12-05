@@ -1,5 +1,5 @@
 import { safeReturnPath } from "@/lib/auth/return-path";
-import { requestOrigin, type Auth, type AuthEnv } from "./config";
+import { SIGN_IN_ERROR_PATH, requestOrigin, type Auth, type AuthEnv } from "./config";
 
 // The sign-in and sign-out routes (app/sign-in, app/sign-out). Both hand the work to Better Auth's
 // own endpoints under /api/auth and turn its answer into a redirect, so links and plain forms work
@@ -26,7 +26,11 @@ export async function handleSignIn(auth: Auth, env: AuthEnv, request: Request): 
         origin,
         cookie: request.headers.get("cookie") ?? "",
       },
-      body: JSON.stringify({ provider: "discord", callbackURL: returnTo }),
+      body: JSON.stringify({
+        provider: "discord",
+        callbackURL: returnTo,
+        errorCallbackURL: SIGN_IN_ERROR_PATH,
+      }),
     }),
   );
   const body: unknown = await response.json().catch(() => null);

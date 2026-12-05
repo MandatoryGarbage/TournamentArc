@@ -7,6 +7,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { RealtimeUrlProvider } from "@/lib/live/realtime-url";
 import "./globals.css";
 
+// The closed beta's noindex (BETA_NOINDEX, ADR-0004) isn't set here: proxy.ts sends it as an
+// X-Robots-Tag header, read per request.
 export const metadata: Metadata = {
   title: "TournamentArc",
   description: "Run bracketed competitions with live-updating brackets.",
