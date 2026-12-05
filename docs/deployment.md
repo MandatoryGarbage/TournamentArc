@@ -80,8 +80,18 @@ migrate deploy --config /app/migrate/prisma.config.ts`.
 - **Volume backups need a Pro workspace.** On the trial plan, `volumeInstanceBackupScheduleUpdate` fails with
   "only available for Pro workspaces". The off-site `pg_dump` in ADR-0004 (#144) is therefore the only
   backup for now.
-- **Migrations don't seed.** A fresh database has no Titles, so creating a Tournament offers none until
-  `pnpm db:seed` (`prisma db seed`) has run against it. Nothing in the deploy does this yet.
+- **Migrations don't seed.** A fresh database has no Titles, so creating a Tournament offers none. Postgres is
+  private and `railway ssh` needs a registered SSH key, so the Titles were inserted with one SQL statement in the
+  dashboard's Postgres Data tab (ids `seed_<md5 of the name>`). Nothing in the deploy seeds them yet.
+
+## Verified on staging
+
+Home page, Discord sign-in, creating a Tournament (after seeding Titles), adding four Participants, saving a
+Stage and Seeds, Publish and Start Stage 1, then reporting a Match in the staff queue. A second tab on the
+public bracket, never reloaded, updated to the result live through the staging realtime service, so
+`REALTIME_URL` read at run time works across two Railway domains.
+
+On the trial plan, a few minutes of light use showed web at about 140 MB memory and under 0.05 vCPU.
 
 ## Checking a deploy
 
