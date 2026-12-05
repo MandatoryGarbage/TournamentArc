@@ -22,7 +22,16 @@ export interface AuthEnv {
    * as long as Discord has its redirect URL too.
    */
   devOrigins?: string[];
+  /**
+   * Closed beta (ADR-0004): the Discord user ids allowed to become Users. Unset means sign-up is open.
+   * Users who already exist sign in either way.
+   */
+  betaAllowedDiscordIds?: string[];
 }
+
+/** Where a failed sign-in lands, with `?error=` set to one of Better Auth's codes or CLOSED_BETA_ERROR. */
+export const SIGN_IN_ERROR_PATH = "/sign-in/error";
+export const CLOSED_BETA_ERROR = "closed_beta";
 
 /** The auth settings from the environment variables documented in .env.example. */
 export function authEnvFromProcess(env: NodeJS.ProcessEnv = process.env): AuthEnv {
@@ -33,7 +42,17 @@ export function authEnvFromProcess(env: NodeJS.ProcessEnv = process.env): AuthEn
     secret: env.BETTER_AUTH_SECRET || undefined,
     discord: clientId && clientSecret ? { clientId, clientSecret } : undefined,
     devOrigins: parseOrigins(env.DEV_ALLOWED_ORIGINS),
+    betaAllowedDiscordIds: parseDiscordIds(env.BETA_ALLOWED_DISCORD_IDS),
   };
+}
+
+/** `BETA_ALLOWED_DISCORD_IDS`, comma-separated. `undefined` (sign-up open) when unset or blank. */
+export function parseDiscordIds(value: string | undefined): string[] | undefined {
+  const ids = (value ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return ids.length ? ids : undefined;
 }
 
 /** `DEV_ALLOWED_ORIGINS`, a comma-separated list of origins, as origins. Ignores blanks. */
@@ -78,6 +97,18 @@ export function createAuth(db: PrismaClient, env: AuthEnv) {
       // Reject cookie-carrying POSTs from other sites. Better Auth's default turns this off when
       // NODE_ENV is "test", so saying it here keeps the tests honest.
       disableOriginCheck: false,
+    },
+    // Closed beta: with a list set, only its Discord ids can create a User. Staff Invites don't get
+    // around it, since they're accepted by a signed-in User. Sign-ins by existing Users pass, so
+    // someone taken off the list keeps their account.
+    user: {
+      validateUserInfo: ({ source }) => {
+        const allowed = env.betaAllowedDiscordIds;
+        if (!allowed || source.action !== "create-user") return;
+        const discordId = source.method === "oauth" ? source.oauth?.profile?.id : undefined;
+        if (typeof discordId === "string" && allowed.includes(discordId)) return;
+        return { error: CLOSED_BETA_ERROR, errorDescription: "TournamentArc is in a closed beta." };
+      },
     },
     emailAndPassword: { enabled: false },
     socialProviders: env.discord ? { discord: env.discord } : {},

@@ -107,6 +107,20 @@ without it, so you only need this to create a Tournament or act as staff.
 
 Tests never talk to Discord, so they don't need any of this.
 
+### Closed beta
+
+Two optional settings in `.env` (see ADR-0004) keep a deployment invite-only and out of search engines:
+
+- `BETA_ALLOWED_DISCORD_IDS`: comma-separated Discord user IDs (turn on Developer Mode in Discord, then
+  right-click a person and **Copy User ID**). While it's set, signing in with Discord creates a User only
+  for those IDs; anyone else lands on a closed-beta page and no User is created. Existing Users keep
+  signing in even if removed from the list, and opening a Staff Invite doesn't get around it. Unset (the
+  default), anyone can sign up.
+- `BETA_NOINDEX`: puts `noindex` on every page and serves a `robots.txt` that disallows crawling. On by
+  default when `NODE_ENV=production`; set `true` or `false` to override.
+
+Both are read at run time, so changing them needs a restart but no rebuild.
+
 ## Testing on a phone
 
 A phone on the same Wi-Fi can open the dev server at your PC's LAN address, which `pnpm dev` prints
