@@ -48,7 +48,7 @@ export default defineConfig({
         DISCORD_CLIENT_ID: "e2e-discord-client-id",
         DISCORD_CLIENT_SECRET: "e2e-discord-client-secret",
         DEV_ALLOWED_ORIGINS: "",
-        NEXT_PUBLIC_REALTIME_URL: REALTIME_URL,
+        REALTIME_URL,
         // Its own build directory, so it can run next to a developer's `pnpm dev`.
         NEXT_DIST_DIR: ".next-e2e",
       },

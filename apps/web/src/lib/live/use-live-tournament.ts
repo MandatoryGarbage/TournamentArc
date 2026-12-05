@@ -3,6 +3,7 @@
 import type { LiveUpdateEvent } from "@tournamentarc/shared";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRealtimeSocket, openLiveConnection, type LiveSocket, type SocketState } from "./connection";
+import { useRealtimeUrl } from "./realtime-url";
 
 /** What the Live indicator shows. `offline` (the device has no network) wins over the socket's state. */
 export type ConnectionState = SocketState | "offline";
@@ -46,15 +47,17 @@ export function useLiveTournament({
   enabled = true,
   onEvent,
   onResync,
-  createSocket = createRealtimeSocket,
+  createSocket,
 }: UseLiveTournamentOptions): ConnectionState {
+  const configuredUrl = useRealtimeUrl();
   const [state, setState] = useState<SocketState>("connecting");
   const online = useOnline();
 
   // The latest handlers, without reconnecting when they change.
-  const handlers = useRef({ onEvent, onResync, createSocket });
+  const makeSocket = createSocket ?? (() => createRealtimeSocket(configuredUrl));
+  const handlers = useRef({ onEvent, onResync, createSocket: makeSocket });
   useEffect(() => {
-    handlers.current = { onEvent, onResync, createSocket };
+    handlers.current = { onEvent, onResync, createSocket: makeSocket };
   });
 
   useEffect(() => {

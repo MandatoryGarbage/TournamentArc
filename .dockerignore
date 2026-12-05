@@ -1,0 +1,18 @@
+# Keeps the build context small and keeps secrets and local state out of the images.
+**/node_modules
+**/.next
+**/.next-e2e
+**/.turbo
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+**/next-env.d.ts
+.git
+.claude
+.env
+.env.*
+!.env.example
+**/*.log
+docs

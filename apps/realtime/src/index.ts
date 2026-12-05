@@ -18,7 +18,8 @@ const webOrigins = [
   .map((origin) => new URL(origin).origin);
 
 const server = await startRealtimeServer({
-  port: Number(process.env.REALTIME_PORT ?? 4000),
+  // Hosts such as Railway and Fly set PORT.
+  port: Number(process.env.PORT ?? process.env.REALTIME_PORT ?? 4000),
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   webOrigins,
 });
