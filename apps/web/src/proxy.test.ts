@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MANAGE_PATH_HEADER } from "@/lib/manage/sections";
 import { config, proxy } from "./proxy";
 
@@ -23,7 +23,35 @@ describe("proxy", () => {
     ).toBe("/t/weekly/manage/bracket");
   });
 
-  it("runs only on the staff area", () => {
-    expect(config.matcher).toBe("/t/:tournament/manage/:path*");
+  it("doesn't pass a manage path for other pages", () => {
+    expect(forwarded("http://localhost:3000/t/weekly")).toBeNull();
+  });
+
+  it("runs on pages but not Next's static assets", () => {
+    const pattern = new RegExp(`^${config.matcher}$`);
+    expect(pattern.test("/")).toBe(true);
+    expect(pattern.test("/t/weekly")).toBe(true);
+    expect(pattern.test("/t/weekly/manage/queue")).toBe(true);
+    expect(pattern.test("/_next/static/chunks/app.js")).toBe(false);
+  });
+
+  describe("X-Robots-Tag", () => {
+    const robots = (url: string) => proxy(new NextRequest(url)).headers.get("x-robots-tag");
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("is sent on every page while BETA_NOINDEX is on", () => {
+      vi.stubEnv("BETA_NOINDEX", "true");
+      expect(robots("http://localhost:3000/")).toBe("noindex, nofollow");
+      expect(robots("http://localhost:3000/t/weekly")).toBe("noindex, nofollow");
+      expect(robots("http://localhost:3000/t/weekly/manage/queue")).toBe("noindex, nofollow");
+    });
+
+    it("is left off when BETA_NOINDEX is off", () => {
+      vi.stubEnv("BETA_NOINDEX", "false");
+      expect(robots("http://localhost:3000/")).toBeNull();
+    });
   });
 });

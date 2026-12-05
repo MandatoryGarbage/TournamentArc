@@ -1,21 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { HeaderAccount } from "@/components/header-account";
-import { betaNoindex } from "@/lib/beta";
 import { SiteHeader } from "@/components/site-header";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
-// Read per request, so BETA_NOINDEX (closed beta, ADR-0004) can change without a rebuild.
-export const dynamic = "force-dynamic";
-
-export function generateMetadata(): Metadata {
-  return {
-    title: "TournamentArc",
-    description: "Run bracketed competitions with live-updating brackets.",
-    ...(betaNoindex() && { robots: { index: false, follow: false } }),
-  };
-}
+// Static, so public pages stay static. The closed beta's noindex (BETA_NOINDEX, ADR-0004) is sent as
+// an X-Robots-Tag header by proxy.ts instead.
+export const metadata: Metadata = {
+  title: "TournamentArc",
+  description: "Run bracketed competitions with live-updating brackets.",
+};
 
 export const viewport: Viewport = {
   themeColor: [
