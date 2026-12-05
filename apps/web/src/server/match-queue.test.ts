@@ -1,7 +1,7 @@
 import type { Match } from "@tournamentarc/db";
 import type { MatchQueueRow } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
-import { ForbiddenError, InvalidInputError, NotFoundError } from "./errors";
+import { ForbiddenError, InvalidInputError } from "./errors";
 import { matchQueue } from "./match-queue";
 import { callMatch, reportResult } from "./matches";
 import { rejectionOf } from "./testing/assertions";
@@ -223,11 +223,11 @@ describe("matchQueue", () => {
     expect(await rejectionOf(matchQueue(db, stranger.id, input))).toBeInstanceOf(ForbiddenError);
   });
 
-  it("rejects a missing Tournament and invalid input", async () => {
+  it("rejects a missing Tournament like one the User isn't Staff of, and invalid input", async () => {
     const user = await createUser();
 
     expect(await rejectionOf(matchQueue(db, user.id, { tournamentId: "missing" }))).toBeInstanceOf(
-      NotFoundError,
+      ForbiddenError,
     );
     expect(await rejectionOf(matchQueue(db, user.id, { tournamentId: "" }))).toBeInstanceOf(
       InvalidInputError,

@@ -1,7 +1,7 @@
 import { matchPanelInput, type MatchPanelInput, type MatchPanelMatch } from "@tournamentarc/shared";
 import type { Match, Participant } from "@tournamentarc/db";
-import { ForbiddenError, NotFoundError } from "./errors";
-import { parseInput, type Db } from "./operation";
+import { NotFoundError } from "./errors";
+import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
 
 // The Match panel's read (UI spec §6.4): one Match of a Tournament, in any status.
@@ -12,6 +12,7 @@ const snapshot = { isolationLevel: "RepeatableRead" } as const;
  * Organizer (or Admin), read-only. The Match with `matchId` as the Match panel shows it. It works
  * for a Match in any status, so a panel left open on a Match that has since been reported (or
  * cleared) still has something to show. A Match of another Tournament is NotFoundError.
+ * A missing Tournament is ForbiddenError, like a User who isn't Staff of it.
  */
 export async function matchPanel(
   db: Db,
@@ -20,12 +21,7 @@ export async function matchPanel(
 ): Promise<MatchPanelMatch> {
   const { tournamentId, matchId } = parseInput(matchPanelInput, input);
   return db.$transaction(async (tx) => {
-    const tournament = await tx.tournament.findUnique({
-      where: { id: tournamentId },
-      select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
-    });
-    if (!tournament) throw new NotFoundError("Tournament", tournamentId);
-    if (tournament.roles.length === 0) throw new ForbiddenError("ORGANIZER");
+    requireStaffRole(await staffRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const match = await tx.match.findFirst({
       where: { id: matchId, tournamentId },

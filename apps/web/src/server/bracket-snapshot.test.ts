@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { snapshotRoundKey } from "@/lib/offline/types";
 import { bracketSnapshot } from "./bracket-snapshot";
-import { ForbiddenError, InvalidInputError, NotFoundError } from "./errors";
+import { ForbiddenError, InvalidInputError } from "./errors";
 import { reportResult } from "./matches";
+import { rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
 import { setUpSeeded, setUpStartedStage } from "./testing/fixtures";
 
@@ -123,9 +124,13 @@ describe("bracketSnapshot", () => {
     await expect(bracketSnapshot(db, outsider.id, { tournamentId: tournament.id })).rejects.toBeInstanceOf(
       ForbiddenError,
     );
-    await expect(
-      bracketSnapshot(db, admin.id, { tournamentId: "00000000-0000-4000-8000-000000000000" }),
-    ).rejects.toBeInstanceOf(NotFoundError);
+    // A missing Tournament is refused the same way, so the read doesn't reveal which ids exist.
+    const missing = await rejectionOf(
+      bracketSnapshot(db, outsider.id, { tournamentId: "00000000-0000-4000-8000-000000000000" }),
+    );
+    const notStaff = await rejectionOf(bracketSnapshot(db, outsider.id, { tournamentId: tournament.id }));
+    expect(missing).toBeInstanceOf(ForbiddenError);
+    expect(missing).toEqual(notStaff);
   });
 
   it("reflects a report with new versions, and survives a JSON round trip", async () => {

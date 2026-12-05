@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ForbiddenError, InvalidInputError, NotFoundError } from "./errors";
+import { ForbiddenError, InvalidInputError } from "./errors";
 import { addParticipant } from "./participants";
 import { searchPlayers } from "./players";
 import { rejectionOf } from "./testing/assertions";
@@ -119,12 +119,13 @@ describe("searchPlayers", () => {
     }
   });
 
-  it("rejects a Tournament that doesn't exist", async () => {
+  it("rejects a Tournament that doesn't exist like one the User isn't Admin of", async () => {
     const { admin } = await setUpTournament();
 
     const error = await rejectionOf(searchPlayers(db, admin.id, { tournamentId: "missing", query: "a" }));
 
-    expect(error).toBeInstanceOf(NotFoundError);
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect((error as ForbiddenError).required).toBe("ADMIN");
   });
 
   it("rejects blank text", async () => {

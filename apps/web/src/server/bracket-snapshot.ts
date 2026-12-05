@@ -2,9 +2,8 @@ import { roundName, type BracketSide as EngineSide } from "@tournamentarc/bracke
 import { bracketSnapshotInput, type BracketSnapshotInput } from "@tournamentarc/shared";
 import { snapshotRoundKey, type BracketSnapshot } from "@/lib/offline/types";
 import { loadBracket } from "./bracket-state";
-import { ForbiddenError, NotFoundError } from "./errors";
 import { toLiveMatch } from "./live-updates";
-import { parseInput, type Db } from "./operation";
+import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
 import { roundNaming } from "./round-names";
 
 const storedSide = { winners: "WINNERS", losers: "LOSERS", grandFinals: "GRAND_FINALS" } as const;
@@ -16,7 +15,7 @@ const storedSide = { winners: "WINNERS", losers: "LOSERS", grandFinals: "GRAND_F
 const snapshot = { isolationLevel: "RepeatableRead" } as const;
 
 /**
- * Organizer (or Admin), read-only. The Tournament's full Bracket as stored: every Match in Bracket
+ * Organizer (or Admin), read-only (ForbiddenError for anyone else, and for a missing Tournament). The Tournament's full Bracket as stored: every Match in Bracket
  * order, the layout the engine needs (`running`), each Participant's Seed, and the Stages with their
  * Pools. Returns `null` before Stage 1 has started, since no Match exists yet.
  *
@@ -29,13 +28,8 @@ export async function bracketSnapshot(
 ): Promise<BracketSnapshot | null> {
   const { tournamentId } = parseInput(bracketSnapshotInput, input);
   return db.$transaction(async (tx) => {
-    const tournament = await tx.tournament.findUnique({
-      where: { id: tournamentId },
-      select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
-    });
-    if (!tournament) throw new NotFoundError("Tournament", tournamentId);
     // Either Staff role will do: an Admin also counts as an Organizer.
-    if (tournament.roles.length === 0) throw new ForbiddenError("ORGANIZER");
+    requireStaffRole(await staffRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const bracket = await loadBracket(tx, tournamentId);
     // Blocked Stages only happen in Draft, and a Draft Tournament has no Matches.

@@ -1,6 +1,5 @@
 import { searchPlayersInput, type PlayerSearchResult, type SearchPlayersInput } from "@tournamentarc/shared";
-import { ForbiddenError, NotFoundError } from "./errors";
-import { parseInput, type Db } from "./operation";
+import { parseInput, requireStaffRole, type Db } from "./operation";
 
 /**
  * Admin only, read-only. The type-ahead for Add Participant (docs/specs/ui-core.md §5.4): Players
@@ -22,8 +21,7 @@ export async function searchPlayers(
     where: { id: tournamentId },
     select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
   });
-  if (!tournament) throw new NotFoundError("Tournament", tournamentId);
-  if (tournament.roles[0]?.role !== "ADMIN") throw new ForbiddenError("ADMIN");
+  requireStaffRole(tournament?.roles[0]?.role, "ADMIN");
 
   // Backslash is LIKE's escape character, so a typed \, % or _ only matches itself. (Prisma's
   // `contains` and `startsWith` pass % and _ through as wildcards.)
