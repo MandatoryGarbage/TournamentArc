@@ -72,7 +72,7 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 Name, slug, Title (type to search the list of Titles and pick one), Format, and Grand Finals Reset (on by default, shown only for Double Elimination). A new Tournament starts Unpublished and opens on the setup dashboard.
 
-**Adding a Title.** A **site admin** who types a name that no Title matches is offered "Add "…&quot; as a new Title", which adds it and picks it. Site admins are the Discord users listed in `SITE_ADMIN_DISCORD_IDS` (Discord is the only way to sign in). Anyone else sees "No Title matches. Ask a site admin to add it." Matching ignores case, accents, spaces and punctuation, so "tekken8" finds "Tekken 8" and is never offered as new. The server applies the same rule and refuses a near-duplicate, pointing at the existing Title. Review queues and merging Titles are not built: a misspelled Title that was added can be fixed in the database.
+**Adding a Title.** A **site admin** who types a name that no Title matches is offered **Add "…" as a new Title**, which adds it and picks it. Site admins are the Discord users listed in `SITE_ADMIN_DISCORD_IDS` (Discord is the only way to sign in). Anyone else sees "No Title matches. Ask a site admin to add it." Matching ignores case, Latin accents, spaces and punctuation (but not symbols like the + in "C++"), so "tekken8" finds "Tekken 8" and is never offered as new. The server applies the same rule, one add at a time so two admins can't add near-duplicates together, and refuses a near-duplicate, pointing at the existing Title. Review queues and merging Titles are not built: a misspelled Title that was added can be fixed in the database.
 
 ### 5.2 The setup dashboard
 

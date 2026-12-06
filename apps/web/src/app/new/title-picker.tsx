@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { normalizeTitleName, type CreateTitleInput } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Input } from "@/components/ui/input";
@@ -40,7 +40,13 @@ export function TitlePicker({
   const [added, setAdded] = useState<TitleOption[]>([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  const [activeIndex, setActive] = useState(0);
+  const [reusedName, setReusedName] = useState<string | null>(null);
+  // What's in the field now, for an add that finishes after more typing.
+  const queryNow = useRef(query);
+  useEffect(() => {
+    queryNow.current = query;
+  }, [query]);
 
   const all = [...titles, ...added.filter((a) => !titles.some((t) => t.id === a.id))].sort((a, b) =>
     a.name.localeCompare(b.name),
@@ -51,17 +57,22 @@ export function TitlePicker({
   const canAdd = canCreate && query.trim() !== "" && wanted !== "" && exact === null;
   // The options in the list: the matching Titles, then "Add" when it's offered.
   const optionCount = matches.length + (canAdd ? 1 : 0);
+  // The list can shrink under the highlighted option, so keep it on one that exists.
+  const active = Math.min(activeIndex, Math.max(optionCount - 1, 0));
 
   const { state, run, retry, saving } = useOperation(createTitle, {
     onSaved: (title) => {
       setAdded((list) => [...list, title]);
-      pick(title);
+      // Don't overwrite what they kept typing while it saved.
+      if (normalizeTitleName(queryNow.current) === normalizeTitleName(title.name)) pick(title);
     },
   });
 
   function pick(title: TitleOption) {
     setQuery(title.name);
     setOpen(false);
+    setActive(0);
+    setReusedName(null);
     onChange(title.id);
   }
 
@@ -73,6 +84,7 @@ export function TitlePicker({
         const existing = result.error.title;
         setAdded((list) => [...list, existing]);
         pick(existing);
+        setReusedName(existing.name);
       }
     });
   }
@@ -98,15 +110,15 @@ export function TitlePicker({
           maxLength={100}
           placeholder="Search for a Title"
           value={query}
-          onFocus={() => setOpen(true)}
-          onBlur={() => {
-            setOpen(false);
-            // Leaving the field with exactly a Title's name picks it.
-            if (exact && exact.id !== value) onChange(exact.id);
+          onFocus={() => {
+            setOpen(true);
+            setActive(0);
           }}
+          onBlur={() => setOpen(false)}
           onChange={(e) => {
             const text = e.target.value;
             setQuery(text);
+            setReusedName(null);
             setOpen(true);
             setActive(0);
             const same = all.find((t) => normalizeTitleName(t.name) === normalizeTitleName(text));
@@ -177,7 +189,13 @@ export function TitlePicker({
           </ul>
         )}
       </div>
-      <SaveStatus state={state} onRetry={retry} savedLabel="Title added" />
+      {reusedName ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          &quot;{reusedName}&quot; was already a Title, so it&apos;s picked.
+        </p>
+      ) : state.status === "failed" && state.error.kind === "TitleExistsError" ? null : (
+        <SaveStatus state={state} onRetry={retry} savedLabel="Title added" />
+      )}
     </div>
   );
 }

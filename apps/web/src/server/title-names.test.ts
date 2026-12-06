@@ -9,8 +9,19 @@ describe("normalizeTitleName", () => {
     expect(normalizeTitleName("Guilty Gear -Strive-")).toBe("guiltygearstrive");
   });
 
-  it("is empty when there are no letters or digits", () => {
-    expect(normalizeTitleName("!!! 🎮")).toBe("");
+  it("is empty when there is only punctuation or spacing", () => {
+    expect(normalizeTitleName("!!! ... --")).toBe("");
+  });
+
+  it("keeps marks that change a letter outside Latin, so different names stay different", () => {
+    expect(normalizeTitleName("バトル")).not.toBe(normalizeTitleName("ハトル"));
+    expect(normalizeTitleName("パ")).not.toBe(normalizeTitleName("ハ"));
+    expect(normalizeTitleName("हिन्दी")).not.toBe(normalizeTitleName("हनद"));
+  });
+
+  it("keeps + and #, so C++ and C# stay different from C", () => {
+    const names = ["C", "C++", "C#"].map(normalizeTitleName);
+    expect(new Set(names).size).toBe(3);
   });
 
   it("keeps letters outside ASCII", () => {

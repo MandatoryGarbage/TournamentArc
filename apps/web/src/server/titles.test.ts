@@ -2,7 +2,7 @@ import { SEEDED_TITLES, seedTitles } from "@tournamentarc/db";
 import { describe, expect, it } from "vitest";
 import { db } from "./testing/db";
 import { InvalidInputError, TitleExistsError } from "./errors";
-import { createTitle, listTitles, siteAdminDiscordIds } from "./titles";
+import { createTitle, isSiteAdmin, listTitles, siteAdminDiscordIds } from "./titles";
 
 // Other test files create Titles of their own at the same time, so these tests only look at the
 // seeded ones.
@@ -102,6 +102,50 @@ describe("createTitle", () => {
       expect(error).toBeInstanceOf(TitleExistsError);
       expect((error as TitleExistsError).title).toEqual({ id: existing.id, name: base });
     }
+  });
+
+  it("refuses a non-admin before looking at their input", async () => {
+    const user = await discordUser(crypto.randomUUID());
+    await expect(createTitle(db, user.id, { name: "   " }, [])).rejects.toMatchObject({
+      rule: "NOT_SITE_ADMIN",
+    });
+  });
+
+  it("treats a site admin with any of several ids, and only a Discord account, as an admin", async () => {
+    const discordId = crypto.randomUUID();
+    const user = await discordUser(discordId);
+    expect(await isSiteAdmin(db, user.id, ["nobody", discordId])).toBe(true);
+    expect(await isSiteAdmin(db, user.id, ["nobody"])).toBe(false);
+
+    const other = await db.user.create({
+      data: { name: "Other", email: `${crypto.randomUUID()}@example.test` },
+    });
+    await db.account.create({ data: { userId: other.id, providerId: "github", accountId: discordId } });
+    expect(await isSiteAdmin(db, other.id, [discordId])).toBe(false);
+  });
+
+  it("adds only one of two near-duplicates added at the same moment", async () => {
+    const discordId = crypto.randomUUID();
+    const user = await discordUser(discordId);
+    const base = `Racer ${crypto.randomUUID().slice(0, 8)}`;
+
+    const results = await Promise.allSettled([
+      createTitle(db, user.id, { name: base }, [discordId]),
+      createTitle(db, user.id, { name: base.replace(" ", "").toLowerCase() }, [discordId]),
+    ]);
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected");
+    expect(rejected?.reason).toBeInstanceOf(TitleExistsError);
+  });
+
+  it("keeps C++ and C# apart from C", async () => {
+    const discordId = crypto.randomUUID();
+    const user = await discordUser(discordId);
+    const letter = `Zq${crypto.randomUUID().slice(0, 6)}`;
+    await createTitle(db, user.id, { name: letter }, [discordId]);
+    await expect(createTitle(db, user.id, { name: `${letter}++` }, [discordId])).resolves.toBeTruthy();
+    await expect(createTitle(db, user.id, { name: `${letter}#` }, [discordId])).resolves.toBeTruthy();
   });
 
   it("refuses a name with no letters or digits, and an empty one", async () => {

@@ -180,9 +180,51 @@ describe("Title field", () => {
     await user.type(screen.getByLabelText("Title"), "fresh-game");
     await user.click(screen.getByRole("option", { name: /Add/ }));
     expect(screen.getByLabelText("Title")).toHaveValue("Fresh Game");
+    // It's picked, so no error or Retry contradicts the field.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Name"), "Weekly");
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
     expect(action).toHaveBeenCalledWith(expect.objectContaining({ titleId: "t5" }));
+  });
+
+  it("picks with the keyboard and adds with the keyboard", async () => {
+    const add = vi.fn(async () => ({ ok: true as const, value: { id: "t9", name: "Tek" } }));
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} canCreateTitle createTitle={add} />,
+    );
+    const field = screen.getByLabelText("Title");
+
+    await user.type(field, "tek");
+    // Tekken 8 is highlighted first; Enter picks it.
+    await user.keyboard("{Enter}");
+    expect(field).toHaveValue("Tekken 8");
+
+    await user.clear(field);
+    await user.type(field, "Tek 9");
+    // No match, so the only option is Add; ArrowDown stays on it, Enter adds.
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(add).toHaveBeenCalledWith({ name: "Tek 9" });
+  });
+
+  it("closes the list on Escape and leaves Enter to the form", async () => {
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Title"), "tek");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("shows why adding a Title failed, with Retry", async () => {
+    const add = vi.fn(async () => ({ ok: false as const, error: { kind: "TimeoutError" as const } }));
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} canCreateTitle createTitle={add} />,
+    );
+    await user.type(screen.getByLabelText("Title"), "Brand New");
+    await user.click(screen.getByRole("option", { name: /Add/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/didn.t answer in time/);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });

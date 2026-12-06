@@ -12,14 +12,17 @@ export const createTitleInput = z.object({ name: titleName });
 export type CreateTitleInput = z.input<typeof createTitleInput>;
 
 /**
- * What two Title names are compared by, so near-duplicates match: accents dropped, lowercased, and
- * everything that isn't a letter or digit removed. "Tekken 8", "tekken8" and "TEKKEN-8" are all
- * `tekken8`. Empty when a name has no letters or digits (emoji only), which never matches anything.
+ * What two Title names are compared by, so near-duplicates match: Latin accents dropped, lowercased,
+ * and spacing and punctuation removed. "Tekken 8", "tekken8" and "TEKKEN-8" are all `tekken8`.
+ * Only combining marks that follow a Latin letter are dropped (é, ñ), so marks that change a letter
+ * in other scripts (the dakuten in バ, Indic vowel signs) are kept. A symbol that is a name on its
+ * own, like the # in "C#" and the ++ in "C++", is kept too, so those don't collapse into "C".
+ * Empty when a name has nothing to compare, which never matches anything.
  */
 export function normalizeTitleName(name: string): string {
   return name
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
+    .replace(/[\s\p{P}\p{Cc}]+/gu, (run) => run.replace(/[^+#]/g, ""));
 }

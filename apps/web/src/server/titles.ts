@@ -1,7 +1,6 @@
-import { Prisma } from "@tournamentarc/db";
 import { createTitleInput, normalizeTitleName, type CreateTitleInput } from "@tournamentarc/shared";
 import { InvalidInputError, RuleViolationError, TitleExistsError } from "./errors";
-import { parseInput, type Db } from "./operation";
+import { parseInput, type Db, type Tx } from "./operation";
 
 export interface TitleListItem {
   id: string;
@@ -9,10 +8,11 @@ export interface TitleListItem {
 }
 
 /**
- * Read-only, open to anyone. The fixed list of Titles a new Tournament picks from
- * (docs/specs/ui-core.md §5.1), sorted by name. The list comes from the seed (`pnpm db:seed`).
+ * Read-only, open to anyone. The list of Titles a new Tournament picks from
+ * (docs/specs/ui-core.md §5.1), sorted by name. It starts from the seed (`pnpm db:seed`), and a site
+ * admin can add to it (createTitle).
  */
-export function listTitles(db: Db): Promise<TitleListItem[]> {
+export function listTitles(db: Db | Tx): Promise<TitleListItem[]> {
   return db.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] });
 }
 
@@ -43,9 +43,9 @@ export async function isSiteAdmin(
 
 /**
  * A site admin adds a Title that isn't in the list yet (ui-core spec §5.1). Anyone else gets a
- * RuleViolationError (NOT_SITE_ADMIN). A name that matches an existing Title once case, accents,
- * spacing and punctuation are ignored ("tekken8" for "Tekken 8") is refused with TitleExistsError,
- * which carries the existing Title to use instead.
+ * RuleViolationError (NOT_SITE_ADMIN), before their input is looked at. A name that matches an
+ * existing Title once case, accents, spacing and punctuation are ignored ("tekken8" for "Tekken 8")
+ * is refused with TitleExistsError, which carries the existing Title to use instead.
  */
 export async function createTitle(
   db: Db,
@@ -53,28 +53,21 @@ export async function createTitle(
   input: CreateTitleInput,
   adminDiscordIds: readonly string[] = siteAdminDiscordIds(),
 ): Promise<TitleListItem> {
-  const { name } = parseInput(createTitleInput, input);
   if (!(await isSiteAdmin(db, actingUserId, adminDiscordIds))) {
     throw new RuleViolationError("NOT_SITE_ADMIN", "Only a site admin can add a Title");
   }
-
-  const wanted = normalizeTitleName(name);
-  if (wanted === "") {
+  const { name } = parseInput(createTitleInput, input);
+  if (!/[\p{L}\p{N}]/u.test(name)) {
     throw new InvalidInputError([{ path: ["name"], message: "Use letters or digits in the name" }]);
   }
-  const findSimilar = async () =>
-    (await listTitles(db)).find((t) => normalizeTitleName(t.name) === wanted) ?? null;
+  const wanted = normalizeTitleName(name);
 
-  const existing = await findSimilar();
-  if (existing) throw new TitleExistsError(existing);
-  try {
-    return await db.title.create({ data: { name }, select: { id: true, name: true } });
-  } catch (error) {
-    // The same name was added between the check and the insert.
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      const raced = await findSimilar();
-      if (raced) throw new TitleExistsError(raced);
-    }
-    throw error;
-  }
+  return db.$transaction(async (tx) => {
+    // The database only keeps exact names unique, so adding Titles one at a time is what stops two
+    // admins adding "Tekken 8" and "tekken8" together. Released when the transaction ends.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('title-create'))`;
+    const existing = (await listTitles(tx)).find((t) => normalizeTitleName(t.name) === wanted);
+    if (existing) throw new TitleExistsError(existing);
+    return tx.title.create({ data: { name }, select: { id: true, name: true } });
+  });
 }
