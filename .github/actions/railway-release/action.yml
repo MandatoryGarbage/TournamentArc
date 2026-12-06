@@ -1,0 +1,101 @@
+name: Release to Railway
+description: >-
+  Points the web and realtime services of one Railway environment at the GHCR images for a commit,
+  waits for Railway to finish deploying them, then smoke-checks the public addresses. Nothing is built.
+
+inputs:
+  sha:
+    description: Commit whose images to deploy
+    required: true
+  token:
+    description: Railway project token for the environment
+    required: true
+  environment:
+    description: Railway environment name
+    required: true
+  web-url:
+    description: Public address of the web service, no trailing slash
+    required: true
+  realtime-url:
+    description: Public address of the realtime service, no trailing slash
+    required: true
+  image-prefix:
+    description: Image repository prefix, lowercase
+    required: false
+    default: ghcr.io/mandatorygarbage/tournamentarc
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Railway CLI
+      shell: bash
+      run: npm install --global @railway/cli@5
+
+    - name: Point the services at the images
+      shell: bash
+      env:
+        RAILWAY_TOKEN: ${{ inputs.token }}
+        SHA: ${{ inputs.sha }}
+        RAILWAY_ENV: ${{ inputs.environment }}
+        PREFIX: ${{ inputs.image-prefix }}
+      run: |
+        set -euo pipefail
+        for svc in web realtime; do
+          # The newest deployment before the change, so the wait below can tell the new one apart.
+          railway deployment list -s "$svc" -e "$RAILWAY_ENV" --limit 1 --json |
+            jq -r '.[0].id // ""' > "$RUNNER_TEMP/before-$svc"
+          railway environment edit -e "$RAILWAY_ENV" \
+            --service-config "$svc" source.image "$PREFIX-$svc:$SHA" \
+            -m "Release $SHA"
+        done
+
+    - name: Wait for Railway to finish deploying
+      shell: bash
+      env:
+        RAILWAY_TOKEN: ${{ inputs.token }}
+        RAILWAY_ENV: ${{ inputs.environment }}
+      run: |
+        set -euo pipefail
+        deadline=$((SECONDS + 900))
+        for svc in web realtime; do
+          before=$(cat "$RUNNER_TEMP/before-$svc")
+          while true; do
+            latest=$(railway deployment list -s "$svc" -e "$RAILWAY_ENV" --limit 1 --json | jq -c '.[0] // {}')
+            id=$(jq -r '.id // ""' <<<"$latest")
+            status=$(jq -r '.status // ""' <<<"$latest")
+            echo "$svc: deployment ${id:-none} is ${status:-unknown}"
+            if [ -n "$id" ] && [ "$id" != "$before" ]; then
+              case "$status" in
+                SUCCESS) break ;;
+                FAILED | CRASHED | REMOVED | SKIPPED) echo "::error::$svc deployment $id ended as $status"; exit 1 ;;
+              esac
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Timed out waiting for the $svc deployment"
+              exit 1
+            fi
+            sleep 10
+          done
+        done
+
+    - name: Smoke check
+      shell: bash
+      env:
+        WEB_URL: ${{ inputs.web-url }}
+        REALTIME_URL: ${{ inputs.realtime-url }}
+      run: |
+        set -euo pipefail
+        check() {
+          local url=$1 code=000
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)
+            echo "$url -> $code (attempt $attempt)"
+            [ "$code" = 200 ] && return 0
+            sleep 5
+          done
+          echo "::error::$url did not return 200 (last: $code)"
+          return 1
+        }
+        check "$WEB_URL/api/health"
+        check "$REALTIME_URL/health"
+        check "$WEB_URL/"

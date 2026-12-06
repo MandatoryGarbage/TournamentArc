@@ -1,0 +1,72 @@
+name: Promote to production
+
+# Deploys images that already exist in GHCR, normally the ones staging just ran. Nothing is built here.
+# Rolling back is the same run with an earlier sha.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit sha to promote (an image tagged with it must exist in GHCR)
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment make the run wait for approval.
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_WEB_URL || 'https://tournament-arc.games' }}
+    steps:
+      - name: Check the sha
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::sha must be the full 40-character commit sha"
+            exit 1
+          fi
+
+      - name: Check for the Railway token
+        id: token
+        env:
+          RAILWAY_TOKEN_PRODUCTION: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+        run: |
+          if [ -z "$RAILWAY_TOKEN_PRODUCTION" ]; then
+            echo "::notice::RAILWAY_TOKEN_PRODUCTION is not set in the production environment, so nothing was deployed."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The action comes from main's checkout; the sha only names the images.
+      - uses: actions/checkout@v5
+        if: steps.token.outputs.present == 'true'
+
+      - name: Check the images exist
+        if: steps.token.outputs.present == 'true'
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for app in web realtime; do
+            docker manifest inspect "ghcr.io/mandatorygarbage/tournamentarc-$app:$SHA" > /dev/null
+          done
+
+      - uses: ./.github/actions/railway-release
+        if: steps.token.outputs.present == 'true'
+        with:
+          sha: ${{ inputs.sha }}
+          token: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+          environment: production
+          web-url: ${{ vars.PRODUCTION_WEB_URL || 'https://tournament-arc.games' }}
+          realtime-url: ${{ vars.PRODUCTION_REALTIME_URL || 'https://live.tournament-arc.games' }}
