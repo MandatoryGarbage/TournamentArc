@@ -59,6 +59,9 @@ export type PublishTournamentInput = z.input<typeof publishTournamentInput>;
 export const unpublishTournamentInput = z.object({ tournamentId: id });
 export type UnpublishTournamentInput = z.input<typeof unpublishTournamentInput>;
 
+export const deleteTournamentInput = z.object({ tournamentId: id });
+export type DeleteTournamentInput = z.input<typeof deleteTournamentInput>;
+
 export const addStaffInput = z.object({
   tournamentId: id,
   userId: id,

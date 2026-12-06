@@ -70,8 +70,8 @@ export async function placementsForTournament(
 
   const tournament = await db.$transaction(
     (tx) =>
-      tx.tournament.findUnique({
-        where: { id: tournamentId },
+      tx.tournament.findFirst({
+        where: { id: tournamentId, deletedAt: null },
         select: {
           status: true,
           participants: {

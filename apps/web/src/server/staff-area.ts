@@ -32,6 +32,7 @@ export async function findStaffArea(tx: Tx, userId: string, slug: string): Promi
   const tournament = await tx.tournament.findUnique({
     where: { slug },
     select: {
+      deletedAt: true,
       id: true,
       name: true,
       slug: true,
@@ -41,7 +42,8 @@ export async function findStaffArea(tx: Tx, userId: string, slug: string): Promi
     },
   });
   const role = tournament?.roles[0]?.role;
-  if (!tournament || !role) return null;
+  // A deleted Tournament is a 404 for its staff too (ui-core spec §5.2).
+  if (!tournament || tournament.deletedAt || !role) return null;
   const { id, name, status, published } = tournament;
   return { tournamentId: id, name, slug: tournament.slug, status, published, role };
 }

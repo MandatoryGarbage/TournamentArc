@@ -83,10 +83,15 @@ Setup isn't linear. Participants arrive until the deadline and Admins work in di
 - **Settings** are name, slug, Title, Format, **Name Rounds from** (next to Format), **Round names** (a field per Round of the current Bracket, with the generated name as placeholder and a Reset per Round) and Grand Finals Reset. They lock once Stage 1 starts, except Name Rounds from and Round names: they're display only, so it can be changed at any time, and live pages pick up the change (§8).
 - **Blocking problems** are red and disable Start. **Warnings** are amber and are accepted at Start (§5.8).
 - **Saving:** each section saves on its own. Last save wins: there's no setup version in v1. After each save the section reloads the saved state from the server. Setup screens don't update live.
+- **Delete Tournament** is a control at the bottom of the dashboard, for Admins. It's enabled only while the Tournament is Unpublished (its status doesn't matter); while it's Published the control is disabled, with a note to unpublish first. The Admin types the Tournament's name to confirm, and lands on `/`.
+  - It's a **soft delete**: the row stays, marked deleted, and the Tournament is treated as **not existing** everywhere. It drops off My Tournaments and the home list, and its public and `/manage` pages are a 404 for everyone, its staff included. Its Staff Invites stop working. Every staff-only operation on it is refused like one on a Tournament that doesn't exist (core §3).
+  - Its **slug stays reserved**, so no new Tournament can take it and a restore never collides.
+  - There's **no undelete in the UI**. During the beta a deleted Tournament is restored by hand in the database, by clearing its `deletedAt`.
 
 ### 5.3 Publishing
 
 - A **Publish** toggle on the dashboard. A Tournament can go back to Unpublished only while it's in Draft. Starting Stage 1 publishes it automatically, and after that it stays Published.
+- A Published Tournament can't be deleted (§5.2), so its public links never break without first unpublishing it. A deleted Tournament can't be published: it isn't found.
 
 ### 5.4 Participants
 

@@ -61,6 +61,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<Tourname
   const recentSince = new Date(now.getTime() - RECENT_DAYS * DAY_MS);
   const rows = await db.tournament.findMany({
     where: {
+      deletedAt: null,
       published: true,
       OR: [
         { status: { in: ["DRAFT", "STARTED"] } },
@@ -78,7 +79,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<Tourname
  */
 export async function myTournaments(db: Db, userId: string): Promise<MyTournamentItem[]> {
   const rows = await db.tournament.findMany({
-    where: { roles: { some: { userId } } },
+    where: { deletedAt: null, roles: { some: { userId } } },
     select: {
       ...listSelect,
       published: true,

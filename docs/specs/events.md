@@ -20,7 +20,7 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 | **Scheduling conflict resolver**        | See §8 for what's settled. Brings Tournament start times, a number of setups per Tournament, and Match-length estimates.                                                                      |
 | **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                                                                         |
 | **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                                                                         |
-| **Deleting Tournaments**                | Not specced anywhere yet.                                                                                                                                                                     |
+| **Deleting Tournaments**                | Settled for standalone Tournaments: an Admin soft-deletes an Unpublished one (ui-core §5.2). How it works for a Tournament in an Event isn't specced yet.                                     |
 
 **Not supported:** anything combined across an Event's Tournaments, such as points, standings or an Event champion. Rankings are a separate, later feature.
 

@@ -42,9 +42,9 @@ export async function suggestTournamentSlug(
   return numberedSlug(base, n);
 }
 
-/** The Tournament with this slug, or `null`. Doesn't check whether the viewer can see it. */
+/** The Tournament with this slug, or `null` (a deleted one is gone). Doesn't check whether the viewer can see it. */
 export function findTournamentBySlug(tx: Tx, slug: string): Promise<Tournament | null> {
-  return tx.tournament.findUnique({ where: { slug } });
+  return tx.tournament.findFirst({ where: { slug, deletedAt: null } });
 }
 
 /**
@@ -52,5 +52,7 @@ export function findTournamentBySlug(tx: Tx, slug: string): Promise<Tournament |
  * doesn't exist. Doesn't check whether the viewer can see the Tournament.
  */
 export function findStageBySlugs(tx: Tx, tournamentSlug: string, stageSlug: string): Promise<Stage | null> {
-  return tx.stage.findFirst({ where: { slug: stageSlug, tournament: { slug: tournamentSlug } } });
+  return tx.stage.findFirst({
+    where: { slug: stageSlug, tournament: { slug: tournamentSlug, deletedAt: null } },
+  });
 }

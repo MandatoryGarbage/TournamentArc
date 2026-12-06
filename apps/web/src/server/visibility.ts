@@ -4,7 +4,8 @@ import type { Tx } from "./operation";
 
 // Who can see a Tournament (ui-core spec §3, §5.3). A Published Tournament is visible to everyone,
 // signed in or not. An Unpublished one only to its staff (Admins and Organizers): to anyone else it
-// doesn't exist, so its pages are a 404 and the reads treat it as not found.
+// doesn't exist, so its pages are a 404 and the reads treat it as not found. A deleted Tournament
+// (ui-core spec §5.2) is visible to nobody, its staff included.
 //
 // Every public read and page checks visibility through this module, so the rule lives in one place.
 
@@ -19,8 +20,8 @@ export type ViewerId = string | null;
  * page, and for combining with other conditions: `{ AND: [visibleTo(viewerId), { status: "STARTED" }] }`.
  */
 export function visibleTo(viewerId: ViewerId): Prisma.TournamentWhereInput {
-  if (viewerId === null) return { published: true };
-  return { OR: [{ published: true }, { roles: { some: { userId: viewerId } } }] };
+  if (viewerId === null) return { deletedAt: null, published: true };
+  return { deletedAt: null, OR: [{ published: true }, { roles: { some: { userId: viewerId } } }] };
 }
 
 /** Whether `viewerId` can see the Tournament. `false` for a Tournament that doesn't exist, too. */

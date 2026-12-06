@@ -19,8 +19,8 @@ import { roundNamer, roundNaming } from "./round-names";
 const snapshot = { isolationLevel: "RepeatableRead" } as const;
 
 async function requireStaff(tx: Tx, tournamentId: string, actingUserId: string) {
-  const tournament = await tx.tournament.findUnique({
-    where: { id: tournamentId },
+  const tournament = await tx.tournament.findFirst({
+    where: { id: tournamentId, deletedAt: null },
     select: { status: true, roles: { where: { userId: actingUserId }, select: { role: true } } },
   });
   // No Tournament, or no role in it: ForbiddenError either way.
