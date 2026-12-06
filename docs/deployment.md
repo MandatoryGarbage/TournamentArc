@@ -36,33 +36,33 @@ The build context is the repo root for both Dockerfiles.
    railway domain -s realtime
    ```
 
-3. Variables. `${{...}}` are Railway references, so passwords never pass through anyone's hands.
-   Quote them so the shell doesn't expand them:
+3. Service settings come from `.railway/railway.ts`, applied with the Railway CLI. The file holds the Dockerfile
+   path (`RAILWAY_DOCKERFILE_PATH`), health checks, the web pre-deploy command, replicas, domains, the databases and
+   their volumes, and the non-secret variables, with `${{...}}` references for `DATABASE_URL` and `REDIS_URL`. It
+   renders the addresses from the environment's name: `staging.tournament-arc.games` and
+   `live.staging.tournament-arc.games` on staging, `tournament-arc.games` and `live.tournament-arc.games` on
+   production (ADR-0004, "Addresses"). Variables are managed, so a variable that isn't in the file is deleted by the
+   next apply. Secrets are `preserve()`, which keeps whatever is set in Railway.
 
    ```bash
-   railway variable set -s web --skip-deploys 'RAILWAY_DOCKERFILE_PATH=apps/web/Dockerfile' \
-     'NODE_ENV=production' 'DATABASE_URL=${{Postgres.DATABASE_URL}}' 'REDIS_URL=${{Redis.REDIS_URL}}' \
-     "BETTER_AUTH_URL=https://<web domain>" "REALTIME_URL=https://<realtime domain>"
-   railway variable set -s realtime --skip-deploys 'RAILWAY_DOCKERFILE_PATH=apps/realtime/Dockerfile' \
-     'NODE_ENV=production' 'REDIS_URL=${{Redis.REDIS_URL}}' "WEB_ORIGIN=https://<web domain>"
+   railway link -p tournamentarc -e <staging|production>
+   railway config plan --show-values   # preview; changes nothing
+   railway config apply                # shows the plan again and asks before applying
    ```
 
-   Set by the owner in the dashboard (never by an agent): `BETTER_AUTH_SECRET` (`openssl rand -base64 32`),
-   `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`. The Discord application's redirect URL is
-   `https://<web domain>/api/auth/callback/discord`.
+   The first apply on a new environment (`railway environment new production`) creates the services, databases,
+   volumes and domains. Set by the owner in the dashboard (never by an agent): `BETTER_AUTH_SECRET`
+   (`openssl rand -base64 32`), `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `BETA_ALLOWED_DISCORD_IDS`. The
+   Discord application's redirect URL is `https://<web domain>/api/auth/callback/discord`.
+
+   The file declares no `source`, so applying it never changes which build runs. On Windows, run the CLI through
+   its `railway.exe` (inside `@railway/cli/bin`), not the npm `.cmd` shim: the `railway` package that evaluates the
+   file starts `railway --version` itself, and that fails on the shim.
 
    Avoid `railway variable list --kv`: it prints resolved secrets, database passwords included.
 
-4. Health checks and the pre-deploy command, through the GraphQL API (the CLI's
-   `environment edit --service-config` reported "No changes to apply" and changed nothing):
-
-   ```bash
-   railway api 'mutation($s:String!,$e:String!,$i:ServiceInstanceUpdateInput!){serviceInstanceUpdate(serviceId:$s,environmentId:$e,input:$i)}' \
-     --var s=<web service id> --var e=<environment id> \
-     --var 'i={"healthcheckPath":"/api/health","healthcheckTimeout":120,"preDeployCommand":["node /app/migrate/node_modules/prisma/build/index.js migrate deploy --config /app/migrate/prisma.config.ts"]}'
-   ```
-
-   Realtime gets `{"healthcheckPath":"/health","healthcheckTimeout":120}`.
+4. Check the health checks and pre-deploy command in the dashboard after the first apply. A failing pre-deploy command
+   stops the deployment, and Railway waits for the health check before switching traffic.
 
 5. Deploy each service from the repo root: `railway up -s web -d` and `railway up -s realtime -d`.
 
@@ -89,8 +89,9 @@ updates a second, never-reloaded tab live.
 ## Things that turned out differently from the plan
 
 - **No `railway.toml`.** Railway rejects setting a config file path: "Config as Code (railway.json /
-  railway.toml) is deprecated. Use Infrastructure as Code (.railway/railway.ts) instead." The
-  settings above live in Railway, not in the repo, until they are moved to `.railway/railway.ts`.
+  railway.toml) is deprecated. Use Infrastructure as Code (.railway/railway.ts) instead." The settings live in
+  `.railway/railway.ts`. Before that file existed they were set through the GraphQL API (`serviceInstanceUpdate`),
+  because the CLI's `environment edit --service-config` reported "No changes to apply".
 - **The pre-deploy command runs without a shell.** `["sh","-c","cd … && …"]` was rejected as invalid
   input, and `cd … && …` as one string made the first deploy fail with no logs. The image therefore
   has to be runnable as one plain command: `node /app/migrate/node_modules/prisma/build/index.js
