@@ -138,6 +138,50 @@ describe("publishing live-update events", () => {
     );
   });
 
+  it("publishes the reopening events after a correction reopens a completed Tournament", async () => {
+    const { tournament, organizer, stageIds, match } = await setUpStartedStage({
+      format: "SINGLE_ELIMINATION",
+      count: 4,
+      stages: singleStage,
+    });
+    const report = async (m: Match, scoreA: number, scoreB: number) =>
+      reportResult(db, organizer.id, { ...ref(m), scoreA, scoreB });
+    await report(await match("WINNERS", 1, 1), 2, 0);
+    await report(await match("WINNERS", 1, 2), 2, 0);
+    const final = await match("WINNERS", 2, 1);
+    expect((await report(final, 2, 0)).tournamentCompleted).toBe(true);
+    const { publisher, published } = recordingPublisher();
+
+    // The other Participant wins the first semifinal, which clears the played final.
+    const semifinal = await match("WINNERS", 1, 1);
+    const cleared = await match("WINNERS", 2, 1);
+    const result = await correctResult(
+      db,
+      organizer.id,
+      {
+        ...ref(semifinal),
+        result: { outcome: "PLAYED", scoreA: 0, scoreB: 2 },
+        confirmedClears: [{ matchId: cleared.id, version: cleared.version }],
+      },
+      publisher,
+    );
+
+    expect(result.tournamentReopened).toBe(true);
+    const types = published.map((e) => e.type);
+    expect(types.slice(-3)).toEqual(["pool.reopened", "stage.reopened", "tournament.reopened"]);
+    expect(types).not.toContain("pool.completed");
+    expect(published.at(-3)).toEqual({
+      type: "pool.reopened",
+      tournamentId: tournament.id,
+      poolId: semifinal.poolId,
+    });
+    expect(published.at(-2)).toMatchObject({
+      type: "stage.reopened",
+      stage: { id: stageIds[0], status: "STARTED" },
+    });
+    expect(published.at(-1)).toEqual({ type: "tournament.reopened", tournamentId: tournament.id });
+  });
+
   it("publishes nothing when the operation is rejected", async () => {
     const { organizer, match } = await setUpStartedStage({
       format: "SINGLE_ELIMINATION",

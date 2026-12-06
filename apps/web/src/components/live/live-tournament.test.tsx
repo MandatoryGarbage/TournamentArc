@@ -173,6 +173,13 @@ describe("a live page", () => {
       stage: { id: "s1", position: 1, name: "Pools", status: "COMPLETED" },
     },
     { type: "tournament.completed", tournamentId: "t1" },
+    { type: "pool.reopened", tournamentId: "t1", poolId: "pool1" },
+    {
+      type: "stage.reopened",
+      tournamentId: "t1",
+      stage: { id: "s1", position: 1, name: "Pools", status: "STARTED" },
+    },
+    { type: "tournament.reopened", tournamentId: "t1" },
   ] as LiveUpdateEvent[])("refetches on $type", (event) => {
     const { socket } = setup();
     act(() => socket.connect());

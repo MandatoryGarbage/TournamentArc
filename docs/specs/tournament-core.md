@@ -151,6 +151,7 @@ Each event is published to the Tournament's room after its transaction commits:
 - `stage.started`
 - `stage.completed`
 - `tournament.completed`
+- `pool.reopened`, `stage.reopened`, `tournament.reopened`: a correction (or an undone DQ from the Tournament) made a completed Pool, Stage or Tournament incomplete again, so it is Started once more. Each carries the same identifiers as its `*.completed` counterpart; `*.completed` is unchanged.
 - `participant.updated`: DQ from the Tournament applied or undone.
 - `tournament.updated`: Name Rounds from or the Round names changed after Stage 1 started.
 

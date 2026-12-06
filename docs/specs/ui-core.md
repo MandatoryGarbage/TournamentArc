@@ -255,7 +255,7 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - **A changed Match flashes briefly**, including Matches cleared by a correction.
 - **A Live indicator** on every live page. When the connection drops, it shows "Reconnecting…". On reconnecting, the page **refetches its full state**, because events sent while offline are lost. On a staff screen with Queued reports the refetch replaces the snapshot, and the queue is sent and projected on top of it (§6.9).
 - **Name Rounds from or a Round name changed:** the Round names update.
-- **Stage started:** a toast, and its Matches appear. **Stage, Pool or Tournament completed:** the matching status, Qualifier slots and Placements update.
+- **Stage started:** a toast, and its Matches appear. **Stage, Pool or Tournament completed:** the matching status, Qualifier slots and Placements update. **Stage, Pool or Tournament reopened** (a correction undid its completion): it goes back to Started, with no reload.
 - Setup screens aren't live in v1 (§5.2).
 
 ## 9. Later: Events
