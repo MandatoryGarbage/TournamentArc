@@ -125,6 +125,61 @@ curl https://<realtime domain>/health       # {"ok":true}
 railway logs -s web -d <deployment id>      # shows the pre-deploy migration output
 ```
 
+## Releasing, rolling back and migrations (#140)
+
+Two workflows do the releasing. Neither builds on Railway: the images come from GitHub Container Registry.
+
+- `.github/workflows/deploy.yml` runs when CI passes on a push to `main`. It builds `apps/web` and
+  `apps/realtime` once, pushes `ghcr.io/mandatorygarbage/tournamentarc-web:<sha>` and `…-realtime:<sha>` using
+  the run's `GITHUB_TOKEN`, then releases them to staging and smoke-checks `/api/health`, `/health` and the home page.
+- `.github/workflows/promote.yml` is run by hand (Actions → Promote to production → Run workflow) with the full
+  commit sha. It waits for approval on the `production` GitHub environment, then releases the images that
+  already exist for that sha and smoke-checks production. Nothing is rebuilt, so production runs what staging ran.
+
+Both use `.github/actions/railway-release`, which for each of `web` and `realtime` runs
+`railway environment edit --service-config <service> source.image <image>:<sha>`, waits until Railway reports
+the new deployment as `SUCCESS` (so the smoke check can't pass against the old release), then runs the checks.
+The web service's pre-deploy command runs the migrations before the new release takes traffic.
+
+### Setup the workflows need
+
+| Where                           | What                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| GitHub environment `staging`    | Secret `RAILWAY_TOKEN_STAGING`, a Railway project token for the `staging` environment     |
+| GitHub environment `production` | Secret `RAILWAY_TOKEN_PRODUCTION`, and **required reviewers** so a run waits for approval |
+| Either environment (optional)   | Variables `*_WEB_URL` and `*_REALTIME_URL` to override the addresses in ADR-0004          |
+| Railway `web` and `realtime`    | Source set to an image (see below)                                                        |
+
+If a token secret is missing, the job finishes green after a notice and deploys nothing.
+
+GHCR packages start private. Railway has to pull them, so either give the services registry credentials (a
+GitHub token with `read:packages`; Railway documents private images as a Pro-plan feature) or make the two
+packages public. The images hold no secrets: everything environment-specific is read at run time.
+
+### Releasing
+
+Merge to `main`. When CI is green, `Deploy` builds, releases to staging and smoke-checks it. Look at the
+staging site if the change needs eyes, then run `Promote to production` with that commit's sha (the `Deploy`
+run's title shows it). Approve the run when the environment asks.
+
+### Rolling back
+
+Run `Promote to production` again with an earlier sha. The images are kept in GHCR, so this redeploys exactly
+what ran before. Migrations don't roll back, which is why the rule below matters: the old release has to work
+against the newer schema.
+
+### Writing migrations (expand, then contract)
+
+The old release keeps serving while the pre-deploy migration runs, and a rollback runs old code against the
+new schema. So every migration must be compatible with the release before it:
+
+1. **Expand:** add the new column, table or index (nullable or with a default). Ship it.
+2. **Switch:** change the code to use it, and backfill if needed. Ship it.
+3. **Contract:** drop the old column or table in a later release, once nothing deployed reads it.
+
+A rename is those three steps. Never drop or rename something the previous release still uses in the same
+release that stops using it.
+
 ## Off-site database backups (#144)
 
 Railway's volume backups need a Pro workspace, so until the workspace is upgraded a nightly `pg_dump` to
