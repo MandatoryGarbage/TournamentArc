@@ -26,6 +26,11 @@ const roleNames: Record<MyTournamentItem["role"], string> = {
 export function HomeView({ tournaments, mine }: HomePageData) {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:py-8">
+      {mine === null && (
+        <p role="note" className="rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">
+          TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.
+        </p>
+      )}
       {mine !== null && (
         <section aria-labelledby="mine-heading" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">

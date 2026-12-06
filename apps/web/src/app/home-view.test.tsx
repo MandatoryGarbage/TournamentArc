@@ -25,6 +25,10 @@ describe("HomeView", () => {
   it("signed out shows only the public list, with no Create link", () => {
     renderWithTheme(<HomeView tournaments={[item(1)]} mine={null} />);
 
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.",
+    );
+    expect(screen.queryByRole("link", { name: /request access/i })).toBeNull();
     expect(screen.queryByRole("heading", { name: "My Tournaments" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Create Tournament" })).toBeNull();
     const link = screen.getByRole("link", { name: /Weekly 1/ });
@@ -43,6 +47,8 @@ describe("HomeView", () => {
       />,
     );
 
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByText(/Closed beta/)).toBeNull();
     const headings = screen.getAllByRole("heading").map((h) => h.textContent);
     expect(headings).toEqual(["My Tournaments", "Tournaments"]);
     const mineSection = screen.getByRole("region", { name: "My Tournaments" });
