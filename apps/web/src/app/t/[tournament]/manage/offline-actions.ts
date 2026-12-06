@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { BracketSnapshot, QueuedReportResponse, QueuedResult } from "@/lib/offline/types";
 import { runOperation } from "@/lib/operations/server";
 import type { ActionResult } from "@/lib/operations/result";
-import { requireUser } from "@/server/auth";
+import { getCurrentUser, requireUser } from "@/server/auth";
 import { bracketSnapshot } from "@/server/bracket-snapshot";
 import { getDb } from "@/server/db";
 import { toLiveMatch } from "@/server/live-updates";
@@ -46,6 +46,18 @@ export async function sendQueuedReportAction(raw: {
         : await dqInMatch(getDb(), userId, { ...input, dqParticipantId: result.dqParticipantId });
     revalidatePath(`/t/${slug}/manage`, "layout");
     return { matches: written.matches.map(toLiveMatch) };
+  });
+}
+
+/**
+ * Who is signed in right now, or `null`. Offline reporting checks it before a paused queue resumes,
+ * so reports entered by one User are never sent as another (ui-core spec §6.9). Only the caller's own
+ * id and name come back.
+ */
+export async function currentUserAction(): Promise<ActionResult<{ id: string; name: string } | null>> {
+  return runOperation(async () => {
+    const user = await getCurrentUser();
+    return user ? { id: user.id, name: user.name } : null;
   });
 }
 

@@ -61,7 +61,11 @@ export function QueueChip({ className }: { className?: string }) {
   if (!offline || offline.counts.notSent === 0) return null;
   const { notSent, conflict } = offline.counts;
   const reports = (n: number) => `${n} ${n === 1 ? "report" : "reports"}`;
-  const text = paused ? `Sign in again to send ${reports(paused.count)}` : `${notSent} not sent`;
+  const text = paused
+    ? paused.otherUser
+      ? `Signed in as someone else. Sign in as ${paused.owner} to send ${reports(paused.count)}.`
+      : `Sign in again to send ${reports(paused.count)}`
+    : `${notSent} not sent`;
   const warn = paused !== null || conflict > 0;
 
   return (

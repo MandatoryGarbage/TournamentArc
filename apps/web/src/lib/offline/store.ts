@@ -29,12 +29,21 @@ import type { BracketSnapshot, QueuedReport, QueuedResult, SendQueuedReport } fr
 
 export type Connection = ConnectionState;
 
+export interface QueueOwner {
+  id: string;
+  name: string;
+}
+
 export interface OfflineDeps {
   tournamentId: string;
   loadSnapshot: () => Promise<ActionResult<BracketSnapshot | null>>;
   send: SendQueuedReport;
   /** A fresh read of one Match. Rejects like a network call, and for a read that was refused. */
   loadMatch: (matchId: string) => Promise<LiveMatch | null>;
+  /** Who owns the queue: the User signed in when the page mounted. Their id is checked before a paused queue resumes. */
+  owner: QueueOwner;
+  /** Who is signed in right now (`null` when nobody). Rejects like a network call. */
+  currentUser: () => Promise<QueueOwner | null>;
   isOnline?: () => boolean;
   now?: () => number;
   /** In [0, 1), for the retry backoff's jitter. */
@@ -76,8 +85,11 @@ export interface OfflineState {
   connection: Connection;
   /** A report would go to the queue right now: offline, Reconnecting…, or the queue isn't empty. The button reads "Queue report". */
   wouldQueue: boolean;
-  /** Signed out: the queue waits for `resume()` after an in-page sign-in. `count` is how many it holds. */
-  paused: { reason: "signedOut"; count: number } | null;
+  /**
+   * Signed out: the queue waits for `resume()` after an in-page sign-in. `count` is how many it holds.
+   * `otherUser` is set when someone other than `owner` signed in: nothing is sent as them.
+   */
+  paused: { reason: "signedOut"; count: number; owner: string; otherUser: boolean } | null;
   replaying: boolean;
   /** Set when the queue emptied after sending: `count` reports were sent. For the toast. */
   lastDrained: { count: number; at: number } | null;
@@ -157,6 +169,7 @@ export function createOfflineStore(deps: OfflineDeps) {
   let bridged: ConnectionState = "connecting";
   let online = isOnline();
   let pausedFor: "signedOut" | null = null;
+  let otherUser = false;
   let live: ReadonlyMap<string, QueuedReport["status"]> | null = null;
   let replaying = false;
   let lastDrained: OfflineState["lastDrained"] = null;
@@ -205,7 +218,9 @@ export function createOfflineStore(deps: OfflineDeps) {
       counts,
       connection: connection(),
       wouldQueue: offlineish() || counts.notSent > 0,
-      paused: pausedFor ? { reason: pausedFor, count: counts.notSent } : null,
+      paused: pausedFor
+        ? { reason: pausedFor, count: counts.notSent, owner: deps.owner.name, otherUser }
+        : null,
       replaying,
       lastDrained,
       stageBoundaryReached: (projection?.stageBoundaryReached ?? false) && counts.notSent > 0,
@@ -562,16 +577,39 @@ export function createOfflineStore(deps: OfflineDeps) {
   }
 
   /** The signed-out pause ends after an in-page sign-in: send the queue again. */
-  function resume() {
+  async function resume() {
+    if (pausedFor && !(await signedInAsOwner())) return;
     pausedFor = null;
+    otherUser = false;
     attempt = 0;
     publish();
     return request({ force: true });
   }
 
+  /**
+   * Whether the queue's owner is the one signed in now. Anyone else, nobody, or a failed check keeps
+   * the queue paused (a different User must never send the owner's reports as themselves).
+   */
+  async function signedInAsOwner(): Promise<boolean> {
+    let current: QueueOwner | null = null;
+    try {
+      current = await deps.currentUser();
+    } catch {
+      // Can't tell: stay paused.
+    }
+    const other = current !== null && current.id !== deps.owner.id;
+    if (other !== otherUser) {
+      otherUser = other;
+      publish();
+    }
+    return current?.id === deps.owner.id;
+  }
+
   /** "Send now": skips the wait for the backoff timer and for the Live indicator. */
-  function sendNow() {
+  async function sendNow() {
+    if (pausedFor && !(await signedInAsOwner())) return;
     pausedFor = null;
+    otherUser = false;
     clearRetry();
     publish();
     return request({ force: true });

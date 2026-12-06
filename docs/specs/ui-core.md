@@ -214,7 +214,9 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - If the server's result already equals the Queued one (including a response lost in transit), the report counts as sent.
 - **Any other rejection** (stale version, invalid Score, Match not Ready, Stage changed) makes the report a **Conflict**, with the server's message as the reason. The reports that depend on it are held as "Blocked by a conflict". Independent reports keep being sent.
 - The Organizer resolves a Conflict with **Correct instead?** (a normal correction, with its preview) or **Discard**, one report at a time. The held reports are then checked again against fresh server state: those still valid are sent, the rest become Conflicts of their own.
-- If the sign-in has expired the queue **pauses** ("Sign in again to send N reports") and resumes after an in-page sign-in that doesn't leave the page. If the User's access was removed, the reports show as **Not allowed** until discarded.
+- If the sign-in has expired the queue **pauses** ("Sign in again to send N reports") and resumes after an in-page sign-in that doesn't leave the page.
+- **The queue belongs to the User who entered its reports.** The provider records the signed-in User's id when it mounts, in the page's memory with the queue. Before a paused queue resumes (when the sign-in popup closes, the page regains focus, the Organizer says they've signed in, or they choose Send now), the page asks the server who is signed in. The same User resumes as above. A different User keeps the queue paused and the chip reads **"Signed in as someone else. Sign in as [Organizer's name] to send N reports."** Nothing is sent as the other User. If that User signs out and the Organizer signs in, the queue resumes. If nobody is signed in, or the check can't be made, the queue stays paused with the usual "Sign in again" text. The check never navigates, so the queue stays in memory.
+- If the User's access was removed, the reports show as **Not allowed** until discarded.
 
 **The queue list**
 

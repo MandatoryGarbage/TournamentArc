@@ -13,11 +13,17 @@ import {
 } from "react";
 import { toast } from "sonner";
 import {
+  currentUserAction,
   loadBracketSnapshotAction,
   loadMatchAction,
   sendQueuedReportAction,
 } from "@/app/t/[tournament]/manage/offline-actions";
-import { createOfflineStore, type OfflineState, type OfflineStore } from "@/lib/offline/store";
+import {
+  createOfflineStore,
+  type OfflineState,
+  type OfflineStore,
+  type QueueOwner,
+} from "@/lib/offline/store";
 import { LiveBridgeContext, type LiveBridge } from "./live-bridge";
 
 // The offline-reporting provider (ui-core §6.9, ADR-0003). It lives in the `manage` layout, so it
@@ -73,6 +79,7 @@ export function OfflineReporting({
   slug,
   role,
   status,
+  owner,
   children,
 }: {
   tournamentId: string;
@@ -80,11 +87,15 @@ export function OfflineReporting({
   role: Role;
   /** Only a started Tournament has a Bracket to snapshot. */
   status: TournamentStatus;
+  /** The signed-in User when the provider mounts: the queue's owner (spec §6.9). */
+  owner: QueueOwner;
   children: ReactNode;
 }) {
   const [store] = useState(() =>
     createOfflineStore({
       tournamentId,
+      owner,
+      currentUser: () => unwrap(currentUserAction()),
       loadSnapshot: () => loadBracketSnapshotAction({ tournamentId }),
       send: (input) => sendQueuedReportAction({ ...input, slug }),
       loadMatch: (matchId): Promise<LiveMatch | null> => unwrap(loadMatchAction({ tournamentId, matchId })),

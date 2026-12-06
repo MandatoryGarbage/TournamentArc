@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   snapshot: vi.fn(),
   send: vi.fn(),
   loadMatch: vi.fn(),
+  currentUser: vi.fn(),
   loadPanel: vi.fn(),
   push: vi.fn(),
   toast: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@/app/t/[tournament]/manage/offline-actions", () => ({
   loadBracketSnapshotAction: h.snapshot,
   sendQueuedReportAction: h.send,
   loadMatchAction: h.loadMatch,
+  currentUserAction: h.currentUser,
 }));
 vi.mock("@/app/t/[tournament]/manage/queue/actions", () => ({
   callMatchAction: vi.fn(),
@@ -55,8 +57,15 @@ function setup() {
     value: await server.loadMatch(matchId),
   }));
   h.loadPanel.mockRejectedValue(new Error("offline"));
+  h.currentUser.mockResolvedValue({ ok: true, value: { id: "u1", name: "Alice" } });
   const view = renderWithTheme(
-    <OfflineReporting tournamentId="t1" slug="weekly" role="ORGANIZER" status="STARTED">
+    <OfflineReporting
+      tournamentId="t1"
+      slug="weekly"
+      role="ORGANIZER"
+      status="STARTED"
+      owner={{ id: "u1", name: "Alice" }}
+    >
       <LiveTournament
         page={{
           tournamentId: "t1",
@@ -167,6 +176,64 @@ describe("the counter chip", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /Open the list/ })).not.toBeInTheDocument(),
     );
+  });
+
+  describe("when someone else signs in again", () => {
+    const signedInAs = (user: { id: string; name: string } | null) =>
+      h.currentUser.mockResolvedValue({ ok: true, value: user });
+
+    /** One Queued report, paused by an expired session, with the sign-in popup waiting. */
+    async function pausedQueue() {
+      const ctx = setup();
+      await ready(ctx.socket);
+      act(() => ctx.socket.drop());
+      await report(ctx.user, names(ctx.rows[0]!), ctx.rows[0]!.participantA.entryName);
+      vi.spyOn(window, "open").mockReturnValue({ closed: false } as Window);
+      ctx.server.faults.push({ before: { kind: "SignedOutError" } });
+      act(() => ctx.socket.connect());
+      await waitFor(() => expect(chip()).toHaveAttribute("data-state", "paused"));
+      await ctx.user.click(screen.getByRole("button", { name: "Sign in" }));
+      return { ...ctx, sent: h.send.mock.calls.length };
+    }
+
+    it("resumes when the same User signs back in", async () => {
+      const ctx = await pausedQueue();
+      signedInAs({ id: "u1", name: "Alice" });
+      await ctx.user.click(screen.getByRole("button", { name: "I've signed in" }));
+      await waitFor(() => expect(h.send.mock.calls.length).toBeGreaterThan(ctx.sent));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /Open the list/ })).not.toBeInTheDocument(),
+      );
+    });
+
+    it("stays paused, says who to sign in as and sends nothing", async () => {
+      const ctx = await pausedQueue();
+      signedInAs({ id: "u2", name: "Bob" });
+      await ctx.user.click(screen.getByRole("button", { name: "I've signed in" }));
+      await waitFor(() =>
+        expect(
+          within(chip()).getByText("Signed in as someone else. Sign in as Alice to send 1 report."),
+        ).toBeInTheDocument(),
+      );
+      expect(chip()).toHaveAttribute("data-state", "paused");
+      expect(h.send.mock.calls).toHaveLength(ctx.sent);
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    });
+
+    it("resumes once the other User signs out and the original User signs in", async () => {
+      const ctx = await pausedQueue();
+      signedInAs({ id: "u2", name: "Bob" });
+      await ctx.user.click(screen.getByRole("button", { name: "I've signed in" }));
+      await waitFor(() => expect(within(chip()).getByText(/Signed in as someone else/)).toBeInTheDocument());
+
+      signedInAs({ id: "u1", name: "Alice" });
+      await ctx.user.click(screen.getByRole("button", { name: "Sign in" }));
+      await ctx.user.click(screen.getByRole("button", { name: "I've signed in" }));
+      await waitFor(() => expect(h.send.mock.calls.length).toBeGreaterThan(ctx.sent));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /Open the list/ })).not.toBeInTheDocument(),
+      );
+    });
   });
 
   it("toasts how many reports were sent once the queue drains", async () => {
