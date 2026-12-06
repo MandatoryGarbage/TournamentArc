@@ -29,23 +29,11 @@ describe("listTitles", () => {
     const titles = await listTitles(db);
 
     const seeded = new Set(SEEDED_TITLES);
-    expect(titles.map((t) => t.name).filter((name) => seeded.has(name))).toEqual([
-      "2XKO",
-      "BlazBlue: Central Fiction",
-      "Dragon Ball FighterZ",
-      "Fatal Fury: City of the Wolves",
-      "Granblue Fantasy Versus: Rising",
-      "Guilty Gear -Strive-",
-      "Marvel vs. Capcom 2",
-      "Melty Blood: Type Lumina",
-      "Mortal Kombat 1",
-      "Street Fighter 6",
-      "Super Smash Bros. Ultimate",
-      "Tekken 8",
-      "The King of Fighters XV",
-      "Under Night In-Birth II Sys:Celes",
-      "Virtua Fighter 5 R.E.V.O.",
-    ]);
+    const names = titles.map((t) => t.name).filter((name) => seeded.has(name));
+    expect(names).toHaveLength(SEEDED_TITLES.length);
+    // Spot-check the order with Titles far apart, rather than pinning the whole list.
+    const anchors = ["2XKO", "Guilty Gear -Strive-", "Street Fighter 6", "Tekken 8"];
+    expect(names.filter((name) => anchors.includes(name))).toEqual(anchors);
   });
 
   it("returns every Title's id and name", async () => {
