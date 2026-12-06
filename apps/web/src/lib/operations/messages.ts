@@ -34,6 +34,8 @@ export function failureMessage(failure: OperationFailure): string {
       return `Accept the Stages' warnings to go ahead: ${failure.warnings.map((w) => w.message).join("; ")}`;
     case "SlugTakenError":
       return `Another Tournament already uses "${failure.slug}". Try "${failure.suggestion}" or pick another.`;
+    case "TitleExistsError":
+      return `"${failure.title.name}" already exists as a Title. Pick it from the list instead.`;
     case "StaffInviteUnusableError":
       return {
         NOT_FOUND:
