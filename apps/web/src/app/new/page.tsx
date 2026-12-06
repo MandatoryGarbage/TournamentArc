@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { signInHref } from "@/lib/auth/return-path";
 import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { listTitles } from "@/server/titles";
-import { createTournamentAction } from "./actions";
+import { isSiteAdmin, listTitles } from "@/server/titles";
+import { createTitleAction, createTournamentAction } from "./actions";
 import { CreateTournamentForm } from "./create-tournament-form";
 
 export const metadata: Metadata = { title: "Create a Tournament" };
@@ -14,7 +14,8 @@ export const metadata: Metadata = { title: "Create a Tournament" };
 export default async function NewTournamentPage() {
   const user = await getCurrentUser();
   if (!user) redirect(signInHref("/new"));
-  const titles = await listTitles(getDb());
+  const db = getDb();
+  const [titles, canCreateTitle] = await Promise.all([listTitles(db), isSiteAdmin(db, user.id)]);
 
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
@@ -22,7 +23,12 @@ export default async function NewTournamentPage() {
       <p className="mb-6 text-sm text-muted-foreground">
         It starts Unpublished, so only its staff can see it until you publish it. You will be its Admin.
       </p>
-      <CreateTournamentForm titles={titles} action={createTournamentAction} />
+      <CreateTournamentForm
+        titles={titles}
+        action={createTournamentAction}
+        canCreateTitle={canCreateTitle}
+        createTitle={createTitleAction}
+      />
     </main>
   );
 }

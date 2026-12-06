@@ -34,6 +34,7 @@ const examples: errors.OperationError[] = [
   new errors.StaffInviteUnusableError("NOT_FOUND"),
   new errors.StaffInviteUnusableError("EXPIRED"),
   new errors.StaffInviteUnusableError("REVOKED"),
+  new errors.TitleExistsError({ id: "t1", name: "Tekken 8" }),
 ];
 
 function isOperationErrorClass(
@@ -76,6 +77,7 @@ describe("OperationError messages", () => {
       "This invite link doesn't work. Check you copied all of it, or ask an Admin for a new one.",
       "This invite has expired. Ask an Admin for a new one.",
       "This invite was revoked. Ask an Admin for a new one.",
+      '"Tekken 8" already exists as a Title. Pick it from the list instead.',
     ]);
   });
 

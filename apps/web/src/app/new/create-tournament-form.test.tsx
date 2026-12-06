@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithTheme } from "@/test/render";
 import { CreateTournamentForm } from "./create-tournament-form";
@@ -11,11 +11,15 @@ const titles = [
   { id: "t2", name: "Tekken 8" },
 ];
 
+const createTitle = vi.fn();
+
 const ok = () => vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-12" } }));
 
 describe("CreateTournamentForm", () => {
   it("suggests the slug from the name until the slug is edited", async () => {
-    const { user } = renderWithTheme(<CreateTournamentForm titles={titles} action={ok()} />);
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
+    );
     const name = screen.getByLabelText("Name");
     const slug = screen.getByLabelText("Slug");
 
@@ -29,7 +33,9 @@ describe("CreateTournamentForm", () => {
   });
 
   it("hides Grand Finals Reset for Single Elimination and shows it, on, for Double Elimination", async () => {
-    const { user } = renderWithTheme(<CreateTournamentForm titles={titles} action={ok()} />);
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
+    );
     expect(screen.queryByLabelText("Grand Finals Reset")).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Format"), "DOUBLE_ELIMINATION");
@@ -41,13 +47,16 @@ describe("CreateTournamentForm", () => {
 
   it("creates the Tournament and opens its staff area", async () => {
     const action = ok();
-    const { user } = renderWithTheme(<CreateTournamentForm titles={titles} action={action} />, {
-      colorScheme: "dark",
-    });
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+      {
+        colorScheme: "dark",
+      },
+    );
     expect(screen.getByRole("button", { name: "Create Tournament" })).toBeDisabled();
 
     await user.type(screen.getByLabelText("Name"), "Weekly 12");
-    await user.selectOptions(screen.getByLabelText("Title"), "Tekken 8");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
     await user.selectOptions(screen.getByLabelText("Format"), "DOUBLE_ELIMINATION");
     await user.click(screen.getByLabelText("Grand Finals Reset"));
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
@@ -71,10 +80,12 @@ describe("CreateTournamentForm", () => {
         error: { kind: "SlugTakenError", rule: "SLUG_TAKEN", slug: "weekly", suggestion: "weekly-2" },
       })
       .mockResolvedValueOnce({ ok: true, value: { slug: "weekly-2" } });
-    const { user } = renderWithTheme(<CreateTournamentForm titles={titles} action={action} />);
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
 
     await user.type(screen.getByLabelText("Name"), "Weekly");
-    await user.selectOptions(screen.getByLabelText("Title"), "Tekken 8");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent(/already uses "weekly"/);
@@ -85,5 +96,93 @@ describe("CreateTournamentForm", () => {
     expect(screen.getByLabelText("Slug")).toHaveValue("weekly-2");
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
     expect(push).toHaveBeenCalledWith("/t/weekly-2/manage");
+  });
+});
+
+describe("Title field", () => {
+  it("filters the Titles as you type, ignoring case and spacing, and picks one", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+
+    await user.type(screen.getByLabelText("Title"), "tekken8");
+    expect(
+      within(screen.getByRole("listbox"))
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Tekken 8"]);
+    await user.click(screen.getByRole("option", { name: "Tekken 8" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("Tekken 8");
+
+    await user.type(screen.getByLabelText("Name"), "Weekly");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ titleId: "t2" }));
+  });
+
+  it("doesn't let a Tournament be created until a Title from the list is picked", async () => {
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Weekly");
+    await user.type(screen.getByLabelText("Title"), "Tekk");
+    expect(screen.getByRole("button", { name: "Create Tournament" })).toBeDisabled();
+  });
+
+  it("tells someone who can't add Titles to ask a site admin", async () => {
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Title"), "Brand New Game");
+    expect(screen.queryByRole("option", { name: /Add/ })).not.toBeInTheDocument();
+    expect(screen.getByText("No Title matches. Ask a site admin to add it.")).toBeInTheDocument();
+  });
+
+  it("lets a site admin add a Title that nothing matches, and picks it", async () => {
+    const add = vi.fn(async () => ({ ok: true as const, value: { id: "t9", name: "Brand New Game" } }));
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} canCreateTitle createTitle={add} />,
+    );
+
+    await user.type(screen.getByLabelText("Title"), "Brand New Game");
+    await user.click(screen.getByRole("option", { name: 'Add "Brand New Game" as a new Title' }));
+
+    expect(add).toHaveBeenCalledWith({ name: "Brand New Game" });
+    expect(await screen.findByText("Title added")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Name"), "Weekly");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ titleId: "t9" }));
+  });
+
+  it("doesn't offer to add a name that only differs from a Title in spacing or case", async () => {
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} canCreateTitle createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Title"), "street fighter6");
+    expect(screen.queryByRole("option", { name: /Add/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Street Fighter 6" })).toBeInTheDocument();
+  });
+
+  it("uses the existing Title when the server says one like it exists", async () => {
+    const add = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "TitleExistsError" as const,
+        rule: "TITLE_EXISTS" as const,
+        title: { id: "t5", name: "Fresh Game" },
+      },
+    }));
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} canCreateTitle createTitle={add} />,
+    );
+    await user.type(screen.getByLabelText("Title"), "fresh-game");
+    await user.click(screen.getByRole("option", { name: /Add/ }));
+    expect(screen.getByLabelText("Title")).toHaveValue("Fresh Game");
+
+    await user.type(screen.getByLabelText("Name"), "Weekly");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ titleId: "t5" }));
   });
 });

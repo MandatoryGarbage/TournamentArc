@@ -8,8 +8,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/server/auth", () => ({ getCurrentUser: async () => mocks.user }));
 vi.mock("@/server/db", () => ({ getDb: () => ({}) }));
-vi.mock("@/server/titles", () => ({ listTitles: async () => [] }));
-vi.mock("./actions", () => ({ createTournamentAction: vi.fn() }));
+vi.mock("@/server/titles", () => ({ listTitles: async () => [], isSiteAdmin: async () => false }));
+vi.mock("./actions", () => ({ createTournamentAction: vi.fn(), createTitleAction: vi.fn() }));
 
 import NewTournamentPage from "./page";
 

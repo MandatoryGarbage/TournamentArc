@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { SLUG_MAX_LENGTH, slugify } from "@tournamentarc/shared";
+import { SLUG_MAX_LENGTH, slugify, type CreateTitleInput } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { TitlePicker, type TitleOption } from "./title-picker";
 
 type Format = "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
 
@@ -27,8 +28,13 @@ const selectClass =
 export function CreateTournamentForm({
   titles,
   action,
+  canCreateTitle = false,
+  createTitle,
 }: {
-  titles: { id: string; name: string }[];
+  titles: TitleOption[];
+  /** A site admin can add a Title by typing its name. */
+  canCreateTitle?: boolean;
+  createTitle: (input: CreateTitleInput) => Promise<ActionResult<TitleOption>>;
   action: (input: CreateTournamentFormInput) => Promise<ActionResult<{ slug: string }>>;
 }) {
   const router = useRouter();
@@ -114,21 +120,14 @@ export function CreateTournamentForm({
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="tournament-title">Title</Label>
-        <select
+        <TitlePicker
           id="tournament-title"
-          className={selectClass}
+          titles={titles}
           value={titleId}
-          onChange={(e) => setTitleId(e.target.value)}
-        >
-          <option value="" disabled>
-            Pick a Title
-          </option>
-          {titles.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+          onChange={setTitleId}
+          canCreate={canCreateTitle}
+          createTitle={createTitle}
+        />
       </div>
 
       <div className="flex flex-col gap-1.5">
