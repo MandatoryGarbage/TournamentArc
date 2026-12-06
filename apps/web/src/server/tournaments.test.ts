@@ -380,7 +380,7 @@ describe("editTournamentSettings", () => {
     const { tournament, admin } = await setUpTournament();
     await expect(
       editTournamentSettings(db, admin.id, { tournamentId: "missing", name: "X" }),
-    ).rejects.toThrow(NotFoundError);
+    ).rejects.toThrow(ForbiddenError); // a missing Tournament is refused like a non-staff User
     await expect(
       editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: "missing" }),
     ).rejects.toThrow(NotFoundError);
@@ -452,11 +452,13 @@ describe("publishTournament and unpublishTournament", () => {
     }
   });
 
-  it("rejects an unknown Tournament", async () => {
+  it("rejects an unknown Tournament like one the User isn't Admin of", async () => {
     const { admin } = await setUpTournament();
-    await expect(publishTournament(db, admin.id, { tournamentId: "missing" })).rejects.toThrow(NotFoundError);
+    await expect(publishTournament(db, admin.id, { tournamentId: "missing" })).rejects.toThrow(
+      ForbiddenError,
+    );
     await expect(unpublishTournament(db, admin.id, { tournamentId: "missing" })).rejects.toThrow(
-      NotFoundError,
+      ForbiddenError,
     );
   });
 });

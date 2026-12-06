@@ -1,7 +1,6 @@
 import { readMatchInput, type LiveMatch, type ReadMatchInput } from "@tournamentarc/shared";
-import { ForbiddenError } from "./errors";
 import { toLiveMatch } from "./live-updates";
-import { parseInput, type Db } from "./operation";
+import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
 
 // Offline reporting's read of one Match (UI spec §6.9 "Sending"): replay uses it to tell whether a
 // report whose response was lost had in fact been saved.
@@ -18,10 +17,7 @@ export async function readMatch(
   input: ReadMatchInput,
 ): Promise<LiveMatch | null> {
   const { tournamentId, matchId } = parseInput(readMatchInput, input);
-  const staff = await db.tournamentRole.findUnique({
-    where: { tournamentId_userId: { tournamentId, userId: actingUserId } },
-  });
-  if (!staff) throw new ForbiddenError("ORGANIZER");
+  requireStaffRole(await staffRoleOf(db, tournamentId, actingUserId), "ORGANIZER");
   const match = await db.match.findFirst({ where: { id: matchId, tournamentId } });
   return match && toLiveMatch(match);
 }

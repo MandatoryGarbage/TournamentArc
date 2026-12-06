@@ -10,8 +10,8 @@ import {
   type UndoPreviewMatch,
 } from "@tournamentarc/shared";
 import { undoDqFromTournamentPreview } from "./dq-from-tournament";
-import { ForbiddenError, NotFoundError } from "./errors";
-import { parseInput, type Db, type Tx } from "./operation";
+import { NotFoundError } from "./errors";
+import { parseInput, requireStaffRole, type Db, type Tx } from "./operation";
 import { roundNamer, roundNaming } from "./round-names";
 
 // The Participants page and Participant panel reads (UI spec §6.6). Organizer (or Admin) only.
@@ -23,9 +23,9 @@ async function requireStaff(tx: Tx, tournamentId: string, actingUserId: string) 
     where: { id: tournamentId },
     select: { status: true, roles: { where: { userId: actingUserId }, select: { role: true } } },
   });
-  if (!tournament) throw new NotFoundError("Tournament", tournamentId);
-  if (tournament.roles.length === 0) throw new ForbiddenError("ORGANIZER");
-  return tournament;
+  // No Tournament, or no role in it: ForbiddenError either way.
+  requireStaffRole(tournament?.roles[0]?.role, "ORGANIZER");
+  return tournament!;
 }
 
 /** Every Participant of the Tournament in Seed order (unseeded last), with whether they're DQ'd from it. */

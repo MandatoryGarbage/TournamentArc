@@ -10,8 +10,8 @@ import {
   type ListPendingStaffInvitesInput,
   type RevokeStaffInviteInput,
 } from "@tournamentarc/shared";
-import { ForbiddenError, NotFoundError, StaffInviteUnusableError } from "./errors";
-import { lockTournament, parseInput, type Db, type Tx } from "./operation";
+import { NotFoundError, StaffInviteUnusableError } from "./errors";
+import { lockTournament, parseInput, requireStaffRole, type Db, type Tx } from "./operation";
 
 // Staff Invites (docs/specs/ui-core.md §5.7, CONTEXT.md). An Admin creates one for a role and copies
 // its link, `/invite/{token}`, into Discord. The first signed-in User to accept it gets that role, and
@@ -141,8 +141,7 @@ export async function listPendingStaffInvites(
     where: { id: tournamentId },
     select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
   });
-  if (!tournament) throw new NotFoundError("Tournament", tournamentId);
-  if (tournament.roles[0]?.role !== "ADMIN") throw new ForbiddenError("ADMIN");
+  requireStaffRole(tournament?.roles[0]?.role, "ADMIN");
 
   return db.staffInvite.findMany({
     where: { tournamentId, usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },

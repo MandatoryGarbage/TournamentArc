@@ -108,6 +108,8 @@ The **database** stores what can't be derived: configuration, Participants, Seed
 
 Each operation runs in a single Postgres transaction and publishes its events after committing (ADR-0001's live-update flow). "Admin" means Admins only. "Organizer" means Organizers and Admins.
 
+**Staff-only operations don't reveal which Tournaments exist.** Every Admin or Organizer operation (reads and writes) fails with a `ForbiddenError` for a User who isn't Staff of the Tournament and for a Tournament id that doesn't exist, so the two can't be told apart. `ForbiddenError` also covers an Organizer attempting an Admin-only action. `NotFoundError` is for things the User may know about: a public read of a Published Tournament, or a Match, Participant or Stage inside a Tournament they are Staff of. The rule lives in `requireStaffRole` (`server/operation.ts`), which `lockTournament` and the staff-only reads use. The `manage` pages are separate: they 404 at page level for non-staff.
+
 ### 3.1 Setup (Tournament in Draft)
 
 | Operation                     | Who      | Rules                                                                                                                                                                  |

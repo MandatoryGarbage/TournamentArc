@@ -5,8 +5,7 @@ import {
   type MatchQueueParticipant,
   type MatchQueueRow,
 } from "@tournamentarc/shared";
-import { ForbiddenError, NotFoundError } from "./errors";
-import { parseInput, type Db } from "./operation";
+import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
 
 // The Match queue (UI spec §6.1, CONTEXT.md): the Matches an Organizer can act on now.
@@ -36,13 +35,8 @@ export async function matchQueue(
   const { tournamentId, poolId } = parseInput(matchQueueInput, input);
 
   const { matches, naming } = await db.$transaction(async (tx) => {
-    const tournament = await tx.tournament.findUnique({
-      where: { id: tournamentId },
-      select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
-    });
-    if (!tournament) throw new NotFoundError("Tournament", tournamentId);
     // Either Staff role will do: an Admin also counts as an Organizer.
-    if (tournament.roles.length === 0) throw new ForbiddenError("ORGANIZER");
+    requireStaffRole(await staffRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const matches = await tx.match.findMany({
       where: {
