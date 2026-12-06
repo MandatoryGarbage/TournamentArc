@@ -9,18 +9,23 @@ WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @tournamentarc/db db:generate
+# The pre-deploy script, bundled with `seedTitles` and the generated client. Its Prisma packages are
+# installed in the migrate stage below.
+RUN pnpm --filter @tournamentarc/db build:predeploy
 # Build-time placeholders only: modules read these when they load, and none reaches the image's
 # runtime environment.
 RUN BETTER_AUTH_URL=http://localhost:3000 BETTER_AUTH_SECRET=build-only-placeholder-secret-0123456789 \
     pnpm --filter @tournamentarc/web build
 
-# Prisma's CLI and the migrations, for the pre-deploy step `prisma migrate deploy`. The versions
-# match packages/db/package.json.
+# The pre-deploy step, run by Railway as `node /app/migrate/predeploy.mjs`: `prisma migrate deploy`,
+# then the Titles seed. Prisma's CLI and client, the migrations and the script live here. The
+# versions match packages/db/package.json.
 FROM node:26-slim AS migrate
 WORKDIR /migrate
-RUN echo '{"type":"module"}' > package.json && npm install --no-audit --no-fund prisma@7.10.1 dotenv@18.0.9
+RUN echo '{"type":"module"}' > package.json && npm install --no-audit --no-fund prisma@7.10.1 @prisma/client@7.10.1 @prisma/adapter-pg@7.10.1 dotenv@18.0.9
 COPY packages/db/prisma ./prisma
 COPY packages/db/prisma.config.ts ./prisma.config.ts
+COPY --from=build /repo/packages/db/dist/predeploy.mjs ./predeploy.mjs
 
 FROM node:26-slim AS run
 ENV NODE_ENV=production \
@@ -34,5 +39,5 @@ COPY --from=migrate --chown=node:node /migrate /app/migrate
 USER node
 WORKDIR /app/apps/web
 EXPOSE 3000
-# Pre-deploy migration (run from /app/migrate): node_modules/.bin/prisma migrate deploy
+# Pre-deploy step (needs DATABASE_URL): node /app/migrate/predeploy.mjs
 CMD ["node", "server.js"]
