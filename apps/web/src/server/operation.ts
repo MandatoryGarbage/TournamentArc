@@ -32,8 +32,9 @@ export async function staffRoleOf(
   tournamentId: string,
   actingUserId: string,
 ): Promise<Role | undefined> {
-  const staff = await db.tournamentRole.findUnique({
-    where: { tournamentId_userId: { tournamentId, userId: actingUserId } },
+  // A deleted Tournament doesn't exist (ui-core spec §5.2), so it has no staff either.
+  const staff = await db.tournamentRole.findFirst({
+    where: { tournamentId, userId: actingUserId, tournament: { deletedAt: null } },
     select: { role: true },
   });
   return staff?.role;
@@ -59,8 +60,8 @@ export async function lockTournament(
   required: Role,
 ): Promise<LockedTournament> {
   const [tournament] = await tx.$queryRaw<LockedTournament[]>`
-    SELECT id, status FROM "Tournament" WHERE id = ${tournamentId} FOR UPDATE`;
-  // A missing Tournament is refused like a User who isn't Staff of it.
+    SELECT id, status FROM "Tournament" WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
+  // A missing or deleted Tournament is refused like a User who isn't Staff of it.
   requireStaffRole(tournament && (await staffRoleOf(tx, tournamentId, actingUserId)), required);
 
   return tournament!;

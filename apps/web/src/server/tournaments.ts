@@ -2,11 +2,13 @@ import { bracketSize, type StageCheck } from "@tournamentarc/bracket-engine";
 import { Prisma, type Tournament } from "@tournamentarc/db";
 import {
   createTournamentInput,
+  deleteTournamentInput,
   editTournamentSettingsInput,
   publishTournamentInput,
   unpublishTournamentInput,
   withoutBlankNames,
   type CreateTournamentInput,
+  type DeleteTournamentInput,
   type EditTournamentSettingsInput,
   type PublishTournamentInput,
   type UnpublishTournamentInput,
@@ -169,6 +171,37 @@ export async function unpublishTournament(
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
     return tx.tournament.update({ where: { id: tournamentId }, data: { published: false } });
+  });
+}
+
+/**
+ * Admin only, and only while the Tournament is Unpublished, whatever its status (ui-core spec §5.2).
+ * A soft delete: sets `deletedAt`, and from then on every read and operation treats the Tournament
+ * as not existing, even for its staff. Its slug stays reserved (requireFreeSlug still sees it), so
+ * restoring it by hand never collides. A Published Tournament is refused with RuleViolationError
+ * (TOURNAMENT_PUBLISHED): unpublish it first, so shared links never break without that step. One
+ * that's already deleted is ForbiddenError, like a Tournament that doesn't exist.
+ */
+export async function deleteTournament(
+  db: Db,
+  actingUserId: string,
+  input: DeleteTournamentInput,
+): Promise<void> {
+  const { tournamentId } = parseInput(deleteTournamentInput, input);
+
+  await db.$transaction(async (tx) => {
+    await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
+    const { published } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { published: true },
+    });
+    if (published) {
+      throw new RuleViolationError(
+        "TOURNAMENT_PUBLISHED",
+        "Only an Unpublished Tournament can be deleted. Unpublish it first, so shared links don't break",
+      );
+    }
+    await tx.tournament.update({ where: { id: tournamentId }, data: { deletedAt: new Date() } });
   });
 }
 

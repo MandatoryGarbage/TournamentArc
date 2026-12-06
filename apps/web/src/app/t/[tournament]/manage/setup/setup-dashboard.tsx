@@ -1,6 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import type { SetupPage } from "@/server/setup-page";
-import { saveSettingsAction, setPublishedAction } from "./actions";
+import { deleteTournamentAction, saveSettingsAction, setPublishedAction } from "./actions";
+import { DeleteTournament } from "./delete-tournament";
 import { ParticipantsSection } from "./participants-section";
 import { ProjectedSection } from "./projected-section";
 import { PublishControl } from "./publish-control";
@@ -40,6 +41,12 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
       <SeedsSection setup={setup} />
       <StaffSection setup={setup} />
       <ProjectedSection setup={setup} />
+      <DeleteTournament
+        tournamentId={setup.tournamentId}
+        name={setup.name}
+        published={setup.published}
+        action={deleteTournamentAction}
+      />
     </div>
   );
 }

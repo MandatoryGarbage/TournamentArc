@@ -17,8 +17,8 @@ export async function searchPlayers(
 ): Promise<PlayerSearchResult[]> {
   const { tournamentId, query, limit } = parseInput(searchPlayersInput, input);
 
-  const tournament = await db.tournament.findUnique({
-    where: { id: tournamentId },
+  const tournament = await db.tournament.findFirst({
+    where: { id: tournamentId, deletedAt: null },
     select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
   });
   requireStaffRole(tournament?.roles[0]?.role, "ADMIN");

@@ -204,10 +204,14 @@ model Tournament {
   /// Tournament starts Unpublished. Starting Stage 1 publishes it, and it can go back to
   /// Unpublished only while it's in Draft.
   published        Boolean          @default(false)
+  /// Soft delete (ui-core spec §5.2): set when an Admin deletes an Unpublished Tournament. The row
+  /// and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
+  /// the beta it's restored by hand, by clearing this.
+  deletedAt        DateTime?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  title        Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  title       Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
   roles        TournamentRole[]
   staffInvites StaffInvite[]
   participants Participant[]

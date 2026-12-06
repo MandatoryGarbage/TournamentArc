@@ -137,8 +137,8 @@ export async function listPendingStaffInvites(
 ): Promise<PendingStaffInvite[]> {
   const { tournamentId } = parseInput(listPendingStaffInvitesInput, input);
 
-  const tournament = await db.tournament.findUnique({
-    where: { id: tournamentId },
+  const tournament = await db.tournament.findFirst({
+    where: { id: tournamentId, deletedAt: null },
     select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
   });
   requireStaffRole(tournament?.roles[0]?.role, "ADMIN");
@@ -173,6 +173,8 @@ export async function acceptStaffInvite(
     // Every write to an invite or a role happens under its Tournament's lock, so two Users accepting
     // the same invite, or an Admin revoking it meanwhile, are serialised. Read it again once locked.
     const tournament = await lockTournamentRow(tx, found.tournamentId);
+    // A deleted Tournament's Staff Invites stop working (ui-core spec §5.2).
+    if (!tournament) throw new StaffInviteUnusableError("NOT_FOUND");
     const invite = await tx.staffInvite.findUniqueOrThrow({ where: { tokenHash } });
 
     const now = new Date();
@@ -199,9 +201,9 @@ export async function acceptStaffInvite(
 async function lockTournamentRow(
   tx: Tx,
   tournamentId: string,
-): Promise<{ id: string; slug: string; name: string }> {
+): Promise<{ id: string; slug: string; name: string } | undefined> {
   const [tournament] = await tx.$queryRaw<{ id: string; slug: string; name: string }[]>`
-    SELECT id, slug, name FROM "Tournament" WHERE id = ${tournamentId} FOR UPDATE`;
-  if (!tournament) throw new NotFoundError("Tournament", tournamentId);
+    SELECT id, slug, name FROM "Tournament"
+    WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
   return tournament;
 }

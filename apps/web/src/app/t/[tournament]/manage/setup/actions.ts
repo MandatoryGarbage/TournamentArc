@@ -1,10 +1,16 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import type { NameRoundsFrom, RoundNames } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { editTournamentSettings, publishTournament, unpublishTournament } from "@/server/tournaments";
+import {
+  deleteTournament,
+  editTournamentSettings,
+  publishTournament,
+  unpublishTournament,
+} from "@/server/tournaments";
 import { revalidateSetup } from "./revalidate";
 
 // Server Actions for the dashboard's own parts: Settings and Publish. Other sections have their own
@@ -41,5 +47,16 @@ export async function setPublishedAction(input: { tournamentId: string; slug: st
     await (published ? publishTournament : unpublishTournament)(db, userId, { tournamentId });
     revalidateSetup(slug);
     return { published };
+  });
+}
+
+/**
+ * Deletes the Tournament (spec §5.2). Doesn't revalidate its own `/manage` pages: they're a 404 now,
+ * so the client leaves them for `/`. The lists it was on are refreshed.
+ */
+export async function deleteTournamentAction(input: { tournamentId: string }) {
+  return runOperation(async () => {
+    await deleteTournament(getDb(), (await requireUser()).id, input);
+    revalidatePath("/");
   });
 }
