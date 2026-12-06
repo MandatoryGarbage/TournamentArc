@@ -62,7 +62,7 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 - **The Tournament slug** is suggested from its name. It's unique among standalone Tournaments, and the Admin can edit it only while the Tournament is Unpublished, so shared links never break.
 - **Stage slugs** come from Stage names and are fixed when the Tournament starts.
-- **Home** (`/`) lists Published Tournaments that are in progress or recent, sorted by when they started (Draft ones by when they were created). For a signed-in User, a "My Tournaments" list of everything they're staff on sits above it. v1 has no search.
+- **Home** (`/`) lists Published Tournaments that are in progress or recent, sorted by when they started (Draft ones by when they were created). For a signed-in User, a "My Tournaments" list of everything they're staff on sits above it. For a signed-out visitor, a one-line banner sits at the top, above the list: what TournamentArc is and that the beta is invite-only (no request-access link). Signed-in Users don't see it. v1 has no search.
 - **Staff navigation:** on a phone, a bottom tab bar in `/manage` with **Queue · Bracket · Participants · Setup**. Setup is shown to Admins only. On desktop, the same sections sit in a sidebar. A Started Tournament opens on Queue, and a Draft one opens on Setup. _Re-evaluate this navigation once there's user feedback._
 - **Link previews:** every public page has Open Graph tags (Tournament and Stage name, Title, status and number of Participants), so links unfurl in Discord.
 - **Theme:** light and dark, following the system setting. Both are tested.
