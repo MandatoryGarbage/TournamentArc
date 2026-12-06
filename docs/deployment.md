@@ -59,10 +59,14 @@ The build context is the repo root for both Dockerfiles.
    ```bash
    railway api 'mutation($s:String!,$e:String!,$i:ServiceInstanceUpdateInput!){serviceInstanceUpdate(serviceId:$s,environmentId:$e,input:$i)}' \
      --var s=<web service id> --var e=<environment id> \
-     --var 'i={"healthcheckPath":"/api/health","healthcheckTimeout":120,"preDeployCommand":["node /app/migrate/node_modules/prisma/build/index.js migrate deploy --config /app/migrate/prisma.config.ts"]}'
+     --var 'i={"healthcheckPath":"/api/health","healthcheckTimeout":120,"preDeployCommand":["node /app/migrate/predeploy.mjs"]}'
    ```
 
    Realtime gets `{"healthcheckPath":"/health","healthcheckTimeout":120}`.
+
+   `predeploy.mjs` (source: `packages/db/src/predeploy.ts`, built into the web image) runs `prisma migrate deploy`,
+   then `seedTitles`, which skips Titles that already exist. It exits non-zero if either step fails, so Railway stops
+   the deploy, and a second run changes nothing.
 
 5. Deploy each service from the repo root: `railway up -s web -d` and `railway up -s realtime -d`.
 
@@ -93,16 +97,16 @@ updates a second, never-reloaded tab live.
   settings above live in Railway, not in the repo, until they are moved to `.railway/railway.ts`.
 - **The pre-deploy command runs without a shell.** `["sh","-c","cd … && …"]` was rejected as invalid
   input, and `cd … && …` as one string made the first deploy fail with no logs. The image therefore
-  has to be runnable as one plain command: `node /app/migrate/node_modules/prisma/build/index.js
-migrate deploy --config /app/migrate/prisma.config.ts`.
+  has to be runnable as one plain command, so `node /app/migrate/predeploy.mjs` chains the migration and the
+  seed itself.
 - **Setting `RAILWAY_DOCKERFILE_PATH` is what selects the Dockerfile.** The API's `Builder` enum has no
   `DOCKERFILE` value, and the service config still reads `RAILPACK` afterwards.
 - **Volume backups need a Pro workspace.** On the trial plan, `volumeInstanceBackupScheduleUpdate` fails with
   "only available for Pro workspaces". The off-site `pg_dump` in ADR-0004 (#144) is therefore the only
   backup for now.
-- **Migrations don't seed.** A fresh database has no Titles, so creating a Tournament offers none. Postgres is
-  private and `railway ssh` needs a registered SSH key, so the Titles were inserted with one SQL statement in the
-  dashboard's Postgres Data tab (ids `seed_<md5 of the name>`). Nothing in the deploy seeds them yet.
+- **Migrations don't seed, the pre-deploy script does.** A fresh database had no Titles, so creating a Tournament
+  offered none, and on the first staging deploy they were inserted by hand in the dashboard's Postgres Data tab
+  (ids `seed_<md5 of the name>`). `predeploy.mjs` now seeds them on every deploy.
 
 ## Verified on staging
 
