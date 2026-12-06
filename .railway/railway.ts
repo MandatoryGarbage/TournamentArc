@@ -1,0 +1,86 @@
+// The Railway services for TournamentArc, one file for both environments (staging and production).
+// See docs/deployment.md for how it is applied. Secrets never go in here: only `${{...}}` references,
+// preserve() (keep whatever the owner set in Railway) and values that are public anyway.
+import { defineRailway, postgres, preserve, project, redis, service, volume } from "railway/iac";
+
+export default defineRailway((ctx) => {
+  const production = ctx.environment === "production";
+
+  // The addresses from ADR-0004 ("Addresses"). Production is the bare domain.
+  const webHost = production ? "tournament-arc.games" : "staging.tournament-arc.games";
+  const realtimeHost = production ? "live.tournament-arc.games" : "live.staging.tournament-arc.games";
+
+  const Postgres = postgres("Postgres", {
+    region: "iad",
+    volume: { allowOnlineResize: true, region: "iad", sizeMB: 500 },
+  });
+  Postgres.deploy = { multiRegionConfig: { iad: { numReplicas: 1 } } };
+  Postgres.networking = { privateNetworkEndpoint: "postgres" };
+
+  const Redis = redis("Redis", {
+    region: "iad",
+    volume: { allowOnlineResize: true, region: "iad", sizeMB: 500 },
+  });
+  Redis.deploy = {
+    multiRegionConfig: { iad: { numReplicas: 1 } },
+    startCommand:
+      '/bin/sh -c "rm -rf $RAILWAY_VOLUME_MOUNT_PATH/lost+found/ && exec docker-entrypoint.sh redis-server --requirepass $REDIS_PASSWORD --save 60 1 --dir $RAILWAY_VOLUME_MOUNT_PATH"',
+  };
+  Redis.networking = { privateNetworkEndpoint: "redis" };
+
+  const alerts = { usage: { "80": {}, "95": {}, "100": {} } };
+  const postgresVolume = volume("postgres-volume", {
+    alerts,
+    allowOnlineResize: true,
+    region: "iad",
+    sizeMB: 500,
+  });
+  const redisVolume = volume("redis-volume", {
+    alerts,
+    allowOnlineResize: true,
+    region: "iad",
+    sizeMB: 500,
+  });
+
+  // No `source`: the image is chosen at deploy time (`railway up` for now, a GHCR image by SHA from the
+  // deploy workflow, #140), so applying this file never rolls a service back to an older build.
+  const web = service("web", {
+    healthcheck: "/api/health",
+    healthcheckTimeout: 120,
+    // Runs without a shell, so it must stay one plain command. Written by #148 (docs/deployment.md).
+    preDeploy: "node /app/migrate/predeploy.mjs",
+    replicas: { iad: 1 },
+    domains: [webHost],
+    env: {
+      NODE_ENV: "production",
+      RAILWAY_DOCKERFILE_PATH: "apps/web/Dockerfile",
+      DATABASE_URL: Postgres.env.DATABASE_URL,
+      REDIS_URL: Redis.env.REDIS_URL,
+      BETTER_AUTH_URL: `https://${webHost}`,
+      REALTIME_URL: `https://${realtimeHost}`,
+      // Set by the owner in Railway, per environment.
+      BETTER_AUTH_SECRET: preserve(),
+      DISCORD_CLIENT_ID: preserve(),
+      DISCORD_CLIENT_SECRET: preserve(),
+      BETA_ALLOWED_DISCORD_IDS: preserve(),
+    },
+  });
+
+  const realtime = service("realtime", {
+    healthcheck: "/health",
+    healthcheckTimeout: 120,
+    replicas: { iad: 1 },
+    domains: [realtimeHost],
+    env: {
+      NODE_ENV: "production",
+      RAILWAY_DOCKERFILE_PATH: "apps/realtime/Dockerfile",
+      REDIS_URL: Redis.env.REDIS_URL,
+      WEB_ORIGIN: `https://${webHost}`,
+    },
+  });
+
+  return project("tournamentarc", {
+    variables: { managed: true },
+    resources: [realtime, Postgres, Redis, web, postgresVolume, redisVolume],
+  });
+});
