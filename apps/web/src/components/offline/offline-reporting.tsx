@@ -24,6 +24,8 @@ import {
   type OfflineStore,
   type QueueOwner,
 } from "@/lib/offline/store";
+import { indexedDbPersistence } from "@/lib/offline/persistence";
+import { setUnsent } from "@/lib/offline/unsent";
 import { LiveBridgeContext, type LiveBridge } from "./live-bridge";
 
 // The offline-reporting provider (ui-core §6.9, ADR-0003). It lives in the `manage` layout, so it
@@ -95,6 +97,7 @@ export function OfflineReporting({
     createOfflineStore({
       tournamentId,
       owner,
+      persistence: indexedDbPersistence(tournamentId, owner.id),
       currentUser: () => unwrap(currentUserAction()),
       loadSnapshot: () => loadBracketSnapshotAction({ tournamentId }),
       send: (input) => sendQueuedReportAction({ ...input, slug }),
@@ -117,8 +120,16 @@ export function OfflineReporting({
     toast(drainedCount === 1 ? "1 report sent" : `${drainedCount} reports sent`);
   }, [drainedAt, drainedCount]);
 
-  // "Leave this page?" while reports are waiting: the queue lives in this page's memory only.
+  // "Leave this page?" while reports are waiting. They're kept on this device, but one being sent right
+  // now, or a refresh that fails mid-flight, is worth a warning.
   const waiting = state.counts.notSent > 0;
+
+  // Tell the header's Sign out how many reports this device holds (it sits outside this provider).
+  const notSent = state.counts.notSent;
+  useEffect(() => {
+    setUnsent({ count: notSent, ownerName: owner.name });
+    return () => setUnsent(null);
+  }, [notSent, owner.name]);
   useEffect(() => {
     if (!waiting) return;
     const warn = (event: BeforeUnloadEvent) => {

@@ -1,6 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setUnsent } from "@/lib/offline/unsent";
 import { renderWithTheme } from "@/test/render";
 import { AccountActions, HeaderAccount, signOutReturnPath } from "./header-account";
 
@@ -8,6 +9,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/t/weekly/manage/queue" 
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  act(() => setUnsent(null));
 });
 
 describe("AccountActions", () => {
@@ -32,6 +34,51 @@ describe("AccountActions", () => {
     expect(form).toHaveAttribute("action", "/sign-out");
     expect(form.querySelector('input[name="returnTo"]')).toHaveValue("/t/weekly");
     expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Sign out with reports not sent", () => {
+  const signOut = () => screen.getByRole("button", { name: "Sign out" });
+
+  /** Submits the header's form, returning whether the page let it through (jsdom can't post it). */
+  function submitSignOut(act2: () => void): boolean[] {
+    const outcomes: boolean[] = [];
+    // The document listener runs after React's handler: a prevented submit didn't go through.
+    const listener = (event: Event) => {
+      outcomes.push(!event.defaultPrevented);
+      event.preventDefault();
+    };
+    document.addEventListener("submit", listener);
+    act2();
+    document.removeEventListener("submit", listener);
+    return outcomes;
+  }
+
+  it("asks first, naming whose device keeps the reports, and signs out only on confirm", () => {
+    renderWithTheme(<AccountActions user={{ name: "Alice", image: null }} pathname="/t/weekly/manage" />);
+    act(() => setUnsent({ count: 2, ownerName: "Alice" }));
+
+    // The first press only asks.
+    expect(submitSignOut(() => fireEvent.click(signOut()))).toEqual([false]);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("2 reports not sent. They'll be kept on this device for Alice.");
+
+    // Staying signed in closes it without posting.
+    expect(
+      submitSignOut(() => fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }))),
+    ).toEqual([]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Confirming posts the form.
+    fireEvent.click(signOut());
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out" });
+    expect(submitSignOut(() => fireEvent.click(confirm))).toEqual([true]);
+  });
+
+  it("signs out at once when nothing is waiting", () => {
+    renderWithTheme(<AccountActions user={{ name: "Alice", image: null }} pathname="/t/weekly/manage" />);
+    expect(submitSignOut(() => fireEvent.click(signOut()))).toEqual([true]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

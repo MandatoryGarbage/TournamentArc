@@ -13,18 +13,18 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 **Deferred** (separate tickets; the requirements leave room for them):
 
-| Item                                           | Notes                                                                                                                                                                 |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Events**                                     | See §9 and [events.md](events.md).                                                                                                                                    |
-| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves.                                                                                                        |
-| Scheduling conflict resolver                   | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9).                                                              |
-| Live setup                                     | Setup screens updating live for every Admin. Long term.                                                                                                               |
-| Offline reporting beyond an open page          | Queued reports on an open page are specified in §6.9. Still deferred: persisting the queue across reloads, and opening the app with no connection (a service worker). |
-| Generated Bracket images for link previews     | v1 has text-only Open Graph tags.                                                                                                                                     |
-| Player page and "my next Match"                | Needs Players linked to Users.                                                                                                                                        |
-| Tournament date and time                       | Belongs with registration and check-in.                                                                                                                               |
-| Assigning Organizers to Pools                  | v1 uses a Pool filter instead.                                                                                                                                        |
-| Notifying Players when a Match is called       | Needs Players linked to Users.                                                                                                                                        |
+| Item                                           | Notes                                                                                                                                                                       |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Events**                                     | See §9 and [events.md](events.md).                                                                                                                                          |
+| Adding Participants in bulk (pasted list, CSV) | Comes with self-registration, when Players sign up themselves.                                                                                                              |
+| Scheduling conflict resolver                   | Looks ahead and flags a Player who'd hold up more than one Tournament at once. Belongs with Events (§9).                                                                    |
+| Live setup                                     | Setup screens updating live for every Admin. Long term.                                                                                                                     |
+| Offline reporting beyond an open page          | Queued reports on an open page are specified in §6.9. The queue survives a reload (IndexedDB, §6.9). Still deferred: opening the app with no connection (a service worker). |
+| Generated Bracket images for link previews     | v1 has text-only Open Graph tags.                                                                                                                                           |
+| Player page and "my next Match"                | Needs Players linked to Users.                                                                                                                                              |
+| Tournament date and time                       | Belongs with registration and check-in.                                                                                                                                     |
+| Assigning Organizers to Pools                  | v1 uses a Pool filter instead.                                                                                                                                              |
+| Notifying Players when a Match is called       | Needs Players linked to Users.                                                                                                                                              |
 
 ## 2. Who uses what
 
@@ -197,7 +197,7 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 
 ### 6.9 Offline reporting
 
-Reporting a result or a DQ in a Match keeps working when the connection drops on a page that's already open. Nothing else does: corrections, DQ from the Tournament, calling Matches and all setup stay online-only. Opening or reloading the app with no connection is not supported, and the queue lives in the page's memory only, so a reload loses it. A "leave this page?" warning shows while the queue isn't empty.
+Reporting a result or a DQ in a Match keeps working when the connection drops on a page that's already open. Nothing else does: corrections, DQ from the Tournament, calling Matches and all setup stay online-only. Opening or reloading the app with no connection is not supported. The queue is also saved on the device (see **Saved on this device**), so a reload, or the browser's offline page after a refresh that failed mid-flight, doesn't lose it. A "leave this page?" warning shows while the queue isn't empty.
 
 **Entering reports**
 
@@ -221,8 +221,17 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - **Any other rejection** (stale version, invalid Score, Match not Ready, Stage changed) makes the report a **Conflict**, with the server's message as the reason. The reports that depend on it are held as "Blocked by a conflict". Independent reports keep being sent.
 - The Organizer resolves a Conflict with **Correct instead?** (a normal correction, with its preview) or **Discard**, one report at a time. The held reports are then checked again against fresh server state: those still valid are sent, the rest become Conflicts of their own.
 - If the sign-in has expired the queue **pauses** ("Sign in again to send N reports") and resumes after an in-page sign-in that doesn't leave the page.
-- **The queue belongs to the User who entered its reports.** The provider records the signed-in User's id when it mounts, in the page's memory with the queue. Before a paused queue resumes (when the sign-in popup closes, the page regains focus, the Organizer says they've signed in, or they choose Send now), the page asks the server who is signed in. The same User resumes as above. A different User keeps the queue paused and the chip reads **"Signed in as someone else. Sign in as [Organizer's name] to send N reports."** Nothing is sent as the other User. If that User signs out and the Organizer signs in, the queue resumes. If nobody is signed in, or the check can't be made, the queue stays paused with the usual "Sign in again" text. The check never navigates, so the queue stays in memory.
+- **The queue belongs to the User who entered its reports.** The provider records the signed-in User's id when it mounts, with the queue (in memory and in the saved copy). Before a paused queue resumes (when the sign-in popup closes, the page regains focus, the Organizer says they've signed in, or they choose Send now), the page asks the server who is signed in. The same User resumes as above. A different User keeps the queue paused and the chip reads **"Signed in as someone else. Sign in as [Organizer's name] to send N reports."** Nothing is sent as the other User. If that User signs out and the Organizer signs in, the queue resumes. If nobody is signed in, or the check can't be made, the queue stays paused with the usual "Sign in again" text. The check never navigates, so the queue stays on the page. The saved queue follows the same rule: it is only ever loaded by the User who entered it.
 - If the User's access was removed, the reports show as **Not allowed** until discarded.
+
+**Saved on this device**
+
+- **Saved on every change.** The reports not yet confirmed, and the id and name of the User who entered them, are written to the browser's IndexedDB, one record per Tournament and User. Nothing else is stored, and no service worker is involved.
+- **Restored only for its owner.** When a `manage` page mounts for a started Tournament, it loads the queue saved for the signed-in User. A queue saved by another User isn't loaded or shown and stays stored; it comes back when its owner opens the page. Reports that were mid-send come back as Queued, and the lost-response check above settles any that had in fact been saved.
+- **Checked again on restore.** A restored queue is projected over the fresh snapshot with the rules above, so reports that no longer fit become Conflicts, as they do for live events. If the connection is up, it is then sent.
+- **Signing out** with reports not sent asks first: **"N reports not sent. They'll be kept on this device for [name]."** The queue stays stored, and the same User gets it back after signing in again.
+- **Cleared** when the queue is empty (everything sent or discarded), and when the Tournament is not found (it was deleted, or the User can no longer see it).
+- If IndexedDB isn't available, or a write fails, reporting carries on and the queue lives in the page's memory only.
 
 **The queue list**
 

@@ -476,6 +476,102 @@ test.describe("offline reporting", () => {
   });
 });
 
+// The queue is saved on the device (issue #134, ui-core §6.9 "Saved on this device").
+test.describe("the queue survives a reload", () => {
+  /**
+   * Lets the page's first Server Action through (the Bracket snapshot) and holds every later POST to the
+   * manage pages (the sends) until `release()`, so a restored queue can be looked at before it's sent.
+   */
+  async function holdSends(page: Page, t: StartedTournament) {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let posts = 0;
+    await page.route(
+      (url) => url.pathname.startsWith(`/t/${t.slug}/manage`),
+      async (route) => {
+        if (route.request().method() === "POST" && posts++ > 0) await gate;
+        await route.continue().catch(() => {});
+      },
+    );
+    return release;
+  }
+
+  /** Queues a sweep for Participant A in the first `count` Matches of Round 1. */
+  async function queueFirstRound(page: Page, t: StartedTournament, count: number) {
+    const matches = (await firstRound(t)).slice(0, count);
+    for (const m of matches) await report(page, m.names, "A", "Queue report");
+    await expect(page.locator('li[data-provisional="reported"]')).toHaveCount(count);
+    return matches.map((m) => ({ names: m.names, winner: m.a }));
+  }
+
+  /** Reloads while offline: the browser shows its own error page, and the page's memory is gone. */
+  async function loseThePage(page: Page) {
+    await page.reload().catch(() => {});
+  }
+
+  test("reports queued offline are restored after a reload once back online, then sent", async ({
+    tournament,
+    organizerPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = organizerPage;
+    await openQueueLive(page, tournament);
+    await goOffline(page);
+    const entered = await queueFirstRound(page, tournament, 3);
+    await loseThePage(page);
+
+    await page.context().setOffline(false);
+    const release = await holdSends(page, tournament);
+    await page.goto(queuePath(tournament));
+    // Back from storage, listed as not sent, and nothing has reached the server yet.
+    await expect(page.getByRole("button", { name: /3 not sent/i })).toBeVisible();
+    expect(await completedCount(tournament)).toBe(0);
+    await expect(indicator(page)).toHaveAttribute("data-state", "live");
+    await expect(page.locator('li[data-provisional="reported"]')).toHaveCount(3);
+    await expect(page.locator('li[data-queue-status="queued"]')).toHaveCount(3);
+
+    release();
+    await expect(anyProvisional(page)).toHaveCount(0, { timeout: DRAIN_TIMEOUT });
+    await expect.poll(() => completedCount(tournament), { timeout: DRAIN_TIMEOUT }).toBe(3);
+    expect(await completedInOrder(tournament)).toEqual(entered);
+
+    // Sent means gone from the device too: another reload brings back nothing.
+    await page.reload();
+    await expect(indicator(page)).toHaveAttribute("data-state", "live");
+    await expect(page.getByRole("button", { name: /not sent/i })).toHaveCount(0);
+    await expect(anyProvisional(page)).toHaveCount(0);
+  });
+
+  test("the connection cut right after Live loses nothing: the queue is back once online", async ({
+    tournament,
+    organizerPage,
+  }) => {
+    test.setTimeout(150_000);
+    const page = organizerPage;
+    await openQueueLive(page, tournament);
+    await goOffline(page);
+    const entered = await queueFirstRound(page, tournament, 2);
+    await loseThePage(page);
+
+    // Back online, the page restores the queue and joins the room; cut the network about 100 ms after Live.
+    await page.context().setOffline(false);
+    await page.goto(queuePath(tournament)).catch(() => {});
+    await expect(indicator(page)).toHaveAttribute("data-state", "live");
+    await page.waitForTimeout(100);
+    await page.context().setOffline(true);
+    // Whether the page held (offline) or Next fell back to the browser's error page, reopening it works.
+    await page.waitForTimeout(500);
+    await page.context().setOffline(false);
+    await page.goto(queuePath(tournament));
+    await expect(indicator(page)).toHaveAttribute("data-state", "live");
+
+    await expect.poll(() => completedCount(tournament), { timeout: DRAIN_TIMEOUT }).toBe(2);
+    expect(await completedInOrder(tournament)).toEqual(entered);
+    await expect(anyProvisional(page)).toHaveCount(0, { timeout: DRAIN_TIMEOUT });
+    await expect(page.getByRole("button", { name: /not sent/i })).toHaveCount(0);
+  });
+});
+
 test.describe("reporting online is unchanged", () => {
   test("with the connection up and nothing queued, a report is saved at once", async ({
     tournament,

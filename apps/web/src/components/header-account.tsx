@@ -1,8 +1,17 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useUnsent } from "@/lib/offline/unsent";
 import { SIGN_OUT_PATH, signInHref } from "@/lib/auth/return-path";
 
 // Sign in and sign out, in the header's `actions` slot (ui-core spec §3). Who's signed in is fetched
@@ -63,6 +72,10 @@ export function signOutReturnPath(pathname: string): string {
  * and sit at the header's right edge, so swapping one for the other doesn't move the header.
  */
 export function AccountActions({ user, pathname }: { user: HeaderUser | null; pathname: string }) {
+  const unsent = useUnsent();
+  const [confirming, setConfirming] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+
   if (user === null) {
     return (
       <Button asChild size="sm">
@@ -89,12 +102,47 @@ export function AccountActions({ user, pathname }: { user: HeaderUser | null; pa
         )}
         <span className="hidden max-w-40 truncate sm:inline">{user.name}</span>
       </span>
-      <form method="post" action={SIGN_OUT_PATH}>
+      <form
+        ref={form}
+        method="post"
+        action={SIGN_OUT_PATH}
+        onSubmit={(event) => {
+          // Reports waiting on this device: ask first (ui-core §6.9). They stay stored either way.
+          if (unsent.count > 0 && !confirming) {
+            event.preventDefault();
+            setConfirming(true);
+          }
+        }}
+      >
         <input type="hidden" name="returnTo" value={signOutReturnPath(pathname)} />
         <Button type="submit" variant="ghost" size="sm">
           Sign out
         </Button>
       </form>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sign out with reports not sent?</DialogTitle>
+            <DialogDescription>
+              {unsent.count === 1 ? "1 report not sent" : `${unsent.count} reports not sent`}. They&apos;ll be
+              kept on this device for {unsent.ownerName}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Stay signed in
+            </Button>
+            <Button
+              onClick={() => {
+                // `confirming` is still true, so the submit handler lets it through.
+                form.current?.requestSubmit();
+              }}
+            >
+              Sign out
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

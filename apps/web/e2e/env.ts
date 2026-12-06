@@ -5,8 +5,9 @@ import path from "node:path";
 // fixtures (which write rows and sign Users in). Ports differ from `pnpm dev` (3000 and 4000), so
 // both can run at once.
 
-export const WEB_PORT = 3100;
-export const REALTIME_PORT = 4100;
+// E2E_WEB_PORT and E2E_REALTIME_PORT let a second worktree run its own servers beside another run.
+export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3100);
+export const REALTIME_PORT = Number(process.env.E2E_REALTIME_PORT ?? 4100);
 export const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
 export const REALTIME_URL = `http://localhost:${REALTIME_PORT}`;
 
