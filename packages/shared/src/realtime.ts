@@ -106,6 +106,26 @@ export const tournamentCompletedEvent = z.object({
   tournamentId: id,
 });
 
+/** A correction (or an undone DQ) made a completed Pool incomplete again: it is Started once more. */
+export const poolReopenedEvent = z.object({
+  type: z.literal("pool.reopened"),
+  tournamentId: id,
+  poolId: id,
+});
+
+/** A completed Stage is Started again. `stage.status` is STARTED. */
+export const stageReopenedEvent = z.object({
+  type: z.literal("stage.reopened"),
+  tournamentId: id,
+  stage: liveStage,
+});
+
+/** The completed Tournament is Started again. */
+export const tournamentReopenedEvent = z.object({
+  type: z.literal("tournament.reopened"),
+  tournamentId: id,
+});
+
 /** DQ from the Tournament was applied to a Participant, or undone. */
 export const participantUpdatedEvent = z.object({
   type: z.literal("participant.updated"),
@@ -126,6 +146,9 @@ export const liveUpdateEvent = z.discriminatedUnion("type", [
   stageStartedEvent,
   stageCompletedEvent,
   tournamentCompletedEvent,
+  poolReopenedEvent,
+  stageReopenedEvent,
+  tournamentReopenedEvent,
   participantUpdatedEvent,
   tournamentUpdatedEvent,
 ]);

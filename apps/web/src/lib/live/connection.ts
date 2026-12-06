@@ -45,6 +45,9 @@ const eventTypes: Record<LiveUpdateEventType, true> = {
   "stage.started": true,
   "stage.completed": true,
   "tournament.completed": true,
+  "pool.reopened": true,
+  "stage.reopened": true,
+  "tournament.reopened": true,
   "participant.updated": true,
   "tournament.updated": true,
 };

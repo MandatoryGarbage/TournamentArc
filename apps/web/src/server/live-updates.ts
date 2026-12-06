@@ -177,6 +177,25 @@ function completions(
   ];
 }
 
+function reopenings(
+  tournamentId: string,
+  result: Pick<CorrectResultResult, "reopenedPoolIds" | "reopenedStages" | "tournamentReopened">,
+): LiveUpdateEvent[] {
+  return [
+    ...result.reopenedPoolIds.map((poolId): LiveUpdateEvent => ({
+      type: "pool.reopened",
+      tournamentId,
+      poolId,
+    })),
+    ...result.reopenedStages.map((stage): LiveUpdateEvent => ({
+      type: "stage.reopened",
+      tournamentId,
+      stage: toLiveStage(stage),
+    })),
+    ...(result.tournamentReopened ? [{ type: "tournament.reopened", tournamentId } as const] : []),
+  ];
+}
+
 function participantUpdated(tournamentId: string, participant: Participant): LiveUpdateEvent {
   return { type: "participant.updated", tournamentId, participant: toLiveParticipant(participant) };
 }
@@ -204,6 +223,7 @@ export function correctResultEvents(tournamentId: string, result: CorrectResultR
     ...matchUpdated(tournamentId, result.matches),
     ...matchUpdated(tournamentId, result.removedMatches, true),
     ...completions(tournamentId, result),
+    ...reopenings(tournamentId, result),
   ];
 }
 
@@ -227,5 +247,6 @@ export function undoDqFromTournamentEvents(
     ...matchUpdated(tournamentId, result.matches),
     ...matchUpdated(tournamentId, result.removedMatches, true),
     ...completions(tournamentId, result),
+    ...reopenings(tournamentId, result),
   ];
 }
