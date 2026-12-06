@@ -16,6 +16,7 @@
     "db:seed:demo": "tsx src/scripts/seed-demo.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "11.23.0",
     "@tournamentarc/bracket-engine": "workspace:*",
     "@tournamentarc/db": "workspace:*",
     "@tournamentarc/shared": "workspace:*",
