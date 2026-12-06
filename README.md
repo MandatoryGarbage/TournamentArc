@@ -105,6 +105,10 @@ without it, so you only need this to create a Tournament or act as staff.
    `http://localhost:3000` locally.
 5. Restart `pnpm dev` and open `http://localhost:3000/sign-in`.
 
+6. Optional: to let yourself add Titles by typing while creating a Tournament, set
+   `SITE_ADMIN_DISCORD_IDS` in `.env` to a comma-separated list of Discord user ids (Discord:
+   Settings > Advanced > Developer Mode, then right-click a user > Copy User ID).
+
 Tests never talk to Discord, so they don't need any of this.
 
 ### Closed beta

@@ -101,6 +101,8 @@ export type Rule =
   | "NOT_DQ_FROM_TOURNAMENT"
   | "INVALID_SCORE"
   | "SLUG_TAKEN"
+  | "NOT_SITE_ADMIN"
+  | "TITLE_EXISTS"
   | "TOURNAMENT_PUBLISHED";
 
 export class RuleViolationError extends OperationError {
@@ -169,6 +171,17 @@ export class SlugTakenError extends RuleViolationError {
     readonly suggestion: string,
   ) {
     super("SLUG_TAKEN", `Another Tournament already has the slug "${slug}". Try "${suggestion}".`);
+  }
+}
+
+/**
+ * A Title like this one already exists (ui-core spec §5.1): same name ignoring case, accents,
+ * spacing and punctuation. `title` is the existing one, for the Admin to pick instead.
+ */
+export class TitleExistsError extends RuleViolationError {
+  override name = "TitleExistsError";
+  constructor(readonly title: { id: string; name: string }) {
+    super("TITLE_EXISTS", `"${title.name}" already exists as a Title. Pick it from the list instead.`);
   }
 }
 

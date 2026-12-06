@@ -25,7 +25,7 @@ A User who is an Organizer of every Tournament in an Event, such as a floating b
 _Avoid_: Floater, event staff
 
 **Title**:
-The video game a Tournament is played in. A Tournament is for exactly one Title.
+The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused).
 _Avoid_: Game (a Game is one game inside a Match), videogame
 
 **Format**:
@@ -151,6 +151,10 @@ _Avoid_: Account, member, player
 **Admin**:
 A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds and Cuts, and starting each Stage. This is the person the scene calls "the TO". A Tournament can have several Admins, and an Admin can do everything an Organizer can.
 _Avoid_: Owner, host, TO
+
+**Site admin**:
+A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. For now the only thing a site admin can do that other Users can't is add a Title. Being a site admin gives no role in any Tournament.
+_Avoid_: Admin (an Admin runs one Tournament), superuser, moderator
 
 **Organizer**:
 A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.

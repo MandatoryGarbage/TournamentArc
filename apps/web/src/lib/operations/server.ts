@@ -11,6 +11,7 @@ import {
   StaleMatchVersionError,
   StagesBlockedError,
   StageWarningsNotAcceptedError,
+  TitleExistsError,
   WinnerChangeNotConfirmedError,
 } from "@/server/errors";
 import type { ActionResult, OperationFailure } from "./result";
@@ -80,6 +81,9 @@ export function toOperationFailure(error: OperationError): OperationFailure {
   }
   if (error instanceof SlugTakenError) {
     return { kind: "SlugTakenError", rule: "SLUG_TAKEN", slug: error.slug, suggestion: error.suggestion };
+  }
+  if (error instanceof TitleExistsError) {
+    return { kind: "TitleExistsError", rule: "TITLE_EXISTS", title: error.title };
   }
   if (error instanceof RuleViolationError) {
     return { kind: "RuleViolationError", rule: error.rule, message: error.message };
