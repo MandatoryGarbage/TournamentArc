@@ -11,6 +11,7 @@ import {
   previewDiscard,
   previewEdit,
 } from "./enter";
+import type { QueuePersistence } from "./persistence";
 import { CHANGED_SINCE_QUEUED, projectQueue, type QueueProjection } from "./project";
 import { recheckAfterResolve, removeSent, replayQueue } from "./replay";
 import type { BracketSnapshot, QueuedReport, QueuedResult, SendQueuedReport } from "./types";
@@ -26,6 +27,9 @@ import type { BracketSnapshot, QueuedReport, QueuedResult, SendQueuedReport } fr
 //     which it updates as responses arrive); the sending statuses are drawn over it. Live events
 //     that arrive meanwhile are applied once it ends.
 //   - One run at a time: a request that arrives during a run is merged into one more run.
+//   - The unconfirmed reports are saved on every change (persistence.ts) and restored by `load()`, but
+//     only for the owner. Nothing is saved before the restore has been tried, so a page that mounts
+//     with an empty queue never wipes the saved one.
 
 export type Connection = ConnectionState;
 
@@ -44,6 +48,8 @@ export interface OfflineDeps {
   owner: QueueOwner;
   /** Who is signed in right now (`null` when nobody). Rejects like a network call. */
   currentUser: () => Promise<QueueOwner | null>;
+  /** Where the queue is kept between page loads. Without it the queue lives in memory only. */
+  persistence?: QueuePersistence;
   isOnline?: () => boolean;
   now?: () => number;
   /** In [0, 1), for the retry backoff's jitter. */
@@ -177,6 +183,12 @@ export function createOfflineStore(deps: OfflineDeps) {
   let needsRecheck = false;
   let correctionRequest: OfflineState["correctionRequest"] = null;
 
+  // Persistence: the signature of what storage holds (so unchanged queues aren't rewritten), and
+  // whether the restore has been tried. Writes are chained so they land in order.
+  let savedSignature = "";
+  let restoreTried = false;
+  let writes: Promise<void> = Promise.resolve();
+
   // Between snapshot reads, Matches that live events changed: folded into the next snapshot.
   let buffer: { matches: LiveMatch[]; removed: Set<string> } | null = null;
   let discardedDuringReplay = new Set<string>();
@@ -207,7 +219,29 @@ export function createOfflineStore(deps: OfflineDeps) {
   const shownQueue = () =>
     live ? queue.map((r) => (live!.has(r.id) ? { ...r, status: live!.get(r.id)! } : r)) : queue;
 
+  /** What is worth keeping: everything the server hasn't confirmed. A report mid-send is saved as queued. */
+  const unconfirmed = (): QueuedReport[] =>
+    queue
+      .filter((r) => r.status !== "sent")
+      .map((r) => (r.status === "sending" ? { ...r, status: "queued" as const } : r));
+
+  /** Writes the queue (or removes the record when it's empty) if it differs from what is saved. */
+  function persist() {
+    if (!deps.persistence || !restoreTried) return;
+    const kept = unconfirmed();
+    const signature = kept.length === 0 ? "" : JSON.stringify(kept);
+    if (signature === savedSignature) return;
+    savedSignature = signature;
+    const persistence = deps.persistence;
+    const record =
+      kept.length === 0
+        ? null
+        : { tournamentId: deps.tournamentId, owner: deps.owner, queue: kept, savedAt: now() };
+    writes = writes.then(() => persistence.save(record));
+  }
+
   function publish() {
+    persist();
     const shown = shownQueue();
     const counts = countOf(shown);
     state = {
@@ -282,6 +316,12 @@ export function createOfflineStore(deps: OfflineDeps) {
     }
     const folded = result.ok && result.value ? withBuffered(result.value) : null;
     buffer = null;
+    if (!result.ok && result.error.kind === "NotFoundError") {
+      // The Tournament is gone (or no longer visible to this User): what was queued for it can't be sent.
+      queue = [];
+      snapshot = null;
+      recompute();
+    }
     if (!result.ok) {
       refetchFailed = true;
       // Any other failure (an unexpected server error, say) may pass too: leaving the feature inert
@@ -571,8 +611,34 @@ export function createOfflineStore(deps: OfflineDeps) {
     };
   }
 
-  /** Loads the snapshot (for a started Tournament). */
-  function load(): Promise<void> {
+  /**
+   * Brings back the queue saved on this device, if it is this User's: the owner's id is checked here
+   * as well as in the storage key, so a record for anyone else is never loaded or shown, and stays
+   * stored. Reports that were mid-send come back as queued; replay's lost-response check settles them.
+   */
+  async function restore() {
+    if (restoreTried) return;
+    let stored: Awaited<ReturnType<QueuePersistence["load"]>> = null;
+    try {
+      stored = (await deps.persistence?.load()) ?? null;
+    } catch {
+      // An unreadable store reads as empty.
+    }
+    restoreTried = true;
+    if (!stored || stored.tournamentId !== deps.tournamentId || stored.owner.id !== deps.owner.id) {
+      // Nothing saved, or someone else's: leave it, and write only this User's queue from here on.
+      return;
+    }
+    if (queue.length === 0 && stored.queue.length > 0) {
+      queue = stored.queue.map((r) => (r.status === "sending" ? { ...r, status: "queued" as const } : r));
+      savedSignature = JSON.stringify(unconfirmed());
+      recompute();
+    }
+  }
+
+  /** Restores the saved queue, then loads the snapshot (for a started Tournament) and sends what's waiting. */
+  async function load(): Promise<void> {
+    await restore();
     return request({ refetch: true, force: false });
   }
 
@@ -651,6 +717,8 @@ export function createOfflineStore(deps: OfflineDeps) {
     reportResync,
     /** Settles when the current run (and any run requested meanwhile) has finished. Tests await it. */
     idle,
+    /** Settles when every write to persistence so far has finished. Tests await it. */
+    saved: () => writes,
   };
 }
 
