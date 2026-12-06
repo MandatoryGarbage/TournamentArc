@@ -59,10 +59,14 @@ The build context is the repo root for both Dockerfiles.
    ```bash
    railway api 'mutation($s:String!,$e:String!,$i:ServiceInstanceUpdateInput!){serviceInstanceUpdate(serviceId:$s,environmentId:$e,input:$i)}' \
      --var s=<web service id> --var e=<environment id> \
-     --var 'i={"healthcheckPath":"/api/health","healthcheckTimeout":120,"preDeployCommand":["node /app/migrate/node_modules/prisma/build/index.js migrate deploy --config /app/migrate/prisma.config.ts"]}'
+     --var 'i={"healthcheckPath":"/api/health","healthcheckTimeout":120,"preDeployCommand":["node /app/migrate/predeploy.mjs"]}'
    ```
 
    Realtime gets `{"healthcheckPath":"/health","healthcheckTimeout":120}`.
+
+   `predeploy.mjs` (source: `packages/db/src/predeploy.ts`, built into the web image) runs `prisma migrate deploy`,
+   then `seedTitles`, which skips Titles that already exist. It exits non-zero if either step fails, so Railway stops
+   the deploy, and a second run changes nothing.
 
 5. Deploy each service from the repo root: `railway up -s web -d` and `railway up -s realtime -d`.
 
@@ -93,16 +97,16 @@ updates a second, never-reloaded tab live.
   settings above live in Railway, not in the repo, until they are moved to `.railway/railway.ts`.
 - **The pre-deploy command runs without a shell.** `["sh","-c","cd … && …"]` was rejected as invalid
   input, and `cd … && …` as one string made the first deploy fail with no logs. The image therefore
-  has to be runnable as one plain command: `node /app/migrate/node_modules/prisma/build/index.js
-migrate deploy --config /app/migrate/prisma.config.ts`.
+  has to be runnable as one plain command, so `node /app/migrate/predeploy.mjs` chains the migration and the
+  seed itself.
 - **Setting `RAILWAY_DOCKERFILE_PATH` is what selects the Dockerfile.** The API's `Builder` enum has no
   `DOCKERFILE` value, and the service config still reads `RAILPACK` afterwards.
 - **Volume backups need a Pro workspace.** On the trial plan, `volumeInstanceBackupScheduleUpdate` fails with
   "only available for Pro workspaces". The off-site `pg_dump` in ADR-0004 (#144) is therefore the only
   backup for now.
-- **Migrations don't seed.** A fresh database has no Titles, so creating a Tournament offers none. Postgres is
-  private and `railway ssh` needs a registered SSH key, so the Titles were inserted with one SQL statement in the
-  dashboard's Postgres Data tab (ids `seed_<md5 of the name>`). Nothing in the deploy seeds them yet.
+- **Migrations don't seed, the pre-deploy script does.** A fresh database had no Titles, so creating a Tournament
+  offered none, and on the first staging deploy they were inserted by hand in the dashboard's Postgres Data tab
+  (ids `seed_<md5 of the name>`). `predeploy.mjs` now seeds them on every deploy.
 
 ## Verified on staging
 
@@ -157,3 +161,147 @@ Both return 503 when their database (Postgres for web, Redis for realtime) is un
 HTTP-status check is enough. Alert after two failed checks in a row to avoid noise from a redeploy, and
 send alerts by email or to a Discord channel's webhook. For production, the domains are the ones from
 the production environment. Creating the monitor account is part of provisioning (#141).
+
+## Releasing, rolling back and migrations (#140)
+
+Two workflows do the releasing. Neither builds on Railway: the images come from GitHub Container Registry.
+
+- `.github/workflows/deploy.yml` runs when CI passes on a push to `main`. It builds `apps/web` and
+  `apps/realtime` once, pushes `ghcr.io/mandatorygarbage/tournamentarc-web:<sha>` and `…-realtime:<sha>` using
+  the run's `GITHUB_TOKEN`, then releases them to staging and smoke-checks `/api/health`, `/health` and the home page.
+- `.github/workflows/promote.yml` is run by hand (Actions → Promote to production → Run workflow) with the full
+  commit sha. It waits for approval on the `production` GitHub environment, then releases the images that
+  already exist for that sha and smoke-checks production. Nothing is rebuilt, so production runs what staging ran.
+
+Both use `.github/actions/railway-release`, which for each of `web` and `realtime` runs
+`railway environment edit --service-config <service> source.image <image>:<sha>`, waits until Railway reports
+the new deployment as `SUCCESS` (so the smoke check can't pass against the old release), then runs the checks.
+The web service's pre-deploy command runs the migrations before the new release takes traffic.
+
+### Setup the workflows need
+
+| Where                           | What                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| GitHub environment `staging`    | Secret `RAILWAY_TOKEN_STAGING`, a Railway project token for the `staging` environment     |
+| GitHub environment `production` | Secret `RAILWAY_TOKEN_PRODUCTION`, and **required reviewers** so a run waits for approval |
+| Either environment (optional)   | Variables `*_WEB_URL` and `*_REALTIME_URL` to override the addresses in ADR-0004          |
+| Railway `web` and `realtime`    | Source set to an image (see below)                                                        |
+
+If a token secret is missing, the job finishes green after a notice and deploys nothing.
+
+GHCR packages start private. Railway has to pull them, so either give the services registry credentials (a
+GitHub token with `read:packages`; Railway documents private images as a Pro-plan feature) or make the two
+packages public. The images hold no secrets: everything environment-specific is read at run time.
+
+### Releasing
+
+Merge to `main`. When CI is green, `Deploy` builds, releases to staging and smoke-checks it. Look at the
+staging site if the change needs eyes, then run `Promote to production` with that commit's sha (the `Deploy`
+run's title shows it). Approve the run when the environment asks.
+
+### Rolling back
+
+Run `Promote to production` again with an earlier sha. The images are kept in GHCR, so this redeploys exactly
+what ran before. Migrations don't roll back, which is why the rule below matters: the old release has to work
+against the newer schema.
+
+### Writing migrations (expand, then contract)
+
+The old release keeps serving while the pre-deploy migration runs, and a rollback runs old code against the
+new schema. So every migration must be compatible with the release before it:
+
+1. **Expand:** add the new column, table or index (nullable or with a default). Ship it.
+2. **Switch:** change the code to use it, and backfill if needed. Ship it.
+3. **Contract:** drop the old column or table in a later release, once nothing deployed reads it.
+
+A rename is those three steps. Never drop or rename something the previous release still uses in the same
+release that stops using it.
+
+## Off-site database backups (#144)
+
+Railway's volume backups need a Pro workspace, so until the workspace is upgraded a nightly `pg_dump` to
+object storage with another provider is the only backup (ADR-0004). `ops/backup/` holds the job: a small
+Alpine image (`ops/backup/Dockerfile`, build context `ops/backup`) with `pg_dump` 18, the AWS CLI and
+`backup.sh`. Each run:
+
+1. `pg_dump --format=custom` of `DATABASE_URL` to a temp file, then `pg_restore --list` on it, so an unreadable
+   dump is never uploaded.
+2. Uploads it as `<BACKUP_S3_PREFIX>/tournamentarc-<UTC time>.dump`, for example
+   `tournamentarc/tournamentarc-2026-12-06T03-00-00Z.dump`.
+3. **Prunes in the job:** deletes dumps in that prefix whose name is older than `BACKUP_RETENTION_DAYS` (14). It
+   works with any provider and needs no lifecycle rule. Don't also set a shorter lifecycle rule on the bucket.
+4. On any failure it prints the error, sends one event to Sentry if `SENTRY_DSN` is set (a plain POST to the DSN's
+   store endpoint, no SDK), and exits 1, which Railway shows as a failed run.
+
+| Variable                                           | Notes                                                                      |
+| -------------------------------------------------- | -------------------------------------------------------------------------- |
+| `DATABASE_URL`                                     | `${{Postgres.DATABASE_URL}}` (private network)                             |
+| `BACKUP_S3_ENDPOINT`                               | the provider's S3 API URL, such as `https://<id>.r2.cloudflarestorage.com` |
+| `BACKUP_S3_BUCKET`                                 | bucket name                                                                |
+| `BACKUP_S3_ACCESS_KEY_ID`, `..._SECRET_ACCESS_KEY` | a key limited to that bucket                                               |
+| `BACKUP_S3_PREFIX`                                 | optional, default `tournamentarc`                                          |
+| `BACKUP_S3_REGION`                                 | optional, default `auto` (set it for providers that need one)              |
+| `BACKUP_RETENTION_DAYS`                            | optional, default `14`                                                     |
+| `SENTRY_DSN`                                       | optional; failures are reported when set                                   |
+
+### Railway cron service (production only)
+
+A fifth service in the production environment, `backup`, with these settings:
+
+- Source: `ops/backup/Dockerfile`, build context `ops/backup` (`RAILWAY_DOCKERFILE_PATH=ops/backup/Dockerfile`
+  if the service builds from the repo root).
+- Cron schedule: `0 3 * * *` (daily, 03:00 UTC). Railway cron runs the container to completion and expects it to
+  exit, which it does. Don't set a start command: the image's entrypoint is the job.
+- No health check, no domain, restart policy `NEVER` (a failed run is reported by Sentry, and tomorrow's run
+  retries).
+- Staging doesn't need it, except for the restore trial below.
+
+Railway cron times are UTC and a run can start a few minutes late, which is why the names carry the actual time.
+
+### Restore runbook
+
+Restoring replaces data, so restore into an **empty database**, never over a live one. For a real loss, create
+a new Postgres service (or empty database), restore into it, check it, and then point `web`'s `DATABASE_URL` at
+it. The dump holds the whole schema, including `_prisma_migrations`, so no `prisma migrate` is needed; the next
+deploy's pre-deploy migration just finds nothing to do.
+
+1. **Find the dump.** List the bucket and pick the newest name (or the last one before the damage):
+
+   ```bash
+   AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… AWS_DEFAULT_REGION=auto \
+     aws --endpoint-url "$BACKUP_S3_ENDPOINT" s3 ls s3://$BACKUP_S3_BUCKET/tournamentarc/
+   ```
+
+2. **Download it** (same credentials and endpoint):
+
+   ```bash
+   aws --endpoint-url "$BACKUP_S3_ENDPOINT" s3 cp \
+     s3://$BACKUP_S3_BUCKET/tournamentarc/tournamentarc-<time>.dump ./restore.dump
+   ```
+
+3. **Restore into the empty database.** Use a `pg_restore` of version 18 or newer. Railway's Postgres is private,
+   so run it from a Railway shell or a one-off service on the same project, or through a temporary TCP proxy on
+   the new database (delete the proxy afterwards):
+
+   ```bash
+   pg_restore --no-owner --exit-on-error --dbname "$RESTORE_DATABASE_URL" ./restore.dump
+   ```
+
+   `--no-owner` makes every object belong to the connecting user, whatever role took the dump.
+
+4. **Check it:** `psql "$RESTORE_DATABASE_URL" -c 'select count(*) from "Tournament"'` matches what you expect,
+   then point a web instance at the restored database and open a few Tournaments.
+5. **Switch over** by changing `DATABASE_URL` on `web` (and the `backup` service) to the restored database, which
+   redeploys them. Keep the old database until the new one has run for a day.
+
+Before the beta opens, run steps 1 to 4 once with a dump taken from staging, restoring into an empty database
+on staging, and write the date and result here.
+
+### Tried locally (no accounts)
+
+The job and runbook were checked with throwaway containers: Postgres 18 seeded with `pnpm db:seed:demo`, an
+S3-compatible server (RustFS; MinIO's images are no longer published), and the `ops/backup` image. A run wrote
+a dump to the bucket, a run older than 14 days was pruned, and failures (unreachable database, wrong
+credentials) exited 1 and posted to a stand-in Sentry endpoint. The dump was restored into an empty Postgres
+with the commands above and the web app on it showed the same Tournaments. Not yet checked against Railway,
+real object storage or Sentry.

@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build:predeploy": "esbuild src/predeploy.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist/predeploy.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@types/node": "26.6.6",
     "dotenv": "18.0.9",
+    "esbuild": "0.28.2",
     "prisma": "7.10.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3"
