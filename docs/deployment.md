@@ -126,6 +126,43 @@ curl https://<realtime domain>/health       # {"ok":true}
 railway logs -s web -d <deployment id>      # shows the pre-deploy migration output
 ```
 
+## Error tracking and uptime monitoring (#143)
+
+### Sentry
+
+Web (server, edge and browser) and realtime report errors to Sentry when `SENTRY_DSN` is set. Set
+these on **both** services in each Railway environment (the DSN is not a secret; the browser receives it):
+
+```bash
+railway variable set -s web 'SENTRY_DSN=<dsn>' 'SENTRY_ENVIRONMENT=staging'
+railway variable set -s realtime 'SENTRY_DSN=<dsn>' 'SENTRY_ENVIRONMENT=staging'
+```
+
+Use `production` for `SENTRY_ENVIRONMENT` in the production environment. The release is the commit SHA:
+Railway sets `RAILWAY_GIT_COMMIT_SHA` itself for deploys built from a commit, and `SENTRY_RELEASE`
+overrides it (the deploy workflow can set it when it promotes an image). Nothing is baked into the
+image, so the promoted image reports as `production` once that environment's variables say so.
+Without `SENTRY_DSN` Sentry is off completely.
+
+Source maps are not uploaded yet, so browser stack traces are minified; that needs the deploy
+workflow (#140) and a Sentry auth token in CI.
+
+### Uptime monitor
+
+An outside monitor catches what Railway's own health checks can't (the whole project down, a broken
+domain or certificate). Use any service that checks HTTP from outside and alerts by email or Discord
+(UptimeRobot, Better Stack and Uptime Kuma all work). Create two monitors per environment:
+
+| Monitor  | URL                                | Interval | Expect                   |
+| -------- | ---------------------------------- | -------- | ------------------------ |
+| web      | `https://<web domain>/api/health`  | 1 minute | HTTP 200 (`{"ok":true}`) |
+| realtime | `https://<realtime domain>/health` | 1 minute | HTTP 200 (`{"ok":true}`) |
+
+Both return 503 when their database (Postgres for web, Redis for realtime) is unreachable, so a plain
+HTTP-status check is enough. Alert after two failed checks in a row to avoid noise from a redeploy, and
+send alerts by email or to a Discord channel's webhook. For production, the domains are the ones from
+the production environment. Creating the monitor account is part of provisioning (#141).
+
 ## Releasing, rolling back and migrations (#140)
 
 Two workflows do the releasing. Neither builds on Railway: the images come from GitHub Container Registry.

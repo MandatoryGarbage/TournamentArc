@@ -125,6 +125,21 @@ Two optional settings in `.env` (see ADR-0004) keep a deployment invite-only and
 
 Both are read at run time, so changing them needs a restart but no rebuild.
 
+## Error tracking (Sentry)
+
+Both apps report server and browser errors to Sentry (ADR-0004), but only when `SENTRY_DSN` is set.
+Leave it empty, as it is in local development, tests and CI, and Sentry is off completely: nothing
+is initialised, loaded in the browser, or sent.
+
+- `SENTRY_DSN`: the project's DSN, set on both web and realtime.
+- `SENTRY_ENVIRONMENT`: `staging` or `production`.
+- `SENTRY_RELEASE`: the commit SHA. When unset, `RAILWAY_GIT_COMMIT_SHA` and then `GIT_COMMIT_SHA` are used.
+
+All three are read when the app starts, not when it is built. The web app hands the browser the same
+values the way it hands over `REALTIME_URL`, so one image serves every environment. No request
+bodies, cookies, headers or IP addresses are sent. Uploading source maps is not set up yet, so
+browser stack traces are minified. Outside uptime monitoring is described in `docs/deployment.md`.
+
 ## Testing on a phone
 
 A phone on the same Wi-Fi can open the dev server at your PC's LAN address, which `pnpm dev` prints

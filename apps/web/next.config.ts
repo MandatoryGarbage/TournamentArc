@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 // The repo keeps a single .env at the root (see .env.example), and Next only reads apps/web/.env.
@@ -33,4 +34,11 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Sentry reads its settings at run time (instrumentation.ts, components/sentry-browser.tsx), so the
+// build carries no DSN. Source-map upload is off until the deploy workflow does it (follow-up to
+// #143); telemetry is off so nothing goes anywhere but the DSN's own host.
+export default withSentryConfig(nextConfig, {
+  silent: true,
+  telemetry: false,
+  sourcemaps: { disable: true },
+});

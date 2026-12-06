@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { startRealtimeServer } from "./server";
+import { startSentry } from "./sentry";
 
 // The repo keeps a single .env at the root (see .env.example). Variables already set in the
 // environment win.
 const rootEnv = path.resolve(import.meta.dirname, "../../../.env");
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
+
+startSentry();
 
 // The web app's origin, plus any other address it's opened at in development (DEV_ALLOWED_ORIGINS),
 // such as a phone on the LAN. Browsers on any other origin can't connect.
