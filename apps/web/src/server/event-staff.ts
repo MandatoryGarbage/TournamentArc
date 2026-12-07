@@ -1,4 +1,4 @@
-import type { EventRole, EventStaffRole, Role } from "@tournamentarc/db";
+import { inSequence, type EventRole, type EventStaffRole, type Role } from "@tournamentarc/db";
 import {
   changeEventStaffRoleInput,
   eventStaffListInput,
@@ -99,23 +99,25 @@ export async function eventStaffList(
   return db.$transaction(async (tx) => {
     requireEventRole(await eventRoleOf(tx, eventId, actingUserId), "EVENT_ORGANIZER");
 
-    const [eventRoles, tournamentRoles] = await Promise.all([
-      tx.eventRole.findMany({
-        where: { eventId },
-        select: { userId: true, role: true, user: { select: { name: true } } },
-        orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
-      }),
-      tx.tournamentRole.findMany({
-        where: { tournament: { eventId, deletedAt: null } },
-        select: {
-          userId: true,
-          role: true,
-          user: { select: { name: true } },
-          tournament: { select: { id: true, name: true, slug: true, createdAt: true } },
-        },
-        orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
-      }),
-    ]);
+    const [eventRoles, tournamentRoles] = await inSequence(
+      () =>
+        tx.eventRole.findMany({
+          where: { eventId },
+          select: { userId: true, role: true, user: { select: { name: true } } },
+          orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+        }),
+      () =>
+        tx.tournamentRole.findMany({
+          where: { tournament: { eventId, deletedAt: null } },
+          select: {
+            userId: true,
+            role: true,
+            user: { select: { name: true } },
+            tournament: { select: { id: true, name: true, slug: true, createdAt: true } },
+          },
+          orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+        }),
+    );
 
     const members = new Map<string, EventStaffMember>();
     for (const r of eventRoles) {

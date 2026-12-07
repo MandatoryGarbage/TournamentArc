@@ -6,7 +6,7 @@ import {
   type StageDefinition,
   type TournamentInput,
 } from "@tournamentarc/bracket-engine";
-import type { Format } from "@tournamentarc/db";
+import { inSequence, type Format } from "@tournamentarc/db";
 import { StagesBlockedError } from "./errors";
 import type { Tx } from "./operation";
 
@@ -52,22 +52,24 @@ export interface StoredStages {
  * same as once everyone is seeded.
  */
 export async function storedStages(tx: Tx, tournamentId: string): Promise<StoredStages> {
-  const [{ format }, stages, participants] = await Promise.all([
-    tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { format: true } }),
-    tx.stage.findMany({
-      where: { tournamentId },
-      orderBy: { position: "asc" },
-      include: {
-        firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } },
-        pools: { select: { id: true }, orderBy: { number: "asc" } },
-      },
-    }),
-    tx.participant.findMany({
-      where: { tournamentId },
-      select: { id: true, entryName: true, seed: true },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-  ]);
+  const [{ format }, stages, participants] = await inSequence(
+    () => tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { format: true } }),
+    () =>
+      tx.stage.findMany({
+        where: { tournamentId },
+        orderBy: { position: "asc" },
+        include: {
+          firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } },
+          pools: { select: { id: true }, orderBy: { number: "asc" } },
+        },
+      }),
+    () =>
+      tx.participant.findMany({
+        where: { tournamentId },
+        select: { id: true, entryName: true, seed: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+  );
 
   const seeded: SeededParticipant[] = participants
     .flatMap((p) =>

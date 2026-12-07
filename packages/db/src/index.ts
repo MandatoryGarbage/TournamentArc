@@ -3,6 +3,7 @@ import { PrismaClient } from "./generated/prisma/client";
 
 export * from "./generated/prisma/client";
 export { SEEDED_TITLES, seedTitles } from "./titles";
+export { inSequence } from "./in-sequence";
 
 export function createPrismaClient(connectionString: string): PrismaClient {
   return new PrismaClient({

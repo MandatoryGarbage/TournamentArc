@@ -5,7 +5,14 @@ import {
   roundName,
   type StageProblem,
 } from "@tournamentarc/bracket-engine";
-import type { EventStaffRole, Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
+import {
+  inSequence,
+  type EventStaffRole,
+  type Format,
+  type NameRoundsFrom,
+  type Role,
+  type TournamentStatus,
+} from "@tournamentarc/db";
 import {
   activeRoundNames,
   roundNamingThreshold,
@@ -133,41 +140,48 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
 
-    const [tournament, titles, participants, stages, roles, stored] = await Promise.all([
-      tx.tournament.findUniqueOrThrow({
-        where: { id: tournamentId },
-        include: {
-          title: true,
-          event: {
-            select: {
-              name: true,
-              slug: true,
-              deletedAt: true,
-              roles: {
-                select: { userId: true, role: true, user: { select: { name: true } } },
-                orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+    const [tournament, titles, participants, stages, roles, stored] = await inSequence(
+      () =>
+        tx.tournament.findUniqueOrThrow({
+          // "join": one query; sibling relations are otherwise loaded at once, which a transaction's one connection can't take.
+          relationLoadStrategy: "join",
+          where: { id: tournamentId },
+          include: {
+            title: true,
+            event: {
+              select: {
+                name: true,
+                slug: true,
+                deletedAt: true,
+                roles: {
+                  select: { userId: true, role: true, user: { select: { name: true } } },
+                  orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+                },
               },
             },
           },
-        },
-      }),
-      tx.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
-      tx.participant.findMany({
-        where: { tournamentId },
-        select: { id: true, playerId: true, entryName: true, seed: true, checkedInAt: true },
-      }),
-      tx.stage.findMany({
-        where: { tournamentId },
-        orderBy: { position: "asc" },
-        include: { firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } } },
-      }),
-      tx.tournamentRole.findMany({
-        where: { tournamentId },
-        select: { userId: true, role: true, user: { select: { name: true } } },
-        orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
-      }),
-      storedStages(tx, tournamentId),
-    ]);
+        }),
+      () =>
+        tx.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
+      () =>
+        tx.participant.findMany({
+          where: { tournamentId },
+          select: { id: true, playerId: true, entryName: true, seed: true, checkedInAt: true },
+        }),
+      () =>
+        tx.stage.findMany({
+          where: { tournamentId },
+          orderBy: { position: "asc" },
+          include: { firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } } },
+        }),
+      () =>
+        tx.tournamentRole.findMany({
+          where: { tournamentId },
+          select: { userId: true, role: true, user: { select: { name: true } } },
+          orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+        }),
+      () => storedStages(tx, tournamentId),
+    );
 
     const event = tournament.event && !tournament.event.deletedAt ? tournament.event : null;
     const participantCount = participants.length;

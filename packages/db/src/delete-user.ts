@@ -8,6 +8,7 @@
 //             and Participants they DQ'd, with the User cleared, which the schema already allows.
 // A Tournament or Event they are the only Admin of blocks the deletion unless `leaveWithoutAdmin` is set.
 import type { Prisma, PrismaClient } from "./generated/prisma/client";
+import { inSequence } from "./in-sequence";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -48,42 +49,47 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
     startedStages,
     reportedMatches,
     tournamentDqs,
-  ] = await Promise.all([
-    db.session.count({ where: { userId } }),
-    db.account.count({ where: { userId } }),
-    db.player.findMany({
-      where: { userId },
-      select: { id: true, name: true, _count: { select: { participants: true, registrations: true } } },
-    }),
-    db.tournamentRole.findMany({
-      where: { userId },
-      select: {
-        role: true,
-        tournament: {
-          select: {
-            id: true,
-            name: true,
-            deletedAt: true,
-            eventId: true,
-            event: { select: { deletedAt: true } },
+  ] = await inSequence(
+    () => db.session.count({ where: { userId } }),
+    () => db.account.count({ where: { userId } }),
+    () =>
+      db.player.findMany({
+        where: { userId },
+        select: { id: true, name: true, _count: { select: { participants: true, registrations: true } } },
+      }),
+    () =>
+      db.tournamentRole.findMany({
+        where: { userId },
+        select: {
+          role: true,
+          tournament: {
+            select: {
+              id: true,
+              name: true,
+              deletedAt: true,
+              eventId: true,
+              event: { select: { deletedAt: true } },
+            },
           },
         },
-      },
-    }),
-    db.eventRole.findMany({
-      where: { userId },
-      select: { role: true, event: { select: { id: true, name: true, deletedAt: true } } },
-    }),
-    db.staffInvite.count({
-      where: { OR: [{ createdById: userId }, { usedById: userId }, { revokedById: userId }] },
-    }),
-    db.eventStaffInvite.count({
-      where: { OR: [{ createdById: userId }, { usedById: userId }, { revokedById: userId }] },
-    }),
-    db.stage.count({ where: { startedById: userId } }),
-    db.match.count({ where: { reportedById: userId } }),
-    db.participant.count({ where: { tournamentDqById: userId } }),
-  ]);
+      }),
+    () =>
+      db.eventRole.findMany({
+        where: { userId },
+        select: { role: true, event: { select: { id: true, name: true, deletedAt: true } } },
+      }),
+    () =>
+      db.staffInvite.count({
+        where: { OR: [{ createdById: userId }, { usedById: userId }, { revokedById: userId }] },
+      }),
+    () =>
+      db.eventStaffInvite.count({
+        where: { OR: [{ createdById: userId }, { usedById: userId }, { revokedById: userId }] },
+      }),
+    () => db.stage.count({ where: { startedById: userId } }),
+    () => db.match.count({ where: { reportedById: userId } }),
+    () => db.participant.count({ where: { tournamentDqById: userId } }),
+  );
 
   const soleAdminOf: UserDeletionPlan["soleAdminOf"] = [];
 

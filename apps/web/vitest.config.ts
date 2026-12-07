@@ -20,6 +20,7 @@ export default defineConfig({
           include: ["src/server/**/*.test.{ts,tsx}"],
           environment: "node",
           globalSetup: ["src/server/testing/global-setup.ts"],
+          setupFiles: ["src/server/testing/no-concurrent-queries.ts"],
         },
       },
       {
