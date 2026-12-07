@@ -5,7 +5,11 @@ import { renderWithTheme } from "@/test/render";
 import { EnteredSection } from "./entered-section";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("./registration-actions", () => ({ editEntryNameAction: vi.fn(), dropEntryAction: vi.fn() }));
+vi.mock("./registration-actions", () => ({
+  editEntryNameAction: vi.fn(),
+  dropEntryAction: vi.fn(),
+  checkInAction: vi.fn(),
+}));
 
 function entry(overrides: Partial<EnteredItem>): EnteredItem {
   return {
@@ -22,6 +26,8 @@ function entry(overrides: Partial<EnteredItem>): EnteredItem {
     participantId: "p1",
     entryName: "AK",
     published: true,
+    checkInOpen: false,
+    checkedIn: false,
     ...overrides,
   };
 }
@@ -29,7 +35,7 @@ function entry(overrides: Partial<EnteredItem>): EnteredItem {
 const inEvent = { eventSlug: "fgc-12", eventName: "FGC Monthly #12" };
 
 it("lists standalone Tournaments first, then a group per Event with the Event as its heading", () => {
-  const actions = { edit: vi.fn(), drop: vi.fn() };
+  const actions = { edit: vi.fn(), drop: vi.fn(), checkIn: vi.fn() };
   renderWithTheme(
     <EnteredSection
       entries={[
