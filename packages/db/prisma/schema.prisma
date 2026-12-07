@@ -222,6 +222,11 @@ model Tournament {
   /// and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
   /// the beta it's restored by hand, by clearing this.
   deletedAt        DateTime?
+  /// Set with `deletedAt` when a site admin takes the Tournament down (ADR-0005, Moderation): the id of
+  /// that User. A Take down is a soft delete (`deletedAt`) that remembers who did it, so it can be told
+  /// from an Admin's delete when it's undone by hand (clear both). Not a relation: it must survive
+  /// the User's account being removed.
+  takenDownById    String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -265,6 +270,9 @@ model Event {
   /// Soft delete, like Tournament's: set when an Event Admin deletes an Unpublished, empty Event. The
   /// row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
   deletedAt   DateTime?
+  /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
+  /// User's id. See Tournament.takenDownById.
+  takenDownById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

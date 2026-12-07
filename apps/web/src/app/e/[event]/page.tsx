@@ -7,6 +7,9 @@ import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { NotFoundError } from "@/server/errors";
 import { eventPage, eventPageForVisitor, type EventPage } from "@/server/event-page";
+import { takeDownEventAction } from "@/app/take-down-actions";
+import { TakeDown } from "@/components/take-down";
+import { isSiteAdmin } from "@/server/titles";
 import { EventView } from "./event-view";
 
 export async function generateMetadata({ params }: PageProps<"/e/[event]">): Promise<Metadata> {
@@ -33,10 +36,20 @@ export default async function EventPageRoute({ params }: PageProps<"/e/[event]">
     if (error instanceof NotFoundError) notFound();
     throw error;
   }
+  const user = await getCurrentUser();
+  const canTakeDown = user !== null && (await isSiteAdmin(getDb(), user.id));
   return (
     <EventBranding branding={page}>
       <LiveEvent tournamentIds={page.tournaments.map((t) => t.tournamentId)}>
         <EventView page={page} />
+        {canTakeDown && (
+          <TakeDown
+            kind="Event"
+            name={page.name}
+            input={{ eventId: page.eventId }}
+            action={takeDownEventAction}
+          />
+        )}
       </LiveEvent>
     </EventBranding>
   );
