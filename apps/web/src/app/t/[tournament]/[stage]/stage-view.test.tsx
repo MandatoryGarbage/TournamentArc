@@ -57,6 +57,7 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",
     published: true,
+    registrationOpen: false,
     grandFinalsReset: true,
     nameRoundsFrom: "TOP_8",
     viewerRole: null,

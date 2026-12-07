@@ -137,6 +137,24 @@ export type CheckInStateInput = z.input<typeof checkInStateInput>;
 export const checkInInput = z.object({ tournamentId: id, participantId: id });
 export type CheckInInput = z.input<typeof checkInInput>;
 
+// Self-registration (docs/specs/registration.md): what a Player does for themselves.
+
+/** Admin only: opens or closes registration for a standalone Tournament. */
+export const setRegistrationOpenInput = z.object({ tournamentId: id, open: z.boolean() });
+export type SetRegistrationOpenInput = z.input<typeof setRegistrationOpenInput>;
+
+/** The acting User registers for a standalone Tournament. Without an Entry Name, their Player's name is used. */
+export const registerInput = z.object({ tournamentId: id, entryName: name.optional() });
+export type RegisterInput = z.input<typeof registerInput>;
+
+/** The acting User changes the Entry Name of their own entry. */
+export const editEntryNameInput = z.object({ tournamentId: id, participantId: id, entryName: name });
+export type EditEntryNameInput = z.input<typeof editEntryNameInput>;
+
+/** The acting User drops out of the Tournament they entered. */
+export const dropEntryInput = z.object({ tournamentId: id, participantId: id });
+export type DropEntryInput = z.input<typeof dropEntryInput>;
+
 // Whole numbers only. Their ranges (powers of two, at least 1, a Cut the Bracket passes through…)
 // are left to the bracket engine's Stage checks, so an Admin gets the engine's reasons. The cap
 // keeps values well inside a database integer and the planning Bracket the checks lay out small.

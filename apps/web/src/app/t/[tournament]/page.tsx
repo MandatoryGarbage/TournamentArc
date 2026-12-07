@@ -43,7 +43,8 @@ export default async function TournamentPageRoute({ params }: { params: Promise<
   const canTakeDown = user !== null && (await isSiteAdmin(getDb(), user.id));
   return (
     <TournamentEventBranding tournamentId={page.tournamentId}>
-      <LiveTournament page={livePageData(page)}>
+      {/* Live in Draft too: Players registering and dropping show up in the Participants list. */}
+      <LiveTournament page={livePageData(page)} liveInDraft>
         <TournamentView page={page} />
         {canTakeDown && (
           <TakeDown

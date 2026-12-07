@@ -246,7 +246,7 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - **Header:** name, Title, Format and status.
 - **Stage tabs.** A Stage with several Pools shows a **grid of Pools**, each with its progress and Qualifiers so far. A Stage with one Pool shows its Bracket directly.
 - **Placements** fill in live as people are knocked out, labelled "so far" until the Tournament is Completed. Shared Placements are shown as shared (core §4.6).
-- **A Published Tournament in Draft** shows the Participant list in Seed order and the **Projected Bracket**, marked "Projected, may change". It doesn't update live, because setup publishes no events.
+- **A Published Tournament in Draft** shows the Participant list in Seed order and the **Projected Bracket**, marked "Projected, may change". It updates live when Participants register, drop out, or are added, removed or renamed ([registration spec](registration.md) §8), but not for other setup changes, because setup publishes no events.
 
 ### 7.2 Pool and Stage pages
 

@@ -7,6 +7,7 @@ import { eventStatusNames, formatEventDates } from "@/lib/events/format";
 import { eventHref, eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref, tournamentManageHref } from "@/lib/tournament-paths";
 import type { HomePageData } from "@/server/home-page";
+import { EnteredSection } from "./entered-section";
 
 // What the home page draws (ui-core spec §4, events spec §6.4). Plain data in, so tests render it
 // with fixtures.
@@ -35,7 +36,8 @@ const eventRoleNames: Record<EventStaffRole, string> = {
 const rowLink =
   "flex flex-col gap-1.5 px-3 py-3 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:gap-4";
 
-export function HomeView({ tournaments, mine }: HomePageData) {
+export function HomeView({ tournaments, mine, entered }: HomePageData) {
+  const enteredEntries = entered ?? [];
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:py-8">
       {mine === null && (
@@ -58,13 +60,13 @@ export function HomeView({ tournaments, mine }: HomePageData) {
               </Link>
             </div>
           </div>
-          {mine.length === 0 ? (
+          {mine.length === 0 && enteredEntries.length === 0 && (
             <p className="text-sm text-muted-foreground">
               You aren&apos;t staff on any Tournament yet. Create one to get started.
             </p>
-          ) : (
-            <MyList entries={mine} />
           )}
+          {mine.length > 0 && <MyList entries={mine} />}
+          {enteredEntries.length > 0 && <EnteredSection entries={enteredEntries} />}
         </section>
       )}
       <section aria-labelledby="public-heading" className="flex flex-col gap-3">

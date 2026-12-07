@@ -103,10 +103,11 @@ export async function startStage(
       data: { status: "STARTED", startedAt: new Date(), startedById: actingUserId },
     });
     if (stage.position === 1) {
-      // Starting the Tournament publishes it, and it stays Published (ui-core spec §5.3).
+      // Starting the Tournament publishes it, and it stays Published (ui-core spec §5.3). It also
+      // closes registration for good: the Participants are locked now (registration spec §3.1).
       await tx.tournament.update({
         where: { id: tournamentId },
-        data: { status: "STARTED", published: true, checkInOpen: false },
+        data: { status: "STARTED", published: true, checkInOpen: false, registrationOpen: false },
       });
       // And its Event, if it's in one (docs/specs/events.md §2.3).
       await publishEventOfTournament(tx, tournamentId);

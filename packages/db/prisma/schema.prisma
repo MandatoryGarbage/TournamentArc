@@ -94,7 +94,7 @@ model User {
   sessions Session[]
   accounts Account[]
 
-  players         Player[]
+  player          Player?
   tournamentRoles TournamentRole[]
   eventRoles      EventRole[]
 
@@ -176,7 +176,9 @@ model Player {
   id        String   @id @default(cuid())
   /// The name the Player was created with, used to find it again. Not unique.
   name      String
-  userId    String?
+  /// The User this Player is linked to, or null for one an Admin typed in. A User has at most one
+  /// Player (docs/specs/registration.md §2): Postgres allows any number of nulls under a unique index.
+  userId    String?  @unique
   createdAt DateTime @default(now())
 
   user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -184,7 +186,6 @@ model Player {
   registrations Registration[]
 
   @@index([name])
-  @@index([userId])
 }
 
 // ─── Structure ────────────────────────────────────────────────────────────────
@@ -227,6 +228,10 @@ model Tournament {
   /// While on, Players can check themselves in. An Admin opens and closes it by hand in Draft, and
   /// starting Stage 1 closes it. Only ever true while `checkInEnabled` is.
   checkInOpen      Boolean          @default(false)
+  /// Whether Players can register themselves (docs/specs/registration.md §3.1). Standalone
+  /// Tournaments only. Closed by default. Opened by an Admin only while Published and in Draft, and
+  /// closed again by unpublishing, by moving the Tournament into an Event and by starting Stage 1.
+  registrationOpen Boolean          @default(false)
   /// Soft delete (ui-core spec §5.2): set when an Admin deletes an Unpublished Tournament. The row
   /// and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
   /// the beta it's restored by hand, by clearing this.

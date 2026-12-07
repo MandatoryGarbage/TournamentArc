@@ -19,6 +19,7 @@ const setup: SetupPage = {
   status: "DRAFT",
   published: false,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
+  registrationOpen: false,
   participants: [{ participantId: "pa1", playerId: "p1", entryName: "Alice", seed: null }],
   stages: [],
   staff: [],

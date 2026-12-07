@@ -211,10 +211,14 @@ describe("a live page", () => {
     expect(screen.getByTestId("flashing")).toHaveTextContent(positionKey(position));
   });
 
-  it("isn't live in Draft: no connection and no indicator", () => {
+  it("is live in Draft, where Participants registering, dropping and being added refresh the page", () => {
     const { socket } = setup(pageData(1, { status: "DRAFT", matches: [] }));
-    expect(socket.emitted).toEqual([]);
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(refresh).not.toHaveBeenCalled();
+    act(() => socket.connect());
+    expect(screen.getByRole("status")).toHaveTextContent("Live");
+    refresh.mockClear();
+
+    send(socket, { type: "participants.changed", tournamentId: "t1" });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bracketData, layoutFor, oneStage, Played, W } from "@/components/bracket/fixtures";
 import type {
   PagePlacement,
@@ -10,6 +10,16 @@ import type {
 } from "@/server/tournament-page";
 import { renderWithTheme } from "@/test/render";
 import { ordinal, TournamentView } from "./tournament-view";
+
+// The Register control (register-panel.test.tsx) asks the server who's looking.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  usePathname: () => "/t/weekly",
+}));
+vi.mock("../../registration-actions", () => ({
+  myRegistrationAction: vi.fn(() => new Promise(() => undefined)),
+  registerAction: vi.fn(),
+}));
 
 // Tournament pages as the read hands them over, with real engine layouts underneath.
 
@@ -53,6 +63,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",
     published: true,
+    registrationOpen: false,
     grandFinalsReset: true,
     nameRoundsFrom: "TOP_8",
     viewerRole: null,
@@ -285,6 +296,32 @@ describe("TournamentView", () => {
       p.participants[7] = { ...p.participants[7]!, seed: null };
       return p;
     }
+
+    it("shows the Register control while registration is open, and says it's closed otherwise", () => {
+      const { unmount } = renderWithTheme(<TournamentView page={{ ...draft(), registrationOpen: true }} />);
+      expect(screen.getByRole("button", { name: "Register" })).toBeDisabled();
+      unmount();
+
+      renderWithTheme(<TournamentView page={draft()} />);
+      expect(screen.getByText("Registration closed")).toBeInTheDocument();
+    });
+
+    it("has no Register control once the Tournament has started, or inside an Event", () => {
+      const { unmount } = renderWithTheme(
+        <TournamentView
+          page={{ ...draft(), status: "STARTED", projected: false, registrationOpen: false }}
+        />,
+      );
+      expect(screen.queryByText("Registration closed")).not.toBeInTheDocument();
+      unmount();
+
+      renderWithTheme(
+        <TournamentView
+          page={{ ...draft(), eventSlug: "fgc-monthly", eventName: "FGC Monthly", registrationOpen: false }}
+        />,
+      );
+      expect(screen.queryByText("Registration closed")).not.toBeInTheDocument();
+    });
 
     it("lists the Participants in Seed order", () => {
       renderWithTheme(<TournamentView page={draft()} />);

@@ -110,6 +110,9 @@ export interface SetupPage {
   status: TournamentStatus;
   published: boolean;
   checkIn: SetupCheckIn;
+
+  /** Registration is open (registration spec §3.1). Only a standalone Tournament has the toggle. */
+  registrationOpen: boolean;
   participants: SetupParticipant[];
   stages: SetupStage[];
   staff: SetupStaff[];
@@ -208,6 +211,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
           ? participants.filter((p) => p.checkedInAt === null).length
           : 0,
       },
+
+      registrationOpen: tournament.registrationOpen,
       participants: participants
         .map((p) => ({ participantId: p.id, playerId: p.playerId, entryName: p.entryName, seed: p.seed }))
         .sort(

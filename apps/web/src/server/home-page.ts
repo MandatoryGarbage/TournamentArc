@@ -1,6 +1,6 @@
-import type { HomeEntry, MyEntry } from "@tournamentarc/shared";
+import type { EnteredItem, HomeEntry, MyEntry } from "@tournamentarc/shared";
 import type { Db } from "./operation";
-import { homeList, myTournaments } from "./tournament-lists";
+import { enteredTournaments, homeList, myTournaments } from "./tournament-lists";
 
 // What the home page (ui-core spec §4) shows: the public list for everyone, and "My Tournaments"
 // only for a signed-in User.
@@ -10,12 +10,15 @@ export interface HomePageData {
   tournaments: HomeEntry[];
   /** The signed-in User's Events and Tournaments, or null when signed out (so the section isn't shown). */
   mine: MyEntry[] | null;
+  /** The Entered section of "My Tournaments" (registration spec §7), or null when signed out. */
+  entered: EnteredItem[] | null;
 }
 
 export async function homePageData(db: Db, userId: string | null, now?: Date): Promise<HomePageData> {
-  const [tournaments, mine] = await Promise.all([
+  const [tournaments, mine, entered] = await Promise.all([
     homeList(db, now),
     userId === null ? Promise.resolve(null) : myTournaments(db, userId),
+    userId === null ? Promise.resolve(null) : enteredTournaments(db, userId),
   ]);
-  return { tournaments, mine };
+  return { tournaments, mine, entered };
 }

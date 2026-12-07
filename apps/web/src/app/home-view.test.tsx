@@ -71,7 +71,7 @@ const myEvent = (extra: Partial<MyEventItem> = {}): MyEntry => ({
 
 describe("HomeView", () => {
   it("signed out shows only the public list, with no Create link", () => {
-    renderWithTheme(<HomeView tournaments={[entry(1)]} mine={null} />);
+    renderWithTheme(<HomeView tournaments={[entry(1)]} mine={null} entered={null} />);
 
     expect(screen.getByRole("note")).toHaveTextContent(
       "TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.",
@@ -90,14 +90,18 @@ describe("HomeView", () => {
 
   it("shows where a running Tournament is", () => {
     renderWithTheme(
-      <HomeView tournaments={[entry(1, { progress: "Winners Semis · 2 on now" })]} mine={null} />,
+      <HomeView
+        tournaments={[entry(1, { progress: "Winners Semis · 2 on now" })]}
+        mine={null}
+        entered={null}
+      />,
     );
 
     expect(screen.getByRole("link", { name: /Weekly 1/ })).toHaveTextContent("Winners Semis · 2 on now");
   });
 
   it("shows an Event as one card with its Tournaments nested, linking to the Event and to each", () => {
-    renderWithTheme(<HomeView tournaments={[eventEntry(), entry(3)]} mine={null} />);
+    renderWithTheme(<HomeView tournaments={[eventEntry(), entry(3)]} mine={null} entered={null} />);
 
     const publicSection = screen.getByRole("region", { name: "Tournaments" });
     const card = within(publicSection).getByRole("link", { name: /FGC Monthly/ });
@@ -120,6 +124,7 @@ describe("HomeView", () => {
       <HomeView
         tournaments={[entry(1)]}
         mine={[mineItem(2, { published: false, role: "ORGANIZER", status: "DRAFT" })]}
+        entered={[]}
       />,
     );
 
@@ -137,7 +142,7 @@ describe("HomeView", () => {
   });
 
   it("shows an Event the User has a role in as one card to its dashboard, with its Tournaments' manage links", () => {
-    renderWithTheme(<HomeView tournaments={[]} mine={[myEvent()]} />);
+    renderWithTheme(<HomeView tournaments={[]} mine={[myEvent()]} entered={[]} />);
 
     const mine = within(screen.getByRole("region", { name: "My Tournaments" }));
     const card = mine.getByRole("link", { name: /FGC Monthly/ });
@@ -155,6 +160,7 @@ describe("HomeView", () => {
         mine={[
           mineItem(5, { name: "Tekken", slug: "tekken", eventSlug: "fgc-monthly", eventName: "FGC Monthly" }),
         ]}
+        entered={[]}
       />,
     );
 
@@ -165,7 +171,7 @@ describe("HomeView", () => {
   });
 
   it("shows empty states", () => {
-    renderWithTheme(<HomeView tournaments={[]} mine={[]} />);
+    renderWithTheme(<HomeView tournaments={[]} mine={[]} entered={[]} />);
 
     expect(screen.getByText(/aren't staff on any Tournament/)).toBeVisible();
     expect(screen.getByText(/No Tournaments right now/)).toBeVisible();
