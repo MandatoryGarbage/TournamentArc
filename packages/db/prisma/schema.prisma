@@ -176,7 +176,8 @@ model Player {
   createdAt DateTime @default(now())
 
   user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  participants Participant[]
+  participants  Participant[]
+  registrations Registration[]
 
   @@index([name])
   @@index([userId])
@@ -268,8 +269,27 @@ model Event {
   updatedAt   DateTime  @updatedAt
 
   roles        EventRole[]
-  tournaments  Tournament[]
-  staffInvites EventStaffInvite[]
+  tournaments   Tournament[]
+  staffInvites  EventStaffInvite[]
+  registrations Registration[]
+}
+
+/// One Player's entry into an Event (docs/specs/events.md §5). The Tournaments it covers are not
+/// stored: they're the Player's Participants in the Event's non-deleted Tournaments, so a Participant
+/// and the Registration can't disagree about it. What is stored is that the Registration exists, and
+/// `server/event-registrations.ts` keeps that in step: every Participant in one of an Event's
+/// Tournaments has one, and one with no such Participants is removed.
+model Registration {
+  id        String   @id @default(cuid())
+  playerId  String
+  eventId   String
+  createdAt DateTime @default(now())
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, eventId])
+  @@index([eventId])
 }
 
 /// The role a User holds in one Event. One role per User per Event. "An Event always has at least one

@@ -477,7 +477,7 @@ describe("The Event's Tournaments section", () => {
     ]);
     expect(section.movableIn.map((t) => t.tournamentId)).toEqual([mine.tournament.id]);
     expect(section.movableIn.map((t) => t.tournamentId)).not.toContain(notMine.tournament.id);
-    expect(section.eventAdmins).toEqual([{ userId: admin.id, name: "Event Admin" }]);
+    expect(section.eventAdmins).toEqual([{ userId: admin.id, name: "Event Admin", you: true }]);
     expect(await rejectionOf(eventTournamentsSection(db, outsider.id, { eventId: event.id }))).toBeInstanceOf(
       EventForbiddenError,
     );

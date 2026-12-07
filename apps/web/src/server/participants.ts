@@ -9,6 +9,7 @@ import {
   type RemoveParticipantInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
+import { syncRegistrations } from "./event-registrations";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { runStageChecks } from "./stage-checks";
 
@@ -64,6 +65,7 @@ export async function addParticipant(
     }
 
     const participant = await tx.participant.create({ data: { tournamentId, playerId, entryName } });
+    await syncRegistrationsInEvent(tx, tournamentId, playerId);
     return { participant, stageCheck: await runStageChecks(tx, tournamentId) };
   });
 }
@@ -97,17 +99,37 @@ export async function removeParticipant(
 
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
-    await requireParticipant(tx, tournamentId, participantId);
+    const { playerId } = await requireParticipant(tx, tournamentId, participantId);
 
     await tx.participant.delete({ where: { id: participantId } });
+    await syncRegistrationsInEvent(tx, tournamentId, playerId);
     return { stageCheck: await runStageChecks(tx, tournamentId) };
   });
 }
 
-async function requireParticipant(tx: Tx, tournamentId: string, participantId: string): Promise<void> {
+/** The Participant's Player. */
+async function requireParticipant(
+  tx: Tx,
+  tournamentId: string,
+  participantId: string,
+): Promise<{ playerId: string }> {
   const participant = await tx.participant.findUnique({
     where: { id: participantId },
-    select: { tournamentId: true },
+    select: { tournamentId: true, playerId: true },
   });
   if (participant?.tournamentId !== tournamentId) throw new NotFoundError("Participant", participantId);
+  return participant;
+}
+
+/**
+ * Keeps the Player's Registration in step (events spec §5.3) when the Tournament is in an Event: a
+ * Player added gets one or has the Tournament added to it, and one removed has it taken off, which
+ * removes a Registration left empty. Nothing to do for a standalone Tournament, which has none.
+ */
+async function syncRegistrationsInEvent(tx: Tx, tournamentId: string, playerId: string): Promise<void> {
+  const { eventId } = await tx.tournament.findUniqueOrThrow({
+    where: { id: tournamentId },
+    select: { eventId: true },
+  });
+  if (eventId !== null) await syncRegistrations(tx, eventId, [playerId]);
 }

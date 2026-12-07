@@ -5,6 +5,7 @@ import { LiveIndicator } from "@/components/live/live-indicator";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
 import { eventHref } from "@/lib/manage/event-sections";
+import { ordinal } from "@/lib/ordinal";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
@@ -23,12 +24,7 @@ export const statusNames: Record<TournamentStatus | StageStatus, string> = {
   COMPLETED: "Completed",
 };
 
-/** "1st", "2nd", "3rd", "5th", "13th", "33rd"… */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th"}`;
-}
+export { ordinal };
 
 export function TournamentView({ page }: { page: TournamentPage }) {
   return (

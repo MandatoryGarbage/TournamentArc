@@ -15,6 +15,7 @@ import {
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
 import { lockEvent, publishEventOfTournament } from "./event-operation";
+import { syncRegistrationsOfTournament } from "./event-registrations";
 import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
@@ -200,9 +201,9 @@ export async function deleteTournament(
 
   await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
-    const { published } = await tx.tournament.findUniqueOrThrow({
+    const { published, eventId } = await tx.tournament.findUniqueOrThrow({
       where: { id: tournamentId },
-      select: { published: true },
+      select: { published: true, eventId: true },
     });
     if (published) {
       throw new RuleViolationError(
@@ -211,6 +212,8 @@ export async function deleteTournament(
       );
     }
     await tx.tournament.update({ where: { id: tournamentId }, data: { deletedAt: new Date() } });
+    // Like moving it out of its Event: it leaves every Registration, which is removed if left empty.
+    if (eventId !== null) await syncRegistrationsOfTournament(tx, eventId, tournamentId);
   });
 }
 

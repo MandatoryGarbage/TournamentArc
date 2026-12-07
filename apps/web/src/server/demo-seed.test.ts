@@ -96,6 +96,18 @@ describe("seedDemo", () => {
     expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(true);
   });
 
+  it("registers the same Players in both of the demo Event's Tournaments, once each", async () => {
+    const event = await db.event.findUniqueOrThrow({ where: { slug: "demo-event-published" } });
+    const registrations = await db.registration.findMany({
+      where: { eventId: event.id },
+      include: { player: { include: { participants: { where: { tournament: { eventId: event.id } } } } } },
+    });
+
+    // The Tekken Tournament's six Players are among the Street Fighter 6 Tournament's twelve.
+    expect(registrations).toHaveLength(12);
+    expect(registrations.filter((r) => r.player.participants.length === 2)).toHaveLength(6);
+  });
+
   it("reuses the Players when run again", async () => {
     const aces = await db.player.findMany({ where: { name: "Ace" } });
     expect(aces).toHaveLength(1);
