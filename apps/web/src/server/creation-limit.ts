@@ -1,3 +1,4 @@
+import { inSequence } from "@tournamentarc/db";
 import { RuleViolationError } from "./errors";
 import type { Tx } from "./operation";
 import { isSiteAdmin } from "./titles";
@@ -40,10 +41,10 @@ export async function requireUnderCreationLimit(
 
   const since = new Date(now.getTime() - WINDOW_MS);
   const where = { createdById: userId, createdAt: { gt: since } };
-  const [tournaments, events] = await Promise.all([
-    tx.tournament.findMany({ where, select: { createdAt: true } }),
-    tx.event.findMany({ where, select: { createdAt: true } }),
-  ]);
+  const [tournaments, events] = await inSequence(
+    () => tx.tournament.findMany({ where, select: { createdAt: true } }),
+    () => tx.event.findMany({ where, select: { createdAt: true } }),
+  );
   const times = [...tournaments, ...events].map((row) => row.createdAt.getTime()).sort((a, b) => a - b);
   if (times.length < limit) return;
 

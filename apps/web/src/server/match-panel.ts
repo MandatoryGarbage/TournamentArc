@@ -26,6 +26,8 @@ export async function matchPanel(
 
     const match = await tx.match.findFirst({
       where: { id: matchId, tournamentId },
+      // "join": one query, because sibling relations are otherwise loaded at once, which a transaction's one connection can't take.
+      relationLoadStrategy: "join",
       include: { participantA: true, participantB: true, pool: { include: { stage: true } } },
     });
     if (!match) throw new NotFoundError("Match", matchId);

@@ -190,6 +190,8 @@ export async function tournamentPage(
 
   const read = await db.$transaction(async (tx) => {
     const tournament = await tx.tournament.findFirst({
+      // "join": one query, because sibling relations are otherwise loaded at once, which a transaction's one connection can't take.
+      relationLoadStrategy: "join",
       where: { AND: [tournamentAt(eventSlug, slug), visibleTo(viewerId)] },
       include: {
         title: true,

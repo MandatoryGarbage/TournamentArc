@@ -46,6 +46,8 @@ export async function matchQueue(
         ...(poolId && { poolId }),
         pool: { stage: { status: "STARTED" } },
       },
+      // "join": one query, because sibling relations are otherwise loaded at once, which a transaction's one connection can't take.
+      relationLoadStrategy: "join",
       include: { participantA: true, participantB: true, pool: { include: { stage: true } } },
       orderBy: [{ round: "asc" }, { side: "asc" }, { pool: { number: "asc" } }, { position: "asc" }],
     });

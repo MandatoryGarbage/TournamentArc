@@ -8,8 +8,9 @@
 // Participants, Scores and First To) are CHECK constraints added by hand in the first migration.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
