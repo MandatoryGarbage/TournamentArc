@@ -1,6 +1,13 @@
 import { Card, CardContent } from "@/components/ui/card";
 import type { SetupPage } from "@/server/setup-page";
-import { deleteTournamentAction, saveSettingsAction, setPublishedAction } from "./actions";
+import { closeCheckInAction, openCheckInAction } from "../participants/check-in-actions";
+import {
+  deleteTournamentAction,
+  saveSettingsAction,
+  setCheckInEnabledAction,
+  setPublishedAction,
+} from "./actions";
+import { CheckInSection } from "./check-in-section";
 import { DeleteTournament } from "./delete-tournament";
 import { ParticipantsSection } from "./participants-section";
 import { ProjectedSection } from "./projected-section";
@@ -11,6 +18,12 @@ import { SettingsSection } from "./settings-section";
 import { StaffSection } from "./staff-section";
 import { StagesSection } from "./stages-section";
 import { StartStage1 } from "./start-stage-1";
+
+const checkInActions = {
+  setEnabled: setCheckInEnabledAction,
+  open: openCheckInAction,
+  close: closeCheckInAction,
+};
 
 /**
  * The setup dashboard (ui-core spec §5.2): one page, not a wizard. The readiness checklist stays at
@@ -37,6 +50,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
       </Card>
       <SettingsSection setup={setup} action={saveSettingsAction} />
       <ParticipantsSection setup={setup} />
+      <CheckInSection setup={setup} actions={checkInActions} />
       <StagesSection setup={setup} />
       <SeedsSection setup={setup} />
       <StaffSection setup={setup} />

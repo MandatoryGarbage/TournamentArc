@@ -211,13 +211,25 @@ export interface ParticipantRow {
   seed: number | null;
   /** Whether they have been DQ'd from the Tournament. */
   dqFromTournament: boolean;
+  /** Whether they have checked in (docs/specs/registration.md §6). Only meaningful with check-in on. */
+  checkedIn: boolean;
+}
+
+/** The Participants page's check-in summary, for the "18 of 24 checked in" line and its controls. */
+export interface CheckInSummary {
+  /** The Tournament has check-in on. */
+  enabled: boolean;
+  /** Players can check themselves in right now. */
+  open: boolean;
+  checkedInCount: number;
+  participantCount: number;
 }
 
 export const participantPanelInput = z.object({ tournamentId: id, participantId: id });
 export type ParticipantPanelInput = z.input<typeof participantPanelInput>;
 
 /** Everything the Participant panel shows. DQ from the Tournament needs `tournamentStatus` STARTED. */
-export interface ParticipantPanelData extends ParticipantRow {
+export interface ParticipantPanelData extends Omit<ParticipantRow, "checkedIn"> {
   tournamentStatus: "DRAFT" | "STARTED" | "COMPLETED";
   /** When they were DQ'd from the Tournament (ISO), if they were. */
   dqAt: string | null;

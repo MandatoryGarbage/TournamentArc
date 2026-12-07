@@ -140,6 +140,16 @@ export const tournamentUpdatedEvent = z.object({
   nameRoundsFrom: z.enum(["TOP_8", "TOP_16", "TOP_32", "OFF"]),
 });
 
+/**
+ * The Tournament's Participants, or check-in, changed: one was added, removed or checked in, or check-in
+ * was turned on, off, opened or closed. The Participants screen and the Projected Bracket are derived on
+ * the server, so like the other events this one only says the page is stale.
+ */
+export const participantsChangedEvent = z.object({
+  type: z.literal("participants.changed"),
+  tournamentId: id,
+});
+
 export const liveUpdateEvent = z.discriminatedUnion("type", [
   matchUpdatedEvent,
   poolCompletedEvent,
@@ -151,6 +161,7 @@ export const liveUpdateEvent = z.discriminatedUnion("type", [
   tournamentReopenedEvent,
   participantUpdatedEvent,
   tournamentUpdatedEvent,
+  participantsChangedEvent,
 ]);
 export type LiveUpdateEvent = z.infer<typeof liveUpdateEvent>;
 export type LiveUpdateEventType = LiveUpdateEvent["type"];

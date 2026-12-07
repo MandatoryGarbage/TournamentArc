@@ -40,14 +40,20 @@ export function LiveTournament({
   page,
   children,
   createSocket,
+  liveInDraft = false,
 }: {
   page: LivePageData;
   children: ReactNode;
   /** Tests pass a fake socket. */
   createSocket?: () => LiveSocket;
+  /**
+   * Connects while the Tournament is in Draft too. For the staff Participants screen: Participants and
+   * check-in change in Draft (`participants.changed`), and staff on several devices watch them.
+   */
+  liveInDraft?: boolean;
 }) {
   const router = useRouter();
-  const enabled = page.status !== "DRAFT";
+  const enabled = liveInDraft || page.status !== "DRAFT";
 
   const seen = useRef<MatchVersions>(new Map());
   // Inside `manage` the offline-reporting provider hears the connection, each event and each resync.

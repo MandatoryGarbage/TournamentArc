@@ -123,6 +123,20 @@ export const removeParticipantInput = z.object({
 });
 export type RemoveParticipantInput = z.input<typeof removeParticipantInput>;
 
+// Check-in (docs/specs/registration.md §6).
+
+/** Turn check-in on or off for the Tournament. */
+export const setCheckInEnabledInput = z.object({ tournamentId: id, enabled: z.boolean() });
+export type SetCheckInEnabledInput = z.input<typeof setCheckInEnabledInput>;
+
+/** Open, close, or remove those not checked in: all take only the Tournament. */
+export const checkInStateInput = z.object({ tournamentId: id });
+export type CheckInStateInput = z.input<typeof checkInStateInput>;
+
+/** Check one Participant in, or undo it. */
+export const checkInInput = z.object({ tournamentId: id, participantId: id });
+export type CheckInInput = z.input<typeof checkInInput>;
+
 // Whole numbers only. Their ranges (powers of two, at least 1, a Cut the Bracket passes through…)
 // are left to the bracket engine's Stage checks, so an Admin gets the engine's reasons. The cap
 // keeps values well inside a database integer and the planning Bracket the checks lay out small.

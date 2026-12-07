@@ -79,6 +79,18 @@ export interface ReadinessChecklist {
   ready: boolean;
 }
 
+/**
+ * Check-in as the dashboard shows it (registration spec §6). Starting Stage 1 warns when it's `open`, or
+ * when `notCheckedInCount` is above 0, and never blocks.
+ */
+export interface SetupCheckIn {
+  enabled: boolean;
+  open: boolean;
+  checkedInCount: number;
+  /** The Participants who haven't checked in. 0 when check-in is off. */
+  notCheckedInCount: number;
+}
+
 export interface SetupPage {
   tournamentId: string;
   name: string;
@@ -97,6 +109,7 @@ export interface SetupPage {
   rounds: SetupRound[];
   status: TournamentStatus;
   published: boolean;
+  checkIn: SetupCheckIn;
   participants: SetupParticipant[];
   stages: SetupStage[];
   staff: SetupStaff[];
@@ -138,7 +151,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       tx.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
       tx.participant.findMany({
         where: { tournamentId },
-        select: { id: true, playerId: true, entryName: true, seed: true },
+        select: { id: true, playerId: true, entryName: true, seed: true, checkedInAt: true },
       }),
       tx.stage.findMany({
         where: { tournamentId },
@@ -187,6 +200,14 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       rounds: setupRounds(engineFormat, size, tournament.nameRoundsFrom, tournament.grandFinalsReset),
       status: tournament.status,
       published: tournament.published,
+      checkIn: {
+        enabled: tournament.checkInEnabled,
+        open: tournament.checkInOpen,
+        checkedInCount: participants.filter((p) => p.checkedInAt !== null).length,
+        notCheckedInCount: tournament.checkInEnabled
+          ? participants.filter((p) => p.checkedInAt === null).length
+          : 0,
+      },
       participants: participants
         .map((p) => ({ participantId: p.id, playerId: p.playerId, entryName: p.entryName, seed: p.seed }))
         .sort(
