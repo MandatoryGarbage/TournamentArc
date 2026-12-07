@@ -2,14 +2,20 @@ import type { Participant, TournamentStatus } from "@tournamentarc/db";
 import {
   dropEntryInput,
   editEntryNameInput,
+  registerForEventInput,
   registerInput,
+  setEventRegistrationOpenInput,
   setRegistrationOpenInput,
   type DropEntryInput,
   type EditEntryNameInput,
+  type RegisterForEventInput,
   type RegisterInput,
+  type SetEventRegistrationOpenInput,
   type SetRegistrationOpenInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
+import { lockEvent } from "./event-operation";
+import { syncRegistrations } from "./event-registrations";
 import {
   livePublisher,
   participantsChangedEvents,
@@ -117,6 +123,120 @@ export async function registerForTournament(
 }
 
 /**
+ * Event Admin only (registration spec §3.2). Opens or closes registration for the whole Event, which
+ * covers every one of its Published Tournaments still in Draft: a Tournament that starts drops out on
+ * its own (see `registerForEvent`), and no Tournament has a switch of its own. It can be opened only
+ * while the Event is Published (unpublishing it closes it again). Closing is allowed at any time.
+ * Setting what it already is changes nothing.
+ */
+export async function setEventRegistrationOpen(
+  db: Db,
+  actingUserId: string,
+  input: SetEventRegistrationOpenInput,
+): Promise<{ registrationOpen: boolean }> {
+  const { eventId, open } = parseInput(setEventRegistrationOpenInput, input);
+
+  return db.$transaction(async (tx) => {
+    const locked = await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+    if (open && !locked.published) {
+      throw new RuleViolationError(
+        "EVENT_NOT_PUBLISHED",
+        "Registration can only be opened while the Event is Published",
+      );
+    }
+    await tx.event.update({ where: { id: eventId }, data: { registrationOpen: open } });
+    return { registrationOpen: open };
+  });
+}
+
+export interface RegisterForEventResult {
+  participants: Participant[];
+  /** Whether this registration created the User's Player (their first). */
+  playerCreated: boolean;
+}
+
+/**
+ * Any signed-in User (registration spec §2, §4.2). Enters their Player in each ticked Tournament of an
+ * Event while the Event's registration is open: creates the Player's Registration for the Event, or
+ * adds to it, with one Participant per Tournament, each at the bottom of that Tournament's Seeds. The
+ * Entry Name of each defaults to the Player's name.
+ *
+ * All or nothing. Each Tournament must be Published, in this Event and still in Draft (one that has
+ * started has dropped out of registration: REGISTRATION_CLOSED), and the Player mustn't already be
+ * entered in it. An Unpublished Event, or a Tournament that isn't a Published one of this Event, is
+ * NotFoundError, so a User can't tell it exists.
+ */
+export async function registerForEvent(
+  db: Db,
+  actingUserId: string,
+  input: RegisterForEventInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
+): Promise<RegisterForEventResult> {
+  const { eventId, entries } = parseInput(registerForEventInput, input);
+
+  const result = await db.$transaction(async (tx) => {
+    // Tournaments first (in a fixed order, so two registrations can't wait on each other), then the
+    // Event, as every operation that touches both does.
+    const tournaments: LockedForPlayer[] = [];
+    for (const { tournamentId } of entries.toSorted((a, b) => (a.tournamentId < b.tournamentId ? -1 : 1))) {
+      tournaments.push(await lockTournamentOfPlayer(tx, tournamentId));
+    }
+    const [event] = await tx.$queryRaw<{ published: boolean; registrationOpen: boolean }[]>`
+      SELECT published, "registrationOpen" FROM "Event"
+      WHERE id = ${eventId} AND "deletedAt" IS NULL FOR SHARE`;
+    if (!event?.published) throw new NotFoundError("Event", eventId);
+    for (const t of tournaments) {
+      if (!t.published || t.eventId !== eventId) throw new NotFoundError("Tournament", t.id);
+    }
+    if (!event.registrationOpen) {
+      throw new RuleViolationError("REGISTRATION_CLOSED", "Registration for this Event is closed");
+    }
+    const started = tournaments.find((t) => t.status !== "DRAFT");
+    if (started) {
+      throw new RuleViolationError(
+        "REGISTRATION_CLOSED",
+        `Registration for ${started.name} is closed: it has started`,
+      );
+    }
+
+    const { player, created } = await playerOf(tx, actingUserId);
+    const already = await tx.participant.findFirst({
+      where: { playerId: player.id, tournamentId: { in: tournaments.map((t) => t.id) } },
+      select: { tournament: { select: { name: true } } },
+    });
+    if (already) {
+      throw new RuleViolationError(
+        "PLAYER_ALREADY_PARTICIPANT",
+        `You have already entered ${already.tournament.name}`,
+      );
+    }
+
+    const participants: Participant[] = [];
+    for (const { tournamentId, entryName } of entries) {
+      // The Tournament's lock keeps two registrations from taking the same Seed.
+      const last = await tx.participant.aggregate({ where: { tournamentId }, _max: { seed: true } });
+      participants.push(
+        await tx.participant.create({
+          data: {
+            tournamentId,
+            playerId: player.id,
+            entryName: entryName ?? player.name,
+            seed: (last._max.seed ?? 0) + 1,
+          },
+        }),
+      );
+    }
+    await syncRegistrations(tx, eventId, [player.id]);
+    return { participants, playerCreated: created };
+  });
+  await publishAfterCommit(
+    publisher,
+    entries.flatMap((e) => participantsChangedEvents(e.tournamentId)),
+  );
+  return result;
+}
+
+/**
  * Changes the Entry Name of the acting User's own entry (registration spec §5) until the Tournament starts, even after registration has closed. Anyone else's entry
  * is NotFoundError, the same as one that doesn't exist.
  */
@@ -160,6 +280,7 @@ export async function dropEntry(
 
 interface LockedForPlayer {
   id: string;
+  name: string;
   status: TournamentStatus;
   published: boolean;
   eventId: string | null;
@@ -169,7 +290,7 @@ interface LockedForPlayer {
 /** Locks the Tournament row for the transaction, like `lockTournament` but for any User. */
 export async function lockTournamentOfPlayer(tx: Tx, tournamentId: string): Promise<LockedForPlayer> {
   const [tournament] = await tx.$queryRaw<LockedForPlayer[]>`
-    SELECT id, status, published, "eventId", "registrationOpen" FROM "Tournament"
+    SELECT id, name, status, published, "eventId", "registrationOpen" FROM "Tournament"
     WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
   if (!tournament) throw new NotFoundError("Tournament", tournamentId);
   return tournament;

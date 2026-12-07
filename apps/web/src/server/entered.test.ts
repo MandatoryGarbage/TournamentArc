@@ -70,7 +70,7 @@ describe("the Entered section", () => {
     expect((await enteredTournaments(db, user.id)).map((e) => e.name)).toEqual(["Kept"]);
   });
 
-  it("leaves out Events' Tournaments for now, and is on Home only for a signed-in User", async () => {
+  it("includes an Event's Tournaments, with their Event, and is on Home only for a signed-in User", async () => {
     const { event } = await setUpEvent();
     const inEvent = await setUpTournament({ eventId: event.id });
     const user = await createUser();
@@ -79,8 +79,10 @@ describe("the Entered section", () => {
       data: { tournamentId: inEvent.tournament.id, playerId: player.id, entryName: "Linked" },
     });
 
-    expect(await enteredTournaments(db, user.id)).toEqual([]);
-    expect((await homePageData(db, user.id)).entered).toEqual([]);
+    expect((await enteredTournaments(db, user.id)).map((e) => [e.eventSlug, e.eventName])).toEqual([
+      [event.slug, event.name],
+    ]);
+    expect((await homePageData(db, user.id)).entered).toHaveLength(1);
     expect((await homePageData(db, null)).entered).toBeNull();
   });
 

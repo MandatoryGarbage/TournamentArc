@@ -6,6 +6,7 @@ import { eventHref, eventManageHref } from "@/lib/manage/event-sections";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { deleteEvent, editEvent, publishEvent, unpublishEvent } from "@/server/events";
+import { setEventRegistrationOpen } from "@/server/self-registration";
 
 // Server Actions for the Event dashboard: Settings and Publish. Other sections get their own actions files.
 
@@ -68,6 +69,20 @@ export async function setEventPublishedAction(input: { eventId: string; slug: st
     revalidateEvent(slug);
     revalidatePath("/");
     return { published };
+  });
+}
+
+/** Opens or closes registration for the whole Event (registration spec §3.2). */
+export async function setEventRegistrationOpenAction(input: {
+  eventId: string;
+  slug: string;
+  open: boolean;
+}) {
+  return runOperation(async () => {
+    const { eventId, slug, open } = input;
+    await setEventRegistrationOpen(getDb(), (await requireUser()).id, { eventId, open });
+    revalidateEvent(slug);
+    return { registrationOpen: open };
   });
 }
 

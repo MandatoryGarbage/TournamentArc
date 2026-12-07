@@ -123,7 +123,7 @@ export async function publishEvent(db: Db, actingUserId: string, input: PublishE
 /**
  * Event Admin only, and only while none of the Event's Tournaments is Published (spec §2.3):
  * RuleViolationError EVENT_HAS_PUBLISHED_TOURNAMENT otherwise. Hides the Event from everyone but its
- * staff again. Unpublishing an Event that's already Unpublished changes nothing.
+ * staff again, and closes its registration. Unpublishing an Event that's already Unpublished changes nothing.
  */
 export async function unpublishEvent(
   db: Db,
@@ -142,7 +142,7 @@ export async function unpublishEvent(
           `${published === 1 ? "is" : "are"}`,
       );
     }
-    return tx.event.update({ where: { id: eventId }, data: { published: false } });
+    return tx.event.update({ where: { id: eventId }, data: { published: false, registrationOpen: false } });
   });
 }
 

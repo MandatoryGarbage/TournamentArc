@@ -5,8 +5,13 @@ import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { revalidateEventPages, revalidatePublicPages } from "@/server/revalidate-tournament";
 import { checkInSelf } from "@/server/check-in";
-import { dropEntry, editEntryName, registerForTournament } from "@/server/self-registration";
-import { myRegistration } from "@/server/tournament-lists";
+import {
+  dropEntry,
+  editEntryName,
+  registerForEvent,
+  registerForTournament,
+} from "@/server/self-registration";
+import { myEventRegistration, myRegistration } from "@/server/tournament-lists";
 
 // Server Actions for a Player's own entries (docs/specs/registration.md §4.1, §5, §7): the Register
 // control on a Tournament page and the Entered section of My Tournaments. Each change ends by
@@ -22,6 +27,29 @@ export async function registerAction(input: { tournamentId: string; entryName?: 
     const { participant } = await registerForTournament(getDb(), (await requireUser()).id, input);
     revalidateAfterEntryChange();
     return { participantId: participant.id, entryName: participant.entryName };
+  });
+}
+
+/** Who's looking, for an Event's Register section: a SignedOutError when nobody is. Read-only. */
+export async function myEventRegistrationAction(input: { eventId: string }) {
+  return runOperation(async () => myEventRegistration(getDb(), (await requireUser()).id, input.eventId));
+}
+
+/** Registers for the ticked Tournaments of an Event (registration spec §4.2). */
+export async function registerForEventAction(input: {
+  eventId: string;
+  entries: { tournamentId: string; entryName?: string }[];
+}) {
+  return runOperation(async () => {
+    const { participants } = await registerForEvent(getDb(), (await requireUser()).id, input);
+    revalidateAfterEntryChange();
+    return {
+      entries: participants.map((p) => ({
+        tournamentId: p.tournamentId,
+        participantId: p.id,
+        entryName: p.entryName,
+      })),
+    };
   });
 }
 

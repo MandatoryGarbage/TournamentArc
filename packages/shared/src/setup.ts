@@ -247,3 +247,22 @@ export function activeRoundNames(
   if (!parsed.success || parsed.data.format !== format || parsed.data.size !== size) return {};
   return parsed.data.names;
 }
+
+/** Event Admin only: opens or closes registration for the whole Event (registration spec §3.2). */
+export const setEventRegistrationOpenInput = z.object({ eventId: id, open: z.boolean() });
+export type SetEventRegistrationOpenInput = z.input<typeof setEventRegistrationOpenInput>;
+
+/**
+ * The acting User registers for the ticked Tournaments of an Event, each with an optional Entry Name
+ * (their Player's name without one). At least one, and no Tournament twice.
+ */
+export const registerForEventInput = z.object({
+  eventId: id,
+  entries: z
+    .array(z.object({ tournamentId: id, entryName: name.optional() }))
+    .min(1)
+    .refine((entries) => new Set(entries.map((e) => e.tournamentId)).size === entries.length, {
+      message: "Each Tournament can only be ticked once",
+    }),
+});
+export type RegisterForEventInput = z.input<typeof registerForEventInput>;

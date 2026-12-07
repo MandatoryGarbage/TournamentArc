@@ -9,12 +9,13 @@ import { eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
 import type { EventPage, EventPageTournament } from "@/server/event-page";
 import { PlayersList } from "./players-list";
+import { EventRegisterSection } from "./register-section";
 
 const tournamentStatusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
 
 /**
  * The Event page (events spec §6.2): the header, the Tournaments (each with where it is, or its top 8
- * once Completed), then the Players. Register comes with a later issue. Plain data in, so tests render
+ * once Completed), the Players, then Register while registration is open. Plain data in, so tests render
  * it with fixtures; `LiveEvent` around it makes it live.
  */
 export function EventView({ page }: { page: EventPage }) {
@@ -75,6 +76,13 @@ export function EventView({ page }: { page: EventPage }) {
           <PlayersList players={page.players} />
         )}
       </section>
+
+      {page.registrationOpen && (
+        <EventRegisterSection
+          eventId={page.eventId}
+          tournaments={page.tournaments.filter((t) => t.status === "DRAFT")}
+        />
+      )}
     </main>
   );
 }
