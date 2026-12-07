@@ -7,6 +7,7 @@ import { setSeeds } from "./seeds";
 import { addStaff } from "./staff";
 import { defineStages } from "./stages";
 import { startStage } from "./start-stage";
+import { createEvent, publishEvent } from "./events";
 import { createTournament, publishTournament } from "./tournaments";
 
 // Demo data for looking at the app by hand (`pnpm db:seed:demo`, issue #86). Development only.
@@ -93,6 +94,39 @@ export const DEMO_TOURNAMENTS: readonly DemoTournament[] = [
   },
 ];
 
+interface DemoEvent {
+  slug: string;
+  name: string;
+  startDate: string;
+  endDate?: string;
+  location: string;
+  description?: string;
+  published: boolean;
+}
+
+/**
+ * The demo Events. Every one starts out empty: Tournaments can't be put in an Event yet. Their slugs
+ * start with DEMO_SLUG_PREFIX too.
+ */
+export const DEMO_EVENTS: readonly DemoEvent[] = [
+  {
+    slug: "demo-event-published",
+    name: "Demo: FGC Monthly",
+    startDate: "2027-03-13",
+    endDate: "2027-03-14",
+    location: "Community Hall, Main Street",
+    description: "A weekend of brackets across a few Titles. Bring a setup if you have one.",
+    published: true,
+  },
+  {
+    slug: "demo-event-unpublished",
+    name: "Demo: Summer Showdown",
+    startDate: "2027-07-10",
+    location: "Rooftop Arcade",
+    published: false,
+  },
+];
+
 export interface DemoSeedResult {
   /** Admin of every demo Tournament: the chosen User, or the placeholder Admin if there was none. */
   admin: User;
@@ -102,6 +136,8 @@ export interface DemoSeedResult {
   /** How many previous demo Tournaments were removed. */
   removed: number;
   tournaments: { id: string; slug: string; name: string }[];
+  /** The demo Events (DEMO_EVENTS), with `admin` as Event Admin of each. */
+  events: { id: string; slug: string; name: string }[];
 }
 
 /**
@@ -120,11 +156,17 @@ export async function seedDemo(db: Db, options: { userId?: string } = {}): Promi
     where: { slug: { startsWith: DEMO_SLUG_PREFIX } },
   });
 
+  // Hard-deletes, like the Tournaments: the rows are demo data nobody else holds. Their roles go with them.
+  await db.event.deleteMany({ where: { slug: { startsWith: DEMO_SLUG_PREFIX } } });
+
   const tournaments = [];
   for (const demo of DEMO_TOURNAMENTS) {
     tournaments.push(await createDemoTournament(db, admin.id, organizer.id, demo));
   }
-  return { admin, adminIsRealUser: chosen !== null, organizer, removed, tournaments };
+
+  const events = [];
+  for (const demo of DEMO_EVENTS) events.push(await createDemoEvent(db, admin.id, demo));
+  return { admin, adminIsRealUser: chosen !== null, organizer, removed, tournaments, events };
 }
 
 /** The User given by id, or the newest User who isn't a placeholder, or null if there is none. */
@@ -142,6 +184,13 @@ async function chooseAdmin(db: Db, userId: string | undefined): Promise<User | n
 
 function placeholderUser(db: Db, email: string, name: string): Promise<User> {
   return db.user.upsert({ where: { email }, create: { email, name }, update: {} });
+}
+
+async function createDemoEvent(db: Db, adminId: string, demo: DemoEvent) {
+  const { published, ...fields } = demo;
+  const event = await createEvent(db, adminId, fields);
+  if (published) await publishEvent(db, adminId, { eventId: event.id });
+  return { id: event.id, slug: event.slug, name: event.name };
 }
 
 async function createDemoTournament(db: Db, adminId: string, organizerId: string, demo: DemoTournament) {

@@ -1,0 +1,50 @@
+import type { Metadata } from "next";
+import { Card, CardContent } from "@/components/ui/card";
+import { eventStatusNames } from "@/lib/events/format";
+import { Badge } from "@/components/ui/badge";
+import { getDb } from "@/server/db";
+import { eventPage } from "@/server/event-page";
+import { requireEventAdminArea } from "@/server/event-staff-area";
+import { deleteEventAction, saveEventSettingsAction, setEventPublishedAction } from "./actions";
+import { DeleteEvent } from "./delete-event";
+import { EventPublishControl } from "./event-publish-control";
+import { EventSettingsSection } from "./settings-section";
+
+export const metadata: Metadata = { title: "Manage Event" };
+
+// `/e/{event}/manage`: the Event dashboard (events spec §6.3), for Event Admins. Only the Settings
+// section so far: Branding, Tournaments, Staff and Players come with the issues that build them. Each
+// section saves on its own, and nothing here is live.
+
+export default async function EventManagePage({ params }: PageProps<"/e/[event]/manage">) {
+  const { event: slug } = await params;
+  const area = await requireEventAdminArea(slug);
+  const event = await eventPage(getDb(), area.user.id, { slug });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      <Card aria-label="Publishing">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3">
+          <EventPublishControl
+            eventId={event.eventId}
+            slug={event.slug}
+            published={event.published}
+            action={setEventPublishedAction}
+          />
+          <Badge variant="outline">
+            <span className="sr-only">Status: </span>
+            {eventStatusNames[event.status]}
+          </Badge>
+        </CardContent>
+      </Card>
+      <EventSettingsSection event={event} action={saveEventSettingsAction} />
+      <DeleteEvent
+        eventId={event.eventId}
+        name={event.name}
+        published={event.published}
+        action={deleteEventAction}
+      />
+    </div>
+  );
+}

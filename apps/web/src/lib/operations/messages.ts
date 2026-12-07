@@ -21,6 +21,10 @@ export function failureMessage(failure: OperationFailure): string {
       return failure.required === "ADMIN"
         ? "Only an Admin of this Tournament can do this."
         : "Only an Organizer or Admin of this Tournament can do this.";
+    case "EventForbiddenError":
+      return failure.required === "EVENT_ADMIN"
+        ? "Only an Event Admin of this Event can do this."
+        : "Only an Event Organizer or Event Admin of this Event can do this.";
     case "StaleMatchVersionError":
       return "This Match has changed since you opened it, most likely because another Organizer got there first. Check it and decide again.";
     case "RuleViolationError":
@@ -33,7 +37,7 @@ export function failureMessage(failure: OperationFailure): string {
     case "StageWarningsNotAcceptedError":
       return `Accept the Stages' warnings to go ahead: ${failure.warnings.map((w) => w.message).join("; ")}`;
     case "SlugTakenError":
-      return `Another Tournament already uses "${failure.slug}". Try "${failure.suggestion}" or pick another.`;
+      return `Another ${failure.entity} already uses "${failure.slug}". Try "${failure.suggestion}" or pick another.`;
     case "TitleExistsError":
       return `"${failure.title.name}" already exists as a Title. Pick it from the list instead.`;
     case "StaffInviteUnusableError":

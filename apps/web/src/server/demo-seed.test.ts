@@ -58,6 +58,23 @@ describe("seedDemo", () => {
     }
   });
 
+  it("leaves one set of the demo Events, one Published and one not, with the User as Event Admin", async () => {
+    const events = await db.event.findMany({
+      where: { slug: { startsWith: DEMO_SLUG_PREFIX } },
+      include: { roles: true },
+      orderBy: { slug: "asc" },
+    });
+
+    expect(events.map((e) => [e.slug, e.published])).toEqual([
+      ["demo-event-published", true],
+      ["demo-event-unpublished", false],
+    ]);
+    expect(result.events.map((e) => e.id).sort()).toEqual(events.map((e) => e.id).sort());
+    for (const event of events) {
+      expect(event.roles.map((r) => [r.userId, r.role])).toEqual([[admin.id, "EVENT_ADMIN"]]);
+    }
+  });
+
   it("reuses the Players when run again", async () => {
     const aces = await db.player.findMany({ where: { name: "Ace" } });
     expect(aces).toHaveLength(1);

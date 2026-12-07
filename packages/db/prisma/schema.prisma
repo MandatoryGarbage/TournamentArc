@@ -49,6 +49,13 @@ enum Role {
   ORGANIZER
 }
 
+/// The role a User holds in one Event (docs/specs/events.md §3.1). An Event Admin is an Admin of every
+/// Tournament in the Event and manages the Event itself. An Event Organizer is an Organizer of every one.
+enum EventStaffRole {
+  EVENT_ADMIN
+  EVENT_ORGANIZER
+}
+
 /// Which part of the Bracket a Match or Round is in. Single Elimination only uses WINNERS.
 enum BracketSide {
   WINNERS
@@ -89,6 +96,7 @@ model User {
 
   players         Player[]
   tournamentRoles TournamentRole[]
+  eventRoles      EventRole[]
 
   startedStages   Stage[]       @relation("StageStartedBy")
   tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
@@ -211,7 +219,11 @@ model Tournament {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  title       Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  /// The Event this Tournament is one of (docs/specs/events.md §9), or null for a standalone Tournament.
+  eventId String?
+
+  title        Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  event        Event?           @relation(fields: [eventId], references: [id], onDelete: Restrict)
   roles        TournamentRole[]
   staffInvites StaffInvite[]
   participants Participant[]
@@ -219,6 +231,49 @@ model Tournament {
   matches      Match[]
 
   @@index([titleId])
+  @@index([eventId])
+}
+
+/// A collection of Tournaments run together (docs/specs/events.md §2). Its status (Upcoming, In
+/// Progress, Completed) is never stored: it's worked out from its Tournaments (`eventStatus`).
+model Event {
+  id          String    @id @default(cuid())
+  name        String
+  /// Its URL, `/e/{slug}`: lowercase letters, digits and single hyphens. Unique among Events, and
+  /// editable only while Unpublished, so shared links never break.
+  slug        String    @unique
+  /// Dates only, no times (spec §2.1).
+  startDate   DateTime  @db.Date
+  /// Optional, for Events that last a weekend. Never before `startDate` (a CHECK constraint).
+  endDate     DateTime? @db.Date
+  /// Free text.
+  location    String
+  description String?
+  /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
+  published   Boolean   @default(false)
+  /// Soft delete, like Tournament's: set when an Event Admin deletes an Unpublished, empty Event. The
+  /// row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  roles       EventRole[]
+  tournaments Tournament[]
+}
+
+/// The role a User holds in one Event. One role per User per Event. "An Event always has at least one
+/// Event Admin" is enforced by the operations, not the database.
+model EventRole {
+  eventId   String
+  userId    String
+  role      EventStaffRole
+  createdAt DateTime       @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
 }
 
 /// The Admin or Organizer role a User holds in one Tournament. One role per User per Tournament.

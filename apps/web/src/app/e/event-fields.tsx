@@ -1,0 +1,129 @@
+"use client";
+
+import { EVENT_DESCRIPTION_MAX_LENGTH, SLUG_MAX_LENGTH } from "@tournamentarc/shared";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+/** The Event fields as the forms edit them (docs/specs/events.md §2.1). Dates are `YYYY-MM-DD`, empty for none. */
+export interface EventDraft {
+  name: string;
+  slug: string;
+  startDate: string;
+  endDate: string;
+  location: string;
+  description: string;
+}
+
+/**
+ * The fields of an Event, shared by Create Event and the dashboard's Settings. `idPrefix` keeps the
+ * ids apart. The slug is read-only when `slugEditable` is false, with `slugNote` saying why or what
+ * address it makes. `taken` is a suggestion from a SlugTakenError, offered as a one-click fix.
+ */
+export function EventFields({
+  idPrefix,
+  draft,
+  onChange,
+  slugEditable = true,
+  slugNote,
+  taken,
+  onUseSuggestion,
+}: {
+  idPrefix: string;
+  draft: EventDraft;
+  onChange: (draft: EventDraft) => void;
+  slugEditable?: boolean;
+  slugNote: string;
+  taken?: { suggestion: string } | null;
+  onUseSuggestion?: (slug: string) => void;
+}) {
+  const set = (patch: Partial<EventDraft>) => onChange({ ...draft, ...patch });
+  const textarea =
+    "min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm dark:bg-input/30";
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5 md:col-span-2">
+        <Label htmlFor={`${idPrefix}-name`}>Name</Label>
+        <Input
+          id={`${idPrefix}-name`}
+          value={draft.name}
+          maxLength={100}
+          autoComplete="off"
+          onChange={(e) => set({ name: e.target.value })}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5 md:col-span-2">
+        <Label htmlFor={`${idPrefix}-slug`}>Slug</Label>
+        <Input
+          id={`${idPrefix}-slug`}
+          value={draft.slug}
+          maxLength={SLUG_MAX_LENGTH}
+          disabled={!slugEditable}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={taken ? true : undefined}
+          onChange={(e) => set({ slug: e.target.value })}
+        />
+        <p className="text-sm text-muted-foreground">{slugNote}</p>
+        {taken && onUseSuggestion && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => onUseSuggestion(taken.suggestion)}
+          >
+            Use &quot;{taken.suggestion}&quot;
+          </Button>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idPrefix}-start`}>Start date</Label>
+        <Input
+          id={`${idPrefix}-start`}
+          type="date"
+          value={draft.startDate}
+          onChange={(e) => set({ startDate: e.target.value })}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idPrefix}-end`}>End date (optional)</Label>
+        <Input
+          id={`${idPrefix}-end`}
+          type="date"
+          value={draft.endDate}
+          min={draft.startDate || undefined}
+          onChange={(e) => set({ endDate: e.target.value })}
+        />
+        <p className="text-sm text-muted-foreground">For Events that last more than a day.</p>
+      </div>
+
+      <div className="flex flex-col gap-1.5 md:col-span-2">
+        <Label htmlFor={`${idPrefix}-location`}>Location</Label>
+        <Input
+          id={`${idPrefix}-location`}
+          value={draft.location}
+          maxLength={200}
+          autoComplete="off"
+          onChange={(e) => set({ location: e.target.value })}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5 md:col-span-2">
+        <Label htmlFor={`${idPrefix}-description`}>Description (optional)</Label>
+        <textarea
+          id={`${idPrefix}-description`}
+          className={textarea}
+          value={draft.description}
+          maxLength={EVENT_DESCRIPTION_MAX_LENGTH}
+          onChange={(e) => set({ description: e.target.value })}
+        />
+      </div>
+    </>
+  );
+}

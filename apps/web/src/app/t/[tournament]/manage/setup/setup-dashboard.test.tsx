@@ -194,6 +194,7 @@ describe("SettingsSection", () => {
         rule: "SLUG_TAKEN" as const,
         slug: "weekly",
         suggestion: "weekly-2",
+        entity: "Tournament" as const,
       },
     }));
     const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />, {

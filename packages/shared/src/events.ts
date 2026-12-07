@@ -1,0 +1,96 @@
+import { z } from "zod";
+import { slug } from "./slugs";
+
+// Events (docs/specs/events.md): the inputs to the Event operations, and how an Event's status is
+// worked out. Shared so forms can validate with the same rules the server enforces.
+
+const id = z.string().min(1);
+const name = z.string().trim().min(1).max(100);
+const location = z.string().trim().min(1).max(200);
+
+export const EVENT_DESCRIPTION_MAX_LENGTH = 500;
+const description = z.string().trim().max(EVENT_DESCRIPTION_MAX_LENGTH);
+
+/** A date with no time (spec §2.1), as `YYYY-MM-DD`: what an `<input type="date">` gives and takes. */
+export const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2027-03-14")
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+  }, "That date doesn't exist");
+
+/** A `YYYY-MM-DD` string as the Date (midnight UTC) the database's date columns store. */
+export function dateOnly(value: string): Date {
+  return new Date(`${value}T00:00:00Z`);
+}
+
+/** A stored date as the `YYYY-MM-DD` string it was entered as. */
+export function formatDateOnly(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** `endDate` can't be before `startDate`. ISO dates compare correctly as text. */
+const endNotBeforeStart = (value: { startDate?: string; endDate?: string | null }) =>
+  value.startDate === undefined || !value.endDate || value.endDate >= value.startDate;
+const endNotBeforeStartMessage = {
+  message: "The end date can't be before the start date",
+  path: ["endDate"],
+};
+
+export const createEventInput = z
+  .object({
+    name,
+    /** Defaults to a free slug suggested from the name. */
+    slug: slug.optional(),
+    startDate: isoDate,
+    endDate: isoDate.optional(),
+    location,
+    /** Left out when empty. */
+    description: description.optional(),
+  })
+  .refine(endNotBeforeStart, endNotBeforeStartMessage);
+export type CreateEventInput = z.input<typeof createEventInput>;
+
+/** Only the fields given are changed. `endDate` and `description` can be cleared with `null`. */
+export const editEventInput = z
+  .object({
+    eventId: id,
+    name: name.optional(),
+    /** Only while the Event is Unpublished. */
+    slug: slug.optional(),
+    startDate: isoDate.optional(),
+    endDate: isoDate.nullable().optional(),
+    location: location.optional(),
+    description: description.nullable().optional(),
+  })
+  .refine(endNotBeforeStart, endNotBeforeStartMessage);
+export type EditEventInput = z.input<typeof editEventInput>;
+
+export const publishEventInput = z.object({ eventId: id });
+export type PublishEventInput = z.input<typeof publishEventInput>;
+
+export const unpublishEventInput = z.object({ eventId: id });
+export type UnpublishEventInput = z.input<typeof unpublishEventInput>;
+
+export const deleteEventInput = z.object({ eventId: id });
+export type DeleteEventInput = z.input<typeof deleteEventInput>;
+
+/** The Event page, by the Event's slug. Any string: a slug no Event has (or one the viewer can't see) is not found. */
+export const eventPageInput = z.object({ slug: z.string().min(1) });
+export type EventPageInput = z.input<typeof eventPageInput>;
+
+/** An Event's status (spec §2.4). Never stored: see `eventStatus`. */
+export type EventStatus = "UPCOMING" | "IN_PROGRESS" | "COMPLETED";
+
+/**
+ * The Event's status, worked out from the statuses of its Tournaments (spec §2.4):
+ * - Upcoming: none has started, and also when there are no Tournaments yet.
+ * - Completed: every Tournament is Completed.
+ * - In Progress: at least one has started and not all are Completed.
+ */
+export function eventStatus(tournamentStatuses: readonly ("DRAFT" | "STARTED" | "COMPLETED")[]): EventStatus {
+  if (tournamentStatuses.length === 0) return "UPCOMING";
+  if (tournamentStatuses.every((s) => s === "COMPLETED")) return "COMPLETED";
+  return tournamentStatuses.some((s) => s !== "DRAFT") ? "IN_PROGRESS" : "UPCOMING";
+}
