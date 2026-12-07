@@ -30,7 +30,7 @@ runs:
     - name: Install the Railway CLI
       shell: bash
       # npm skips a package's install script unless it is allowed, and the CLI's script sets up its
-      # binary. Without it the CLI failed on its first call in CI ("error decoding response body").
+      # binary.
       run: |
         npm install --global --allow-scripts=@railway/cli @railway/cli@5
         railway --version
@@ -40,7 +40,9 @@ runs:
       env:
         RAILWAY_TOKEN: ${{ inputs.token }}
         SHA: ${{ inputs.sha }}
-        RAILWAY_ENV: ${{ inputs.environment }}
+        # Not RAILWAY_ENV: the CLI reads that name to pick Railway's own backend, and "staging" sends
+        # every call to railway-staging.com, which fails with "error decoding response body".
+        TARGET_ENV: ${{ inputs.environment }}
         PREFIX: ${{ inputs.image-prefix }}
       run: |
         set -euo pipefail
@@ -58,9 +60,9 @@ runs:
         }
         for svc in web realtime; do
           # The newest deployment before the change, so the wait below can tell the new one apart.
-          railway_run "deployment list ($svc)" deployment list -s "$svc" -e "$RAILWAY_ENV" --limit 1 --json
+          railway_run "deployment list ($svc)" deployment list -s "$svc" -e "$TARGET_ENV" --limit 1 --json
           jq -r ".[0].id // \"\"" "$RUNNER_TEMP/railway-out.txt" > "$RUNNER_TEMP/before-$svc"
-          railway_run "environment edit ($svc)" environment edit -e "$RAILWAY_ENV" --json \
+          railway_run "environment edit ($svc)" environment edit -e "$TARGET_ENV" --json \
             --service-config "$svc" source.image "$PREFIX-$svc:$SHA" \
             -m "Release $SHA"
         done
@@ -69,14 +71,14 @@ runs:
       shell: bash
       env:
         RAILWAY_TOKEN: ${{ inputs.token }}
-        RAILWAY_ENV: ${{ inputs.environment }}
+        TARGET_ENV: ${{ inputs.environment }}
       run: |
         set -euo pipefail
         deadline=$((SECONDS + 900))
         for svc in web realtime; do
           before=$(cat "$RUNNER_TEMP/before-$svc")
           while true; do
-            latest=$(railway deployment list -s "$svc" -e "$RAILWAY_ENV" --limit 1 --json | jq -c '.[0] // {}')
+            latest=$(railway deployment list -s "$svc" -e "$TARGET_ENV" --limit 1 --json | jq -c '.[0] // {}')
             id=$(jq -r '.id // ""' <<<"$latest")
             status=$(jq -r '.status // ""' <<<"$latest")
             echo "$svc: deployment ${id:-none} is ${status:-unknown}"
