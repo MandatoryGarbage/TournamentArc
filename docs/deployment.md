@@ -174,9 +174,12 @@ Staging and production are deployed differently (ADR-0004, "Staging deploys from
   the commit as the statuses `tournamentarc - web` and `tournamentarc - realtime` (for example "Skipped - CI check
   suite failed").
 
-  Wait for CI counts **every** GitHub Actions check on the commit, including `deploy.yml`'s `build` jobs, which run
-  after CI. So a failed image build also keeps staging back, and no workflow may wait for Railway's staging deploy
-  while running on the same commit: Railway would be waiting for that job, and the job for Railway.
+  Wait for CI counts **every** GitHub Actions check it finds on the commit, not just CI's `check`. `deploy.yml`'s
+  jobs only appear on the commit once CI has finished, and Railway usually deploys before then (on `80c8196` it
+  deployed while the `build` jobs were still queued). So a failed image build does **not** keep staging back.
+  A check that has already failed on the commit does: `2bba663` was skipped with "CI check suite failed" because
+  of an old failed Deploy job. So no workflow should wait for Railway's staging deploy on the same commit:
+  whether Railway sees that job is a race, and if it does, the two wait for each other.
 
 - **Production** never deploys by itself. `deploy.yml`'s `build` job builds `apps/web` and `apps/realtime` once per
   commit and pushes `ghcr.io/mandatorygarbage/tournamentarc-web:<sha>` and `…-realtime:<sha>` using the run's
