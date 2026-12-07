@@ -20,6 +20,7 @@ function entry(overrides: Partial<EnteredItem> = {}): EnteredItem {
     name: "Weekly 12",
     slug: "weekly-12",
     eventSlug: null,
+    eventName: null,
     title: { titleId: "title1", name: "Tekken 8" },
     format: "DOUBLE_ELIMINATION",
     status: "DRAFT",

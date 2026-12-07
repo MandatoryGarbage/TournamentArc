@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { eventHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
 import { CheckInControl, type CheckInAction } from "./check-in-control";
 import { checkInAction, dropEntryAction, editEntryNameAction } from "./registration-actions";
@@ -55,18 +56,50 @@ export function EnteredSection({
       <h3 id="entered-heading" className="text-base font-semibold">
         Entered
       </h3>
-      <ul className="divide-y rounded-lg border">
-        {entries.map((entry) => (
-          <EnteredRow
-            // Remount when the saved Entry Name changes, so the field starts from the server's value.
-            key={`${entry.participantId}:${entry.entryName}`}
-            entry={entry}
-            actions={actions}
-          />
-        ))}
-      </ul>
+      {groupByEvent(entries).map((group) => (
+        <div key={group.eventSlug ?? "standalone"} className="flex flex-col gap-2">
+          {group.eventSlug !== null && (
+            <h4 className="text-sm font-medium">
+              <Link href={eventHref(group.eventSlug)} className="hover:underline">
+                {group.eventName}
+              </Link>
+            </h4>
+          )}
+          <ul className="divide-y rounded-lg border">
+            {group.entries.map((entry) => (
+              <EnteredRow
+                // Remount when the saved Entry Name changes, so the field starts from the server's value.
+                key={`${entry.participantId}:${entry.entryName}`}
+                entry={entry}
+                actions={actions}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
     </section>
   );
+}
+
+/**
+ * Standalone Tournaments first, then one group per Event, each in the order given (so an Event sits
+ * where its first entry did).
+ */
+function groupByEvent(entries: EnteredItem[]) {
+  const groups = new Map<
+    string | null,
+    { eventSlug: string | null; eventName: string | null; entries: EnteredItem[] }
+  >();
+  for (const entry of entries) {
+    const group = groups.get(entry.eventSlug) ?? {
+      eventSlug: entry.eventSlug,
+      eventName: entry.eventName,
+      entries: [],
+    };
+    group.entries.push(entry);
+    groups.set(entry.eventSlug, group);
+  }
+  return [...groups.values()].toSorted((a, b) => Number(a.eventSlug !== null) - Number(b.eventSlug !== null));
 }
 
 function EnteredRow({ entry, actions }: { entry: EnteredItem; actions: EnteredActions }) {

@@ -11,12 +11,14 @@ import {
   deleteEventAction,
   saveEventBrandingAction,
   saveEventSettingsAction,
+  setEventRegistrationOpenAction,
   setEventPublishedAction,
 } from "./actions";
 import { EventBrandingSection } from "./branding-section";
 import { DeleteEvent } from "./delete-event";
 import { EventPublishControl } from "./event-publish-control";
 import { PlayersSection } from "./players-section";
+import { EventRegistrationSection } from "./registration-section";
 import { EventReadOnlySettings } from "./readonly-settings";
 import { EventSettingsSection } from "./settings-section";
 import { EventStaffSection } from "./staff-section";
@@ -78,6 +80,13 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
       </Card>
       <EventSettingsSection event={event} action={saveEventSettingsAction} />
       <EventBrandingSection event={event} action={saveEventBrandingAction} />
+      <EventRegistrationSection
+        eventId={event.eventId}
+        slug={event.slug}
+        open={event.registrationOpen}
+        published={event.published}
+        action={setEventRegistrationOpenAction}
+      />
       <TournamentsSection
         section={tournaments}
         eventSlug={event.slug}

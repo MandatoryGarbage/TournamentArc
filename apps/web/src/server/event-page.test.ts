@@ -57,6 +57,7 @@ describe("eventPage", () => {
       location: "Test Hall",
       description: "Bring a setup.",
       published: true,
+      registrationOpen: false,
       mainColor: null,
       accentColor: null,
       status: "UPCOMING",

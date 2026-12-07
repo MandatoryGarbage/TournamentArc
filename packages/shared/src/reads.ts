@@ -92,9 +92,11 @@ export interface MyEventItem {
 
 /**
  * One row of the Entered section of "My Tournaments" (registration spec §7): a Participant of the
- * User's Player in a Tournament that hasn't Completed. Standalone Tournaments only for now.
+ * User's Player in a Tournament that hasn't Completed, grouped by Event where there is one.
  */
 export interface EnteredItem extends TournamentListItem {
+  /** The name of the Event it's in, or `null` for a standalone Tournament (`eventSlug` is its slug). */
+  eventName: string | null;
   participantId: string;
   entryName: string;
   /** Whether the Tournament is still Published: an Unpublished one isn't a page the User can open. */
@@ -103,6 +105,14 @@ export interface EnteredItem extends TournamentListItem {
   checkInOpen: boolean;
   /** The Player has checked in. */
   checkedIn: boolean;
+}
+
+/** What the Register section of an Event page needs about the signed-in User (registration spec §4.2). */
+export interface MyEventRegistration {
+  /** The Player's name, or for a User with no Player yet the name their Player will get. */
+  playerName: string;
+  /** Their entries in the Event's Tournaments, by Tournament id. */
+  entries: { tournamentId: string; participantId: string; entryName: string }[];
 }
 
 /** What the Register control on a Tournament page needs about the signed-in User. */

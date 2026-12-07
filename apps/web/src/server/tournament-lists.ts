@@ -6,6 +6,7 @@ import {
   type EventListItem,
   type HomeEntry,
   type MyEntry,
+  type MyEventRegistration,
   type MyRegistration,
   type MyEventItem,
   type MyTournamentItem,
@@ -222,20 +223,28 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
 
 /**
  * Signed-in only. The Entered section of "My Tournaments" (registration spec §7): every Participant
- * of the User's Player in a standalone Tournament that hasn't Completed, in the same order as the
- * other lists. Events join in with the Event registration issue.
+ * of the User's Player in a Tournament that hasn't Completed, standalone or in an Event (the view
+ * groups them by Event), in the same order as the other lists.
  */
 export async function enteredTournaments(db: Db, userId: string): Promise<EnteredItem[]> {
   const rows = await db.participant.findMany({
     where: {
       player: { userId },
-      tournament: { deletedAt: null, eventId: null, status: { not: "COMPLETED" } },
+      tournament: { deletedAt: null, status: { not: "COMPLETED" } },
     },
     select: {
       id: true,
       entryName: true,
       checkedInAt: true,
-      tournament: { select: { ...listSelect, published: true, checkInEnabled: true, checkInOpen: true } },
+      tournament: {
+        select: {
+          ...listSelect,
+          published: true,
+          checkInEnabled: true,
+          checkInOpen: true,
+          event: { select: { slug: true, name: true } },
+        },
+      },
     },
   });
   return rows
@@ -243,7 +252,8 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
       time: sortTime(row.tournament),
       id: row.tournament.id,
       item: {
-        ...toListItem(row.tournament, null),
+        ...toListItem(row.tournament, row.tournament.event?.slug ?? null),
+        eventName: row.tournament.event?.name ?? null,
         participantId: row.id,
         entryName: row.entryName,
         published: row.tournament.published,
@@ -253,6 +263,38 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
     }))
     .sort(newestFirst)
     .map((e) => e.item);
+}
+
+/**
+ * Signed-in only, read-only. What the Register section of an Event's page shows for this User: the
+ * name their entries would default to, and the Event's Tournaments they've entered.
+ */
+export async function myEventRegistration(
+  db: Db,
+  userId: string,
+  eventId: string,
+): Promise<MyEventRegistration> {
+  const [user, player] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { name: true } }),
+    db.player.findUnique({
+      where: { userId },
+      select: {
+        name: true,
+        participants: {
+          where: { tournament: { eventId, deletedAt: null } },
+          select: { id: true, entryName: true, tournamentId: true },
+        },
+      },
+    }),
+  ]);
+  return {
+    playerName: player?.name ?? user?.name ?? "",
+    entries: (player?.participants ?? []).map((p) => ({
+      tournamentId: p.tournamentId,
+      participantId: p.id,
+      entryName: p.entryName,
+    })),
+  };
 }
 
 /**

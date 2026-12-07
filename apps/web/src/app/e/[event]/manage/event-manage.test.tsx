@@ -19,6 +19,7 @@ const event: EventPage = {
   location: "Community Hall",
   description: "Bring a setup.",
   published: false,
+  registrationOpen: false,
   mainColor: null,
   accentColor: null,
   status: "UPCOMING",

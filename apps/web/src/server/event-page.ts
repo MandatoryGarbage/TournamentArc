@@ -51,6 +51,11 @@ export interface EventPage {
   location: string;
   description: string | null;
   published: boolean;
+  /**
+   * Players can register for the Event's Published Tournaments still in Draft (registration spec
+   * §3.2). Only ever while Published. Those Tournaments are the ones in `tournaments` with status Draft.
+   */
+  registrationOpen: boolean;
   /** Branding (spec §2.2): `#rrggbb`, or `null` for the default look. */
   mainColor: string | null;
   accentColor: string | null;
@@ -119,6 +124,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     location: event.location,
     description: event.description,
     published: event.published,
+    registrationOpen: event.published && event.registrationOpen,
     mainColor: event.mainColor,
     accentColor: event.accentColor,
     status: eventStatus((ownTournamentsOnly ? shown : event.tournaments).map((t) => t.status)),
