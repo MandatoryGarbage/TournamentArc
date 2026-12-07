@@ -133,19 +133,23 @@ One entry in one Tournament: whatever gets seeded, holds a slot in the Bracket a
 _Avoid_: Entrant, competitor, player (when you mean the slot-holder)
 
 **Registration**:
-One Player's entry into an Event, holding every Tournament of that Event they've entered. Each of those Tournaments has one Participant for them. A Player has at most one Registration per Event. It belongs to the Player, not to a User. A Player linked to a User manages it through that link. It's created when the Player registers, when an Admin adds them to one of the Event's Tournaments, or when a Tournament they're in is moved into the Event. Tournaments can be added to it or dropped from it until each one starts. A Registration with no Tournaments left is removed.
+One Player's entry into an Event, holding every Tournament of that Event they've entered. Each of those Tournaments has one Participant for them. A Player has at most one Registration per Event. It belongs to the Player, not to a User. A Player linked to a User manages it through that link. It's created when the Player registers, when an Admin adds them to one of the Event's Tournaments, or when a Tournament they're in is moved into the Event. Tournaments can be added to it or dropped from it until each one starts. A Registration with no Tournaments left is removed. A standalone Tournament has no Registrations: registering for one just creates the Participant.
 _Avoid_: Sign-up, entry (a Participant is the entry in one Tournament), ticket
+
+**Check-in**:
+A Participant confirming they're actually there, before the Tournament starts. It's an option each Tournament can turn on, and an Admin opens and closes it by hand while the Tournament is in Draft. A Player checks themselves in, or an Organizer checks them in. Closing check-in removes nobody: the Admin chooses to remove those who didn't check in.
+_Avoid_: Attendance, confirm, roll call
 
 **Entry Name**:
 The name a Participant appears under in one Tournament. The same Player can use different Entry Names in different Tournaments (a new tag or character).
 _Avoid_: Display name, tag, alias, handle
 
 **Player**:
-A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User.
+A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User. A User has at most one Player linked to them, created the first time they register for a Tournament or Event. A Player an Admin typed in is never linked to a User afterwards (claiming one is deferred).
 _Avoid_: Entrant, gamer, user
 
 **User**:
-Someone with a TournamentArc account. A User can be linked to Players, but a Player doesn't need a User.
+Someone with a TournamentArc account. Anyone with a Discord account can become one (ADR-0005), and any User can create Tournaments and Events, up to a daily limit. A User can be linked to one Player, but a Player doesn't need a User.
 _Avoid_: Account, member, player
 
 **Admin**:
@@ -153,8 +157,12 @@ A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds a
 _Avoid_: Owner, host, TO
 
 **Site admin**:
-A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. For now the only thing a site admin can do that other Users can't is add a Title. Being a site admin gives no role in any Tournament.
+A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. A site admin can add a Title and Take down any Tournament or Event, and isn't held to the daily limit on creating them. Being a site admin gives no role in any Tournament.
 _Avoid_: Admin (an Admin runs one Tournament), superuser, moderator
+
+**Take down**:
+A site admin removing a Tournament or Event, in any state, that breaks the site's rules. It works like deleting an Unpublished Tournament: treated as not existing everywhere, its staff included, with its slug kept reserved. Taking down an Event takes down its Tournaments too. It's undone only in the database.
+_Avoid_: Ban, moderate, delete (an Admin deletes their own Unpublished Tournament)
 
 **Organizer**:
 A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.
