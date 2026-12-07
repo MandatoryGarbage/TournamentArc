@@ -52,6 +52,7 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     slug: "friday-weekly",
     eventSlug: null,
     eventName: null,
+    eventTournaments: [],
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",

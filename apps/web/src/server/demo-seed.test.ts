@@ -172,6 +172,29 @@ describe("seedDemo", () => {
   it("refuses a --user that doesn't exist", async () => {
     await expect(seedDemo(db, { userId: "no-such-user" })).rejects.toThrow("no-such-user");
   });
+
+  it("resets even when a demo Event holds Tournaments it didn't create, deleted ones included", async () => {
+    const demoEvent = await db.event.findFirstOrThrow({ where: { slug: "demo-event-published" } });
+    const title = await db.title.findFirstOrThrow();
+    const make = (slug: string, deletedAt: Date | null) =>
+      db.tournament.create({
+        data: {
+          name: slug,
+          slug,
+          titleId: title.id,
+          format: "SINGLE_ELIMINATION",
+          eventId: demoEvent.id,
+          deletedAt,
+        },
+      });
+    const added = await make("someone-added-this", null);
+    const softDeleted = await make("someone-deleted-this", new Date());
+
+    await expect(seedDemo(db, { userId: admin.id })).resolves.toBeDefined();
+
+    expect(await db.tournament.count({ where: { id: { in: [added.id, softDeleted.id] } } })).toBe(0);
+    expect(await db.event.count({ where: { slug: { startsWith: DEMO_SLUG_PREFIX } } })).toBe(2);
+  });
 });
 
 function countBy(values: string[]): Record<string, number> {

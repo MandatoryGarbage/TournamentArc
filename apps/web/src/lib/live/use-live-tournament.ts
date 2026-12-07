@@ -27,7 +27,8 @@ export function useOnline(): boolean {
 }
 
 export interface UseLiveTournamentOptions {
-  tournamentId: string;
+  /** The room to join, or several (the Event page joins each of its Tournaments'). */
+  tournamentId: string | readonly string[];
   /** False connects nothing (a Draft Tournament publishes no events). */
   enabled?: boolean;
   onEvent: (event: LiveUpdateEvent) => void;
@@ -60,16 +61,20 @@ export function useLiveTournament({
     handlers.current = { onEvent, onResync, createSocket: makeSocket };
   });
 
+  // Reconnect only when the set of rooms changes, not for a new array with the same ids.
+  const roomsKey = JSON.stringify(
+    typeof tournamentId === "string" ? [tournamentId] : [...tournamentId].sort(),
+  );
   useEffect(() => {
     if (!enabled) return;
     return openLiveConnection({
-      tournamentId,
+      tournamentId: JSON.parse(roomsKey) as string[],
       socket: handlers.current.createSocket(),
       onEvent: (event) => handlers.current.onEvent(event),
       onState: setState,
       onResync: () => handlers.current.onResync(),
     });
-  }, [tournamentId, enabled]);
+  }, [roomsKey, enabled]);
 
   return online ? state : "offline";
 }

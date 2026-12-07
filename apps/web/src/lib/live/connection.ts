@@ -1,8 +1,8 @@
 import { liveUpdateEvent, type LiveUpdateEvent, type LiveUpdateEventType } from "@tournamentarc/shared";
 import { io } from "socket.io-client";
 
-// The browser's connection to apps/realtime (ADR-0001 "Live-update flow"): join one Tournament's
-// room and hand over each event, validated with the shared Zod schema. Framework-free, so it's
+// The browser's connection to apps/realtime (ADR-0001 "Live-update flow"): join a Tournament's
+// room (or, for the Event page, each of its Tournaments' rooms on one socket) and hand over each event, validated with the shared Zod schema. Framework-free, so it's
 // tested with a fake socket; `useLiveTournament` wraps it for components.
 
 /** What the connection needs from a Socket.IO client socket, so tests can supply a fake. */
@@ -56,28 +56,35 @@ const eventTypes: Record<LiveUpdateEventType, true> = {
 export type SocketState = "connecting" | "live" | "reconnecting";
 
 export interface LiveConnectionOptions {
-  tournamentId: string;
+  /** The room to join, or several: the Event page watches each of its Tournaments on one socket. */
+  tournamentId: string | readonly string[];
   socket: LiveSocket;
   onEvent: (event: LiveUpdateEvent) => void;
   onState: (state: SocketState) => void;
   /**
-   * Called every time the room has been joined, the first time included. Events sent before the
+   * Called every time the room (every room, when there are several) has been joined, the first time included. Events sent before the
    * join, or while offline, are lost, so the page refetches its full state here.
    */
   onResync: () => void;
 }
 
-/** Joins the Tournament's room on `socket` (and again after every reconnect). Returns a stop function. */
+/** Joins the Tournament's room(s) on `socket` (and again after every reconnect). Returns a stop function. */
 export function openLiveConnection(options: LiveConnectionOptions): () => void {
-  const { tournamentId, socket, onEvent, onState, onResync } = options;
+  const { socket, onEvent, onState, onResync } = options;
+  const rooms = new Set(
+    typeof options.tournamentId === "string" ? [options.tournamentId] : options.tournamentId,
+  );
   let stopped = false;
 
   const join = () => {
-    socket.emit("tournament:join", { tournamentId }, (answer: { joined?: boolean } | undefined) => {
-      if (stopped || !answer?.joined) return;
-      onState("live");
-      onResync();
-    });
+    let waiting = rooms.size;
+    for (const tournamentId of rooms) {
+      socket.emit("tournament:join", { tournamentId }, (answer: { joined?: boolean } | undefined) => {
+        if (stopped || !answer?.joined || --waiting > 0) return;
+        onState("live");
+        onResync();
+      });
+    }
   };
 
   socket.on("connect", join);
@@ -92,8 +99,8 @@ export function openLiveConnection(options: LiveConnectionOptions): () => void {
         console.warn(`Ignoring an invalid ${type} live update`, parsed.error.issues);
         return;
       }
-      // Another Tournament's event never reaches this room, but never trust the wire.
-      if (parsed.data.tournamentId === tournamentId) onEvent(parsed.data);
+      // An event for a room we haven't joined never arrives, but never trust the wire.
+      if (rooms.has(parsed.data.tournamentId)) onEvent(parsed.data);
     });
   }
 

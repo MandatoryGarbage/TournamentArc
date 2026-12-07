@@ -6,7 +6,7 @@ import { signInHref } from "@/lib/auth/return-path";
 import { MANAGE_PATH_HEADER, manageHref } from "@/lib/manage/sections";
 import { getCurrentUser, type SignedInUser } from "./auth";
 import { getDb } from "./db";
-import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
+import { effectiveRoleOfRow, effectiveRoleSelect, staffedBy } from "./effective-role";
 import type { Tx } from "./operation";
 import { tournamentAt } from "./slugs";
 
@@ -25,6 +25,18 @@ export interface StaffArea {
   eventName: string | null;
   status: TournamentStatus;
   published: boolean;
+  role: Role;
+  /**
+   * For a Tournament in an Event: each of the Event's Tournaments the viewer is staff of, with their
+   * role in it, oldest first (this one included), for the Tournament switcher (events spec §6.4).
+   * Empty for a standalone Tournament.
+   */
+  eventTournaments: StaffAreaTournament[];
+}
+
+export interface StaffAreaTournament {
+  slug: string;
+  name: string;
   role: Role;
 }
 
@@ -53,13 +65,20 @@ export async function findStaffArea(
       status: true,
       published: true,
       ...effectiveRoleSelect(userId),
-      event: { select: { slug: true, name: true, ...effectiveRoleSelect(userId).event.select } },
+      event: { select: { id: true, slug: true, name: true, ...effectiveRoleSelect(userId).event.select } },
     },
   });
   const role = effectiveRoleOfRow(tournament);
   // A deleted Tournament is a 404 for its staff too (ui-core spec §5.2).
   if (!tournament || tournament.deletedAt || !role) return null;
   const { id, name, status, published, event } = tournament;
+  const siblings = event
+    ? await tx.tournament.findMany({
+        where: { eventId: event.id, deletedAt: null, ...staffedBy(userId) },
+        select: { slug: true, name: true, ...effectiveRoleSelect(userId) },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    : [];
   return {
     tournamentId: id,
     name,
@@ -69,6 +88,10 @@ export async function findStaffArea(
     status,
     published,
     role,
+    eventTournaments: siblings.flatMap((t) => {
+      const siblingRole = effectiveRoleOfRow(t);
+      return siblingRole ? [{ slug: t.slug, name: t.name, role: siblingRole }] : [];
+    }),
   };
 }
 

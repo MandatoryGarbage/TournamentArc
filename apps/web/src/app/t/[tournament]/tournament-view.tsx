@@ -1,6 +1,7 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
+import { EventTournamentSwitcher } from "@/components/event-tournament-switcher";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
@@ -40,11 +41,16 @@ function Header({ page }: { page: TournamentPage }) {
   return (
     <header className="flex flex-col gap-2">
       {page.eventSlug && (
-        <p className="text-sm text-muted-foreground">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground"
+        >
           <Link href={eventHref(page.eventSlug)} className="hover:underline">
             {page.eventName}
           </Link>
-        </p>
+          <span aria-hidden>›</span>
+          <span aria-current="page">{page.name}</span>
+        </nav>
       )}
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.name}</h1>
       <p className="text-sm text-muted-foreground">
@@ -61,6 +67,13 @@ function Header({ page }: { page: TournamentPage }) {
         {!page.published && <Badge variant="outline">Unpublished</Badge>}
         <LiveIndicator />
       </div>
+      {page.eventSlug && (
+        <EventTournamentSwitcher
+          eventSlug={page.eventSlug}
+          tournaments={page.eventTournaments}
+          currentSlug={page.slug}
+        />
+      )}
     </header>
   );
 }

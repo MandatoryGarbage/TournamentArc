@@ -1,12 +1,15 @@
-import type { Format } from "@tournamentarc/db";
-import type { MyTournamentItem, TournamentListItem } from "@tournamentarc/shared";
+import type { EventStaffRole, Format } from "@tournamentarc/db";
+import type { HomeEntry, MyEntry, TournamentListItem } from "@tournamentarc/shared";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { eventStatusNames, formatEventDates } from "@/lib/events/format";
+import { eventHref, eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref, tournamentManageHref } from "@/lib/tournament-paths";
 import type { HomePageData } from "@/server/home-page";
 
-// What the home page draws (ui-core spec §4). Plain data in, so tests render it with fixtures.
+// What the home page draws (ui-core spec §4, events spec §6.4). Plain data in, so tests render it
+// with fixtures.
 
 const formatNames: Record<Format, string> = {
   SINGLE_ELIMINATION: "Single Elimination",
@@ -19,10 +22,18 @@ const statusNames: Record<TournamentListItem["status"], string> = {
   COMPLETED: "Completed",
 };
 
-const roleNames: Record<MyTournamentItem["role"], string> = {
+const roleNames = {
   ADMIN: "Admin",
   ORGANIZER: "Organizer",
+} as const;
+
+const eventRoleNames: Record<EventStaffRole, string> = {
+  EVENT_ADMIN: "Event Admin",
+  EVENT_ORGANIZER: "Event Organizer",
 };
+
+const rowLink =
+  "flex flex-col gap-1.5 px-3 py-3 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:gap-4";
 
 export function HomeView({ tournaments, mine }: HomePageData) {
   return (
@@ -52,7 +63,7 @@ export function HomeView({ tournaments, mine }: HomePageData) {
               You aren&apos;t staff on any Tournament yet. Create one to get started.
             </p>
           ) : (
-            <TournamentList items={mine} href={(t) => tournamentManageHref(t)} mine />
+            <MyList entries={mine} />
           )}
         </section>
       )}
@@ -63,59 +74,186 @@ export function HomeView({ tournaments, mine }: HomePageData) {
         {tournaments.length === 0 ? (
           <p className="text-sm text-muted-foreground">No Tournaments right now. Check back soon.</p>
         ) : (
-          <TournamentList items={tournaments} href={(t) => tournamentHref(t)} />
+          <PublicList entries={tournaments} />
         )}
       </section>
     </main>
   );
 }
 
-function TournamentList<T extends TournamentListItem>({
-  items,
-  href,
-  mine = false,
-}: {
-  items: T[];
-  href: (t: T) => string;
-  mine?: boolean;
-}) {
+function PublicList({ entries }: { entries: HomeEntry[] }) {
   return (
     <ul className="divide-y rounded-lg border">
-      {items.map((t) => {
-        const own = mine ? (t as unknown as MyTournamentItem) : null;
-        return (
-          <li key={t.tournamentId}>
-            <Link
-              href={href(t)}
-              className="flex flex-col gap-1.5 px-3 py-3 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+      {entries.map((entry) =>
+        entry.kind === "tournament" ? (
+          <li key={entry.tournamentId}>
+            <TournamentRow tournament={entry} href={tournamentHref(entry)} />
+          </li>
+        ) : (
+          <li key={entry.eventId}>
+            <EventCard
+              name={entry.name}
+              href={eventHref(entry.slug)}
+              status={entry.status}
+              dates={formatEventDates(entry.startDate, entry.endDate)}
+              location={entry.location}
             >
-              <span className="min-w-0">
-                <span className="block font-medium break-words">{t.name}</span>
-                <span className="block text-sm text-muted-foreground">
-                  {t.title.name}
-                  <span aria-hidden> · </span>
-                  {formatNames[t.format]}
-                  <span aria-hidden> · </span>
-                  {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
-                </span>
-              </span>
-              <span className="flex flex-wrap gap-2">
-                <Badge variant={t.status === "STARTED" ? "default" : "secondary"}>
-                  <span className="sr-only">Status: </span>
-                  {statusNames[t.status]}
-                </Badge>
-                {own && !own.published && <Badge variant="outline">Unpublished</Badge>}
-                {own && (
+              {entry.tournaments.map((t) => (
+                <li key={t.tournamentId}>
+                  <TournamentRow tournament={t} href={tournamentHref(t)} />
+                </li>
+              ))}
+            </EventCard>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+function MyList({ entries }: { entries: MyEntry[] }) {
+  return (
+    <ul className="divide-y rounded-lg border">
+      {entries.map((entry) =>
+        entry.kind === "tournament" ? (
+          <li key={entry.tournamentId}>
+            <TournamentRow
+              tournament={entry}
+              href={tournamentManageHref(entry)}
+              eventName={entry.eventName}
+              badges={
+                <>
+                  {!entry.published && <Badge variant="outline">Unpublished</Badge>}
                   <Badge variant="outline">
                     <span className="sr-only">Your role: </span>
-                    {roleNames[own.role]}
+                    {roleNames[entry.role]}
                   </Badge>
-                )}
-              </span>
-            </Link>
+                </>
+              }
+            />
           </li>
-        );
-      })}
+        ) : (
+          <li key={entry.eventId}>
+            <EventCard
+              name={entry.name}
+              href={eventManageHref(entry.slug)}
+              status={entry.status}
+              dates={formatEventDates(entry.startDate, entry.endDate)}
+              badges={
+                <>
+                  {!entry.published && <Badge variant="outline">Unpublished</Badge>}
+                  <Badge variant="outline">
+                    <span className="sr-only">Your role: </span>
+                    {eventRoleNames[entry.role]}
+                  </Badge>
+                </>
+              }
+            >
+              {entry.tournaments.map((t) => (
+                <li key={t.tournamentId}>
+                  <TournamentRow
+                    tournament={t}
+                    href={tournamentManageHref(t)}
+                    badges={!t.published && <Badge variant="outline">Unpublished</Badge>}
+                  />
+                </li>
+              ))}
+            </EventCard>
+          </li>
+        ),
+      )}
     </ul>
+  );
+}
+
+/** An Event as one card: its header (linking to `href`), then its Tournaments nested under it. */
+function EventCard({
+  name,
+  href,
+  status,
+  dates,
+  location,
+  badges,
+  children,
+}: {
+  name: string;
+  href: string;
+  status: keyof typeof eventStatusNames;
+  dates: string;
+  location?: string;
+  badges?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <Link href={href} className={rowLink}>
+        <span className="min-w-0">
+          <span className="block font-medium break-words">{name}</span>
+          <span className="block text-sm text-muted-foreground">
+            Event
+            <span aria-hidden> · </span>
+            {dates}
+            {location && (
+              <>
+                <span aria-hidden> · </span>
+                {location}
+              </>
+            )}
+          </span>
+        </span>
+        <span className="flex flex-wrap gap-2">
+          <Badge variant={status === "IN_PROGRESS" ? "default" : "secondary"}>
+            <span className="sr-only">Status: </span>
+            {eventStatusNames[status]}
+          </Badge>
+          {badges}
+        </span>
+      </Link>
+      <ul aria-label={`${name} Tournaments`} className="mb-2 ml-3 divide-y border-l">
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+function TournamentRow({
+  tournament: t,
+  href,
+  eventName,
+  badges,
+}: {
+  tournament: TournamentListItem;
+  href: string;
+  /** For a Tournament on its own in "My Tournaments": the Event it's in. */
+  eventName?: string | null;
+  badges?: React.ReactNode;
+}) {
+  return (
+    <Link href={href} className={rowLink}>
+      <span className="min-w-0">
+        <span className="block font-medium break-words">{t.name}</span>
+        <span className="block text-sm text-muted-foreground">
+          {eventName && (
+            <>
+              {eventName}
+              <span aria-hidden> · </span>
+            </>
+          )}
+          {t.title.name}
+          <span aria-hidden> · </span>
+          {formatNames[t.format]}
+          <span aria-hidden> · </span>
+          {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
+        </span>
+        {t.progress !== null && <span className="block text-sm font-medium">{t.progress}</span>}
+      </span>
+      <span className="flex flex-wrap gap-2">
+        <Badge variant={t.status === "STARTED" ? "default" : "secondary"}>
+          <span className="sr-only">Status: </span>
+          {statusNames[t.status]}
+        </Badge>
+        {badges}
+      </span>
+    </Link>
   );
 }

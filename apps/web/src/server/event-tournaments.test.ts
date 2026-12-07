@@ -10,6 +10,7 @@ import { findStaffArea } from "./staff-area";
 import { startStage } from "./start-stage";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
+import { homeTournaments } from "./testing/lists";
 import { createTitle, createUser, setUpEvent, setUpSeeded, setUpTournament } from "./testing/fixtures";
 import { homeList } from "./tournament-lists";
 import { tournamentPage, tournamentPageForVisitor } from "./tournament-page";
@@ -399,7 +400,7 @@ describe("An Unpublished Event hides its Tournaments", () => {
     expect(await db.tournament.count({ where: { AND: [{ id: tournament.id }, visibleTo(admin.id)] } })).toBe(
       1,
     );
-    expect((await homeList(db)).some((t) => t.tournamentId === tournament.id)).toBe(false);
+    expect(homeTournaments(await homeList(db)).some((t) => t.tournamentId === tournament.id)).toBe(false);
   });
 
   it("shows them again once the Event is Published, but an Unpublished one stays hidden", async () => {
@@ -413,7 +414,9 @@ describe("An Unpublished Event hides its Tournaments", () => {
     expect(
       await rejectionOf(tournamentPage(db, outsider.id, { slug: hidden.slug, eventSlug: event.slug })),
     ).toBeInstanceOf(NotFoundError);
-    expect((await homeList(db)).find((t) => t.tournamentId === tournament.id)?.eventSlug).toBe(event.slug);
+    expect(homeTournaments(await homeList(db)).find((t) => t.tournamentId === tournament.id)?.eventSlug).toBe(
+      event.slug,
+    );
     expect((await eventPage(db, null, { slug: event.slug })).tournaments.map((t) => t.tournamentId)).toEqual([
       tournament.id,
     ]);

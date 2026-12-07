@@ -11,6 +11,7 @@ import { findStaffArea } from "./staff-area";
 import { acceptStaffInvite, createStaffInvite, listPendingStaffInvites } from "./staff-invites";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
+import { homeTournaments, myTournamentItems } from "./testing/lists";
 import { createUser, setTournamentStatus, setUpTournament } from "./testing/fixtures";
 import { findStageBySlugs, findTournamentBySlug } from "./slugs";
 import { homeList, myTournaments } from "./tournament-lists";
@@ -137,10 +138,10 @@ describe("a deleted Tournament", () => {
       await expect(tournamentPage(db, viewer, { slug: tournament.slug })).rejects.toThrow(NotFoundError);
     }
     for (const user of [admin, organizer]) {
-      const mine = (await myTournaments(db, user.id)).map((t) => t.tournamentId);
+      const mine = myTournamentItems(await myTournaments(db, user.id)).map((t) => t.tournamentId);
       expect(mine).not.toContain(tournament.id);
     }
-    expect((await homeList(db)).map((t) => t.tournamentId)).not.toContain(tournament.id);
+    expect(homeTournaments(await homeList(db)).map((t) => t.tournamentId)).not.toContain(tournament.id);
     expect(await findTournamentBySlug(db, tournament.slug)).toBeNull();
     expect(await findStageBySlugs(db, tournament.slug, "pools")).toBeNull();
   });
@@ -228,7 +229,9 @@ describe("a deleted Tournament", () => {
     await db.tournament.update({ where: { id: tournament.id }, data: { deletedAt: null } });
 
     expect(await canViewTournament(db, tournament.id, admin.id)).toBe(true);
-    expect((await myTournaments(db, admin.id)).map((t) => t.tournamentId)).toContain(tournament.id);
+    expect(myTournamentItems(await myTournaments(db, admin.id)).map((t) => t.tournamentId)).toContain(
+      tournament.id,
+    );
     expect(await findStaffArea(db, admin.id, tournament.slug)).toMatchObject({ role: "ADMIN" });
   });
 });

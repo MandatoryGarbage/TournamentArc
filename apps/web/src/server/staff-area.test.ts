@@ -64,6 +64,7 @@ describe("findStaffArea", () => {
       status: "DRAFT",
       published: false,
       role: "ADMIN",
+      eventTournaments: [],
     });
     expect((await findStaffArea(db, organizer.id, tournament.slug))?.role).toBe("ORGANIZER");
   });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { EventStatus, eventStaffRole } from "./events";
 import type { format, role } from "./setup";
 
 // Inputs to the public reads (docs/specs/tournament-core.md §3.3). They need no Staff role.
@@ -39,11 +40,55 @@ export interface TournamentListItem {
   format: z.infer<typeof format>;
   status: TournamentListStatus;
   participantCount: number;
+  /** While it's Started, where it is: "Top 8 · 3 on now". `null` otherwise. */
+  progress: string | null;
 }
+
+/**
+ * A Published Event on Home (events spec §6.4): one card, with its Published Tournaments nested.
+ * Those Tournaments aren't listed again on their own.
+ */
+export interface EventListItem {
+  eventId: string;
+  name: string;
+  /** Its URL is `/e/{slug}`. */
+  slug: string;
+  /** `YYYY-MM-DD`. */
+  startDate: string;
+  endDate: string | null;
+  location: string;
+  /** Worked out from all its Tournaments (events spec §2.4). */
+  status: EventStatus;
+  /** Its Published Tournaments, oldest first. */
+  tournaments: TournamentListItem[];
+}
+
+/** An entry on Home: a standalone Tournament or an Event card, in one list (events spec §6.4). */
+export type HomeEntry = ({ kind: "tournament" } & TournamentListItem) | ({ kind: "event" } & EventListItem);
 
 /** One Tournament in "My Tournaments": any the signed-in User is staff on, Published or not. */
 export interface MyTournamentItem extends TournamentListItem {
   published: boolean;
   /** The User's Staff role in it. */
   role: z.infer<typeof role>;
+  /** The name of the Event it's in, or `null` for a standalone Tournament. */
+  eventName: string | null;
 }
+
+/** An Event the User has an Event role in, as one card in "My Tournaments" (events spec §6.4). */
+export interface MyEventItem {
+  eventId: string;
+  name: string;
+  slug: string;
+  startDate: string;
+  endDate: string | null;
+  status: EventStatus;
+  published: boolean;
+  /** The User's Event role. */
+  role: z.infer<typeof eventStaffRole>;
+  /** All its Tournaments, Published or not (an Event's staff are staff of every one), oldest first. */
+  tournaments: (TournamentListItem & { published: boolean })[];
+}
+
+/** An entry in "My Tournaments": an Event card, or a Tournament the User is staff of on its own. */
+export type MyEntry = ({ kind: "event" } & MyEventItem) | ({ kind: "tournament" } & MyTournamentItem);
