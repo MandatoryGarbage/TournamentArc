@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { SaveStatus } from "@/components/save-status";
+import { SignInAgreement } from "@/components/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -107,9 +108,12 @@ export function RegisterPanel({
   if (viewer === "signed-out") {
     // A plain link: /sign-in is a route handler that redirects to Discord.
     return (
-      <a href={signInHref(pathname)} className={buttonVariants({ size: "sm" }) + " self-start"}>
-        Register
-      </a>
+      <div className="flex flex-col gap-2">
+        <a href={signInHref(pathname)} className={buttonVariants({ size: "sm" }) + " self-start"}>
+          Register
+        </a>
+        <SignInAgreement />
+      </div>
     );
   }
   if (!registering) {

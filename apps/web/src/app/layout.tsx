@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { HeaderAccount } from "@/components/header-account";
 import { SentryBrowser } from "@/components/sentry-browser";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Toaster } from "@/components/ui/sonner";
 import { RealtimeUrlProvider } from "@/lib/live/realtime-url";
@@ -36,11 +37,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     // suppressHydrationWarning covers only <html>'s own attributes: browser extensions (dark-mode ones like
     // Night Eye, translators) add attributes to it before React hydrates.
     <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen antialiased">
+      <body className="flex min-h-screen flex-col antialiased">
         {sentry && <SentryBrowser config={sentry} />}
         <RealtimeUrlProvider url={realtimeUrl}>
           <SiteHeader actions={<HeaderAccount />} />
-          {children}
+          {/* Grows so the footer sits at the bottom of short pages. */}
+          <div className="flex-1">{children}</div>
+          <SiteFooter />
           <Toaster />
         </RealtimeUrlProvider>
       </body>

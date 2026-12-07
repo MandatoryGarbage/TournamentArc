@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { SaveStatus } from "@/components/save-status";
+import { SignInAgreement } from "@/components/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,9 +77,12 @@ export function EventRegisterSection({
         <p className="text-sm text-muted-foreground">No Tournaments are open for registration.</p>
       ) : viewer === "signed-out" ? (
         // A plain link: /sign-in is a route handler that redirects to Discord.
-        <a href={signInHref(pathname)} className={buttonVariants({ size: "sm" }) + " self-start"}>
-          Sign in to register
-        </a>
+        <>
+          <a href={signInHref(pathname)} className={buttonVariants({ size: "sm" }) + " self-start"}>
+            Sign in to register
+          </a>
+          <SignInAgreement />
+        </>
       ) : viewer === "loading" ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
