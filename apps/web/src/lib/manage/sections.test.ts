@@ -3,7 +3,7 @@ import { manageHref, manageLanding, manageSections, sectionFromPath } from "./se
 
 describe("manageSections", () => {
   it("gives an Admin Queue, Bracket, Participants and Setup, in that order", () => {
-    expect(manageSections("weekly", "ADMIN")).toEqual([
+    expect(manageSections({ slug: "weekly", eventSlug: null }, "ADMIN")).toEqual([
       { section: "queue", label: "Queue", href: "/t/weekly/manage/queue" },
       { section: "bracket", label: "Bracket", href: "/t/weekly/manage/bracket" },
       { section: "participants", label: "Participants", href: "/t/weekly/manage/participants" },
@@ -12,7 +12,7 @@ describe("manageSections", () => {
   });
 
   it("leaves Setup out for an Organizer", () => {
-    expect(manageSections("weekly", "ORGANIZER").map((s) => s.label)).toEqual([
+    expect(manageSections({ slug: "weekly", eventSlug: null }, "ORGANIZER").map((s) => s.label)).toEqual([
       "Queue",
       "Bracket",
       "Participants",
@@ -36,20 +36,22 @@ describe("manageLanding", () => {
 
 describe("sectionFromPath", () => {
   it("finds the section a path is in", () => {
-    expect(sectionFromPath("/t/weekly/manage", "weekly")).toBe("setup");
-    expect(sectionFromPath("/t/weekly/manage/queue", "weekly")).toBe("queue");
-    expect(sectionFromPath("/t/weekly/manage/participants/abc", "weekly")).toBe("participants");
+    expect(sectionFromPath("/t/weekly/manage", { slug: "weekly", eventSlug: null })).toBe("setup");
+    expect(sectionFromPath("/t/weekly/manage/queue", { slug: "weekly", eventSlug: null })).toBe("queue");
+    expect(sectionFromPath("/t/weekly/manage/participants/abc", { slug: "weekly", eventSlug: null })).toBe(
+      "participants",
+    );
   });
 
   it("is null outside the staff area or for an unknown section", () => {
-    expect(sectionFromPath("/t/weekly", "weekly")).toBeNull();
-    expect(sectionFromPath("/t/weekly/manage-it", "weekly")).toBeNull();
-    expect(sectionFromPath("/t/weekly/manage/setup", "weekly")).toBeNull();
-    expect(sectionFromPath("/t/other/manage/queue", "weekly")).toBeNull();
+    expect(sectionFromPath("/t/weekly", { slug: "weekly", eventSlug: null })).toBeNull();
+    expect(sectionFromPath("/t/weekly/manage-it", { slug: "weekly", eventSlug: null })).toBeNull();
+    expect(sectionFromPath("/t/weekly/manage/setup", { slug: "weekly", eventSlug: null })).toBeNull();
+    expect(sectionFromPath("/t/other/manage/queue", { slug: "weekly", eventSlug: null })).toBeNull();
   });
 });
 
 it("manageHref", () => {
-  expect(manageHref("weekly")).toBe("/t/weekly/manage");
-  expect(manageHref("weekly", "bracket")).toBe("/t/weekly/manage/bracket");
+  expect(manageHref({ slug: "weekly", eventSlug: null })).toBe("/t/weekly/manage");
+  expect(manageHref({ slug: "weekly", eventSlug: null }, "bracket")).toBe("/t/weekly/manage/bracket");
 });

@@ -65,6 +65,8 @@ function page(stages: PageStage[], version = 1): TournamentPage {
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
+    eventSlug: null,
+    eventName: null,
     title: { titleId: "title-1", name: "SF6" },
     format: "SINGLE_ELIMINATION",
     status: "STARTED",

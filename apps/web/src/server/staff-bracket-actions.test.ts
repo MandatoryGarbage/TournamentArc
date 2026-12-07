@@ -45,8 +45,8 @@ describe("startStageAction", () => {
     session.userId = admin.id;
     expect(await startStageAction(input)).toMatchObject({ ok: true });
     expect((await db.stage.findUniqueOrThrow({ where: { id: stageIds[1]! } })).status).toBe("STARTED");
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage`);
-    expect(revalidated).toContain(`/t/${tournament.slug}`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
+    expect(revalidated).toContain("/t/[tournament]");
   });
 });
 
@@ -60,7 +60,7 @@ describe("staffRoleAction", () => {
     const outsider = await createUser("Outsider");
     const roleFor = async (userId: string | null) => {
       session.userId = userId;
-      return staffRoleAction(tournament.slug);
+      return staffRoleAction(tournament.id);
     };
     expect(await roleFor(admin.id)).toBe("ADMIN");
     expect(await roleFor(organizer.id)).toBe("ORGANIZER");

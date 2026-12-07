@@ -1,8 +1,10 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
+import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
+import { eventHref } from "@/lib/manage/event-sections";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
@@ -41,6 +43,13 @@ export function TournamentView({ page }: { page: TournamentPage }) {
 function Header({ page }: { page: TournamentPage }) {
   return (
     <header className="flex flex-col gap-2">
+      {page.eventSlug && (
+        <p className="text-sm text-muted-foreground">
+          <Link href={eventHref(page.eventSlug)} className="hover:underline">
+            {page.eventName}
+          </Link>
+        </p>
+      )}
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.name}</h1>
       <p className="text-sm text-muted-foreground">
         <span>{page.title.name}</span>

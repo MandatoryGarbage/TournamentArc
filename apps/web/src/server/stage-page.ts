@@ -54,8 +54,11 @@ export function narrowToStage(page: TournamentPage, stageSlug: string, poolSlug?
 export async function stagePageForVisitor(
   db: Db,
   currentUserId: () => Promise<string | null>,
-  input: { tournament: string; stage: string; pool?: string },
+  input: { event?: string; tournament: string; stage: string; pool?: string },
 ): Promise<StagePage> {
-  const page = await tournamentPageForVisitor(db, currentUserId, { slug: input.tournament });
+  const page = await tournamentPageForVisitor(db, currentUserId, {
+    slug: input.tournament,
+    eventSlug: input.event,
+  });
   return narrowToStage(page, input.stage, input.pool);
 }

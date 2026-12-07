@@ -53,14 +53,25 @@ describe("EventView", () => {
           status: "IN_PROGRESS",
           endDate: null,
           description: null,
-          tournaments: [{ tournamentId: "t1", name: "SF6", slug: "sf6" }],
+          tournaments: [
+            {
+              tournamentId: "t1",
+              name: "SF6",
+              slug: "sf6",
+              title: "Street Fighter 6",
+              format: "SINGLE_ELIMINATION",
+              status: "DRAFT",
+              participantCount: 12,
+            },
+          ],
         }}
       />,
     );
 
     expect(screen.getByText("In Progress")).toBeVisible();
     expect(screen.getByText("Mar 13, 2027")).toBeVisible();
-    expect(screen.getByRole("link", { name: "SF6" })).toHaveAttribute("href", "/t/sf6");
+    expect(screen.getByRole("link", { name: /^SF6/ })).toHaveAttribute("href", "/e/fgc-monthly-12/sf6");
+    expect(screen.getByText("12 Participants")).toBeVisible();
     expect(screen.queryByText(/No Tournaments/)).toBeNull();
   });
 });

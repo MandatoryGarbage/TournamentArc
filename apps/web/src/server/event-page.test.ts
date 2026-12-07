@@ -101,6 +101,10 @@ describe("eventPage", () => {
         tournamentId: published.tournament.id,
         name: published.tournament.name,
         slug: published.tournament.slug,
+        title: published.title.name,
+        format: "DOUBLE_ELIMINATION",
+        status: "DRAFT",
+        participantCount: 0,
       },
     ]);
   });

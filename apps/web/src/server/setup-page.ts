@@ -83,6 +83,8 @@ export interface SetupPage {
   tournamentId: string;
   name: string;
   slug: string;
+  /** The Event it's in, or `null` for a standalone Tournament. */
+  eventSlug: string | null;
   title: { titleId: string; name: string };
   /** The fixed list of Titles, for the Settings picker. */
   titles: { titleId: string; name: string }[];
@@ -175,6 +177,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       tournamentId,
       name: tournament.name,
       slug: tournament.slug,
+      eventSlug: tournament.event?.slug ?? null,
       title: { titleId: tournament.title.id, name: tournament.title.name },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
       format: tournament.format,

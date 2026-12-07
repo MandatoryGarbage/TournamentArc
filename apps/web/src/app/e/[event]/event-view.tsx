@@ -3,7 +3,10 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { eventStatusNames, formatEventDates } from "@/lib/events/format";
 import { eventManageHref } from "@/lib/manage/event-sections";
+import { tournamentHref } from "@/lib/tournament-paths";
 import type { EventPage } from "@/server/event-page";
+
+const tournamentStatusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
 
 /**
  * The Event page (events spec §6.2): the header, then the Tournaments. Players, Placements and
@@ -48,10 +51,23 @@ export function EventView({ page }: { page: EventPage }) {
             {page.tournaments.map((t) => (
               <li key={t.tournamentId}>
                 <Link
-                  href={`/t/${t.slug}`}
-                  className="block px-3 py-3 font-medium hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                  href={tournamentHref({ slug: t.slug, eventSlug: page.slug })}
+                  className="flex flex-col gap-1 px-3 py-3 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                 >
-                  {t.name}
+                  <span className="font-medium">{t.name}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                    <span>{t.title}</span>
+                    <span aria-hidden>·</span>
+                    <span>
+                      {t.format === "SINGLE_ELIMINATION" ? "Single Elimination" : "Double Elimination"}
+                    </span>
+                    <span aria-hidden>·</span>
+                    <span>{tournamentStatusNames[t.status]}</span>
+                    <span aria-hidden>·</span>
+                    <span>
+                      {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
+                    </span>
+                  </span>
                 </Link>
               </li>
             ))}

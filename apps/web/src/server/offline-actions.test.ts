@@ -77,7 +77,7 @@ describe("sendQueuedReportAction", () => {
     for (const m of sent.value.matches) {
       expect((await db.match.findUniqueOrThrow({ where: { id: m.id } })).version).toBe(m.version);
     }
-    expect(revalidated).toContain(`/t/${input.slug}/manage`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
   });
 
   it("sends a DQ, including the Match that received the winner", async () => {

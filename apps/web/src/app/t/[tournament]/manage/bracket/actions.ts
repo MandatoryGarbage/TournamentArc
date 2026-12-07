@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateManage, revalidatePublicPages } from "@/server/revalidate-tournament";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -21,7 +21,7 @@ export async function startStageAction({
 }) {
   return runOperation(async () => {
     await startStage(getDb(), (await requireUser()).id, input);
-    revalidatePath(`/t/${slug}/manage`, "layout");
-    revalidatePath(`/t/${slug}`, "layout");
+    revalidateManage();
+    revalidatePublicPages();
   });
 }

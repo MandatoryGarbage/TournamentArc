@@ -15,7 +15,7 @@ beforeEach(() => {
 
 describe("ManageNav", () => {
   it("shows an Admin Queue · Bracket · Participants · Setup in the tab bar and the sidebar", () => {
-    renderWithTheme(<ManageNav tournamentSlug="weekly" role="ADMIN" />);
+    renderWithTheme(<ManageNav tournament={{ slug: "weekly", eventSlug: null }} role="ADMIN" />);
 
     for (const region of [tabBar(), sidebar()]) {
       const links = within(region).getAllByRole("link");
@@ -30,7 +30,7 @@ describe("ManageNav", () => {
   });
 
   it("doesn't show Setup to an Organizer", () => {
-    renderWithTheme(<ManageNav tournamentSlug="weekly" role="ORGANIZER" />);
+    renderWithTheme(<ManageNav tournament={{ slug: "weekly", eventSlug: null }} role="ORGANIZER" />);
 
     expect(screen.queryByRole("link", { name: "Setup" })).not.toBeInTheDocument();
     expect(within(tabBar()).getAllByRole("link")).toHaveLength(3);
@@ -38,14 +38,16 @@ describe("ManageNav", () => {
 
   it("marks the current section", () => {
     nav.pathname = "/t/weekly/manage";
-    renderWithTheme(<ManageNav tournamentSlug="weekly" role="ADMIN" />, { colorScheme: "dark" });
+    renderWithTheme(<ManageNav tournament={{ slug: "weekly", eventSlug: null }} role="ADMIN" />, {
+      colorScheme: "dark",
+    });
 
     expect(within(tabBar()).getByRole("link", { name: "Setup" })).toHaveAttribute("aria-current", "page");
     expect(within(tabBar()).getByRole("link", { name: "Queue" })).not.toHaveAttribute("aria-current");
   });
 
   it("has a tab bar usable at phone width: fixed to the bottom, equal-width tabs with big tap targets", () => {
-    renderWithTheme(<ManageNav tournamentSlug="weekly" role="ADMIN" />);
+    renderWithTheme(<ManageNav tournament={{ slug: "weekly", eventSlug: null }} role="ADMIN" />);
 
     // jsdom has no layout, so check the classes that make it so: hidden from md up, the sidebar below md.
     expect(tabBar()).toHaveClass("fixed", "bottom-0", "inset-x-0", "md:hidden");

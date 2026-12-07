@@ -27,6 +27,7 @@ import { loadBracket, toMatchState, seedMap } from "./bracket-state";
 import { effectiveRoleOf } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { tournamentAt } from "./slugs";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -130,6 +131,9 @@ export interface TournamentPage {
   tournamentId: string;
   name: string;
   slug: string;
+  /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
+  eventSlug: string | null;
+  eventName: string | null;
   title: { titleId: string; name: string };
   format: Format;
   status: TournamentStatus;
@@ -175,13 +179,14 @@ export async function tournamentPage(
   viewerId: ViewerId,
   input: TournamentPageInput,
 ): Promise<TournamentPage> {
-  const { slug } = parseInput(tournamentPageInput, input);
+  const { slug, eventSlug } = parseInput(tournamentPageInput, input);
 
   const read = await db.$transaction(async (tx) => {
     const tournament = await tx.tournament.findFirst({
-      where: { AND: [{ slug }, visibleTo(viewerId)] },
+      where: { AND: [tournamentAt(eventSlug, slug), visibleTo(viewerId)] },
       include: {
         title: true,
+        event: { select: { slug: true, name: true } },
         stages: {
           orderBy: { position: "asc" },
           include: { pools: { orderBy: { number: "asc" } } },
@@ -308,6 +313,8 @@ export async function tournamentPage(
     tournamentId: tournament.id,
     name: tournament.name,
     slug: tournament.slug,
+    eventSlug: tournament.event?.slug ?? null,
+    eventName: tournament.event?.name ?? null,
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournament.format,
     status: tournament.status,

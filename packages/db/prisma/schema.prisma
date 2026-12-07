@@ -195,12 +195,13 @@ model Title {
 model Tournament {
   id               String           @id @default(cuid())
   name             String
-  /// Its URL, `/t/{slug}` (ui-core spec §4): lowercase letters, digits and single hyphens. Unique
-  /// among standalone Tournaments, and editable only while Unpublished, so shared links never break.
-  /// Every Tournament is standalone until Events arrive (spec §9). Then an `eventId` column joins
-  /// it, and this becomes unique where `eventId` is null, next to a unique (`eventId`, `slug`).
-  /// Both only loosen it, so no existing slug has to change.
-  slug             String           @unique
+  /// Its URL, `/t/{slug}`, or `/e/{event}/{slug}` inside an Event (ui-core spec §4, docs/specs/events.md
+  /// §6.1): lowercase letters, digits and single hyphens. Unique within its Event (`eventId`, `slug`)
+  /// and among standalone Tournaments, where `eventId` is null. Postgres treats nulls as distinct, so
+  /// the standalone rule is a partial unique index, `Tournament_slug_key`, written by hand in the
+  /// migration `20261208000500_tournaments_in_events` (Prisma's schema can't express it). Editable
+  /// only while Unpublished, so shared links never break.
+  slug             String
   titleId          String
   format           Format
   /// Only applies to Double Elimination.
@@ -234,6 +235,7 @@ model Tournament {
   stages       Stage[]
   matches      Match[]
 
+  @@unique([eventId, slug])
   @@index([titleId])
   @@index([eventId])
 }

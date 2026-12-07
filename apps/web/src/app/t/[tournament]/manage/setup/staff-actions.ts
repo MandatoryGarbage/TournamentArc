@@ -23,7 +23,7 @@ export async function changeStaffRoleAction({
 }) {
   return runOperation(async () => {
     const changed = await changeStaffRole(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { role: changed.role };
   });
 }
@@ -38,7 +38,7 @@ export async function removeStaffAction({
 }) {
   return runOperation(async () => {
     await removeStaff(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { removed: true as const };
   });
 }
@@ -54,7 +54,7 @@ export async function createInviteAction({
 }) {
   return runOperation(async () => {
     const { token, invite } = await createStaffInvite(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { token, role: invite.role, expiresAt: invite.expiresAt.toISOString() };
   });
 }
@@ -69,7 +69,7 @@ export async function revokeInviteAction({
 }) {
   return runOperation(async () => {
     await revokeStaffInvite(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { revoked: true as const };
   });
 }

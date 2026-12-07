@@ -8,16 +8,21 @@ import { getCurrentUser, type SignedInUser } from "./auth";
 import { getDb } from "./db";
 import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import type { Tx } from "./operation";
+import { tournamentAt } from "./slugs";
 
-// Who may open a Tournament's staff area, `/t/{tournament}/manage/*` (ui-core spec §3): signed out
-// goes to sign-in and back; signed in but not its staff is a 404, the same as a Tournament that
-// doesn't exist, so nobody learns an Unpublished one exists.
+// Who may open a Tournament's staff area, `/t/{tournament}/manage/*` or, for a Tournament in an Event,
+// `/e/{event}/{tournament}/manage/*` (ui-core spec §3, docs/specs/events.md §4): signed out goes to
+// sign-in and back; signed in but not its staff (an Event's staff are its Tournaments' staff) is a
+// 404, the same as a Tournament that doesn't exist, so nobody learns an Unpublished one exists.
 
 /** The Tournament as its staff area needs it, with the viewer's effective role (Tournament or Event). */
 export interface StaffArea {
   tournamentId: string;
   name: string;
   slug: string;
+  /** The slug of the Event it's in, or `null` for a standalone Tournament. */
+  eventSlug: string | null;
+  eventName: string | null;
   status: TournamentStatus;
   published: boolean;
   role: Role;
@@ -28,10 +33,18 @@ export interface StaffAreaContext extends StaffArea {
   user: SignedInUser;
 }
 
-/** The Tournament with `slug` if `userId` is its staff, else `null` (also when there's no such slug). */
-export async function findStaffArea(tx: Tx, userId: string, slug: string): Promise<StaffArea | null> {
-  const tournament = await tx.tournament.findUnique({
-    where: { slug },
+/**
+ * The Tournament at `slug` (in the Event at `eventSlug`, if given) if `userId` is its staff, else
+ * `null` (also when there's no such Tournament).
+ */
+export async function findStaffArea(
+  tx: Tx,
+  userId: string,
+  slug: string,
+  eventSlug?: string | null,
+): Promise<StaffArea | null> {
+  const tournament = await tx.tournament.findFirst({
+    where: tournamentAt(eventSlug, slug),
     select: {
       deletedAt: true,
       id: true,
@@ -40,34 +53,46 @@ export async function findStaffArea(tx: Tx, userId: string, slug: string): Promi
       status: true,
       published: true,
       ...effectiveRoleSelect(userId),
+      event: { select: { slug: true, name: true, ...effectiveRoleSelect(userId).event.select } },
     },
   });
   const role = effectiveRoleOfRow(tournament);
   // A deleted Tournament is a 404 for its staff too (ui-core spec §5.2).
   if (!tournament || tournament.deletedAt || !role) return null;
-  const { id, name, status, published } = tournament;
-  return { tournamentId: id, name, slug: tournament.slug, status, published, role };
+  const { id, name, status, published, event } = tournament;
+  return {
+    tournamentId: id,
+    name,
+    slug: tournament.slug,
+    eventSlug: event?.slug ?? null,
+    eventName: event?.name ?? null,
+    status,
+    published,
+    role,
+  };
 }
 
 /**
- * The staff area of the Tournament with `slug` for the signed-in User. Call it at the top of every
- * `/manage` layout and page:
+ * The staff area of the Tournament at `slug` (in the Event at `eventSlug`, for one in an Event) for
+ * the signed-in User. Call it at the top of every `/manage` layout and page:
  *
  * ```ts
- * const { tournamentId, role, user } = await requireStaffArea((await params).tournament);
+ * const { tournamentId, role, user } = await requireStaffArea(slug, eventSlug);
  * ```
  *
  * Signed out, it redirects to Discord sign-in and back to the page being visited (the proxy passes
  * that path in). Not staff of that Tournament, or no such Tournament: `notFound()`. Looked up once
- * per request however many components ask.
+ * per request however many components ask. `eventSlug` is `undefined` for `/t/…` routes.
  */
-export const requireStaffArea = cache(async (slug: string): Promise<StaffAreaContext> => {
-  const user = await getCurrentUser();
-  if (!user) {
-    const visited = (await headers()).get(MANAGE_PATH_HEADER);
-    redirect(signInHref(visited ?? manageHref(slug)));
-  }
-  const area = await findStaffArea(getDb(), user.id, slug);
-  if (!area) notFound();
-  return { ...area, user };
-});
+export const requireStaffArea = cache(
+  async (slug: string, eventSlug: string | undefined): Promise<StaffAreaContext> => {
+    const user = await getCurrentUser();
+    if (!user) {
+      const visited = (await headers()).get(MANAGE_PATH_HEADER);
+      redirect(signInHref(visited ?? manageHref({ slug, eventSlug: eventSlug ?? null })));
+    }
+    const area = await findStaffArea(getDb(), user.id, slug, eventSlug);
+    if (!area) notFound();
+    return { ...area, user };
+  },
+);

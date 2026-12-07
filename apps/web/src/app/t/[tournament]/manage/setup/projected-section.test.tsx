@@ -95,6 +95,7 @@ const ready: ReadinessChecklist = {
 const setupFor = (checklist: Partial<ReadinessChecklist>, status: SetupPage["status"] = "DRAFT") => ({
   tournamentId: "t1",
   slug: "weekly",
+  eventSlug: null,
   status,
   stages: [{ stageId: "s1", name: "Pools" }] as SetupPage["stages"],
   checklist: { ...ready, ...checklist },

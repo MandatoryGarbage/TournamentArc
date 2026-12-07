@@ -34,6 +34,11 @@ export const createTournamentInput = z.object({
   titleId: id,
   format,
   grandFinalsReset: z.boolean().default(true),
+  /**
+   * Create it in this Event (docs/specs/events.md §2.5): Event Admin only. Left out, it's a standalone
+   * Tournament and the creator becomes its Admin.
+   */
+  eventId: id.optional(),
 });
 export type CreateTournamentInput = z.input<typeof createTournamentInput>;
 

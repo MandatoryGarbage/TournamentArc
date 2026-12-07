@@ -3,6 +3,7 @@ import type { MyTournamentItem, TournamentListItem } from "@tournamentarc/shared
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { tournamentHref, tournamentManageHref } from "@/lib/tournament-paths";
 import type { HomePageData } from "@/server/home-page";
 
 // What the home page draws (ui-core spec §4). Plain data in, so tests render it with fixtures.
@@ -51,7 +52,7 @@ export function HomeView({ tournaments, mine }: HomePageData) {
               You aren&apos;t staff on any Tournament yet. Create one to get started.
             </p>
           ) : (
-            <TournamentList items={mine} href={(t) => `/t/${t.slug}/manage`} mine />
+            <TournamentList items={mine} href={(t) => tournamentManageHref(t)} mine />
           )}
         </section>
       )}
@@ -62,7 +63,7 @@ export function HomeView({ tournaments, mine }: HomePageData) {
         {tournaments.length === 0 ? (
           <p className="text-sm text-muted-foreground">No Tournaments right now. Check back soon.</p>
         ) : (
-          <TournamentList items={tournaments} href={(t) => `/t/${t.slug}`} />
+          <TournamentList items={tournaments} href={(t) => tournamentHref(t)} />
         )}
       </section>
     </main>

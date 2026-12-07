@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateQueue } from "@/server/revalidate-tournament";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -16,19 +16,19 @@ interface MatchInput {
   version: number;
 }
 
-const refresh = (slug: string) => revalidatePath(`/t/${slug}/manage/queue`);
+const refresh = revalidateQueue;
 
 export async function callMatchAction({ slug, ...input }: MatchInput) {
   return runOperation(async () => {
     await callMatch(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }
 
 export async function uncallMatchAction({ slug, ...input }: MatchInput) {
   return runOperation(async () => {
     await uncallMatch(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }
 
@@ -38,6 +38,6 @@ export async function reportResultAction({
 }: MatchInput & { scoreA: number; scoreB: number }) {
   return runOperation(async () => {
     await reportResult(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }

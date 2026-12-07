@@ -41,9 +41,17 @@ export interface CreatedStaffInvite {
   token: string;
 }
 
+/** The Tournament an invite is for, with the slugs of its URL. */
+interface InvitedTournament {
+  id: string;
+  slug: string;
+  name: string;
+  eventSlug: string | null;
+}
+
 export interface AcceptedStaffInvite {
-  /** Where to send the User next: `/t/{slug}/manage`. */
-  tournament: { id: string; slug: string; name: string };
+  /** Where to send the User next: its `/manage` (`tournamentManageHref`); `eventSlug` is the Event it's in. */
+  tournament: InvitedTournament;
   /** The role the User holds in the Tournament now. */
   role: Role;
   /**
@@ -195,12 +203,10 @@ export async function acceptStaffInvite(
 }
 
 /** Like lockTournament, without a role check: the acting User isn't staff yet. */
-async function lockTournamentRow(
-  tx: Tx,
-  tournamentId: string,
-): Promise<{ id: string; slug: string; name: string } | undefined> {
-  const [tournament] = await tx.$queryRaw<{ id: string; slug: string; name: string }[]>`
-    SELECT id, slug, name FROM "Tournament"
-    WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
+async function lockTournamentRow(tx: Tx, tournamentId: string): Promise<InvitedTournament | undefined> {
+  const [tournament] = await tx.$queryRaw<InvitedTournament[]>`
+    SELECT t.id, t.slug, t.name, (SELECT e.slug FROM "Event" e WHERE e.id = t."eventId") AS "eventSlug"
+    FROM "Tournament" t
+    WHERE t.id = ${tournamentId} AND t."deletedAt" IS NULL FOR UPDATE OF t`;
   return tournament;
 }

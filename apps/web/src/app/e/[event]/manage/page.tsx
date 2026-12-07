@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { getDb } from "@/server/db";
 import { eventPage } from "@/server/event-page";
 import { requireEventStaffArea } from "@/server/event-staff-area";
+import { eventTournamentsSection } from "@/server/event-tournaments-section";
 import {
   deleteEventAction,
   saveEventBrandingAction,
@@ -17,13 +18,19 @@ import { EventPublishControl } from "./event-publish-control";
 import { EventReadOnlySettings } from "./readonly-settings";
 import { EventSettingsSection } from "./settings-section";
 import { EventStaffSection } from "./staff-section";
+import {
+  deleteEventTournamentAction,
+  moveTournamentInAction,
+  moveTournamentOutAction,
+} from "./tournaments-actions";
+import { TournamentsSection } from "./tournaments-section";
 
 export const metadata: Metadata = { title: "Manage Event" };
 
 // `/e/{event}/manage`: the Event dashboard (events spec §6.3). Event Admins can change everything;
-// Event Organizers see it read-only (spec §4): Settings and Staff, with Branding left out. Settings,
-// Branding and Staff so far: Tournaments and Players come with the issues that build them. Each
-// section saves on its own, and nothing here is live.
+// Event Organizers see it read-only (spec §4): Settings and Staff, with Branding and Tournaments left
+// out. Settings, Branding, Tournaments and Staff so far: Players comes with the issue that builds it.
+// Each section saves on its own, and nothing here is live.
 
 export default async function EventManagePage({ params }: PageProps<"/e/[event]/manage">) {
   const { event: slug } = await params;
@@ -45,6 +52,8 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
     );
   }
 
+  const tournaments = await eventTournamentsSection(getDb(), area.user.id, { eventId: event.eventId });
+
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
@@ -64,6 +73,15 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
       </Card>
       <EventSettingsSection event={event} action={saveEventSettingsAction} />
       <EventBrandingSection event={event} action={saveEventBrandingAction} />
+      <TournamentsSection
+        section={tournaments}
+        eventSlug={event.slug}
+        actions={{
+          moveIn: moveTournamentInAction,
+          moveOut: moveTournamentOutAction,
+          remove: deleteEventTournamentAction,
+        }}
+      />
       <EventStaffSection
         eventId={event.eventId}
         slug={event.slug}

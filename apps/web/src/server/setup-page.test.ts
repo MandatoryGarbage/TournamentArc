@@ -111,7 +111,6 @@ describe("saveSettingsAction", () => {
 
     const result = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: tournament.slug,
       format: "DOUBLE_ELIMINATION",
     });
 
@@ -119,7 +118,7 @@ describe("saveSettingsAction", () => {
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
     expect(page.format).toBe("DOUBLE_ELIMINATION");
     expect(page.checklist).toMatchObject({ stagesValid: true, blocked: [] });
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
   });
 
   it("a Format that blocks the Stages is refused and the checklist is unchanged", async () => {
@@ -135,7 +134,6 @@ describe("saveSettingsAction", () => {
 
     const result = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: tournament.slug,
       format: "SINGLE_ELIMINATION",
     });
 
@@ -151,7 +149,6 @@ describe("saveSettingsAction", () => {
 
     const renamed = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: tournament.slug,
       slug: `${tournament.slug}-new`,
     });
     expect(renamed).toMatchObject({ ok: true, value: { slug: `${tournament.slug}-new` } });
@@ -165,7 +162,6 @@ describe("saveSettingsAction", () => {
 
     const refused = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: `${tournament.slug}-new`,
       slug: `${tournament.slug}-again`,
     });
     expect(refused).toMatchObject({

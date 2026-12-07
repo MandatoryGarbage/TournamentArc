@@ -14,39 +14,45 @@ import {
   type UnpublishTournamentInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
+import { lockEvent, publishEventOfTournament } from "./event-operation";
 import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
-import { suggestTournamentSlug } from "./slugs";
+import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
 import { checkFormatChange } from "./stage-checks";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
  * the slug given, or else one suggested from its name (suggestTournamentSlug). A slug another
  * Tournament has is refused with SlugTakenError.
+ *
+ * With `eventId` it's created in that Event (docs/specs/events.md §2.5), Event Admin only
+ * (EventForbiddenError otherwise). Its slug has to be free within the Event, and it gets no Admin of
+ * its own: the Event's Admins count (spec §3.3).
  */
 export async function createTournament(
   db: Db,
   actingUserId: string,
   input: CreateTournamentInput,
 ): Promise<Tournament> {
-  const { name, slug, titleId, format, grandFinalsReset } = parseInput(createTournamentInput, input);
+  const { name, slug, titleId, format, grandFinalsReset, eventId } = parseInput(createTournamentInput, input);
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
-  return retryOnSlugConflict(db, slug, async () =>
+  return retryOnSlugConflict(db, slug, eventId ?? null, async () =>
     db.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id: actingUserId }, select: { id: true } });
       if (!user) throw new NotFoundError("User", actingUserId);
+      if (eventId) await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
       await requireTitle(tx, titleId);
-      if (slug) await requireFreeSlug(tx, slug);
+      if (slug) await requireFreeSlug(tx, slug, eventId ?? null);
 
       return tx.tournament.create({
         data: {
           name,
-          slug: slug ?? (await suggestTournamentSlug(tx, name)),
+          slug: slug ?? (await suggestTournamentSlug(tx, name, undefined, eventId ?? null)),
           titleId,
           format,
           grandFinalsReset,
-          roles: { create: { userId: actingUserId, role: "ADMIN" } },
+          ...(eventId ? { eventId } : { roles: { create: { userId: actingUserId, role: "ADMIN" } } }),
         },
       });
     }),
@@ -83,7 +89,7 @@ export async function editTournamentSettings(
   const displayOnly = (key: string) => key === "nameRoundsFrom";
   const draftOnly = Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
 
-  const result = await retryOnSlugConflict(db, settings.slug, async () =>
+  const result = await retryOnSlugConflict(db, settings.slug, await eventIdOf(db, tournamentId), async () =>
     db.$transaction(async (tx) => {
       const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
       if (draftOnly) requireDraft(locked);
@@ -91,7 +97,7 @@ export async function editTournamentSettings(
 
       const current = await tx.tournament.findUniqueOrThrow({
         where: { id: tournamentId },
-        select: { format: true, slug: true, published: true },
+        select: { format: true, slug: true, published: true, eventId: true },
       });
       const { format } = current;
       if (settings.slug !== undefined && settings.slug !== current.slug) {
@@ -101,7 +107,7 @@ export async function editTournamentSettings(
             "The slug can only be changed while the Tournament is Unpublished, so shared links don't break",
           );
         }
-        await requireFreeSlug(tx, settings.slug, tournamentId);
+        await requireFreeSlug(tx, settings.slug, current.eventId, tournamentId);
       }
       const stageCheck =
         settings.format && settings.format !== format
@@ -152,7 +158,10 @@ export async function publishTournament(
 
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
-    return tx.tournament.update({ where: { id: tournamentId }, data: { published: true } });
+    const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: { published: true } });
+    // A Tournament in an Event announces the Event too (docs/specs/events.md §2.3).
+    await publishEventOfTournament(tx, tournamentId);
+    return tournament;
   });
 }
 
@@ -205,10 +214,32 @@ export async function deleteTournament(
   });
 }
 
-async function requireFreeSlug(tx: Tx, slug: string, exceptTournamentId?: string): Promise<void> {
-  const holder = await tx.tournament.findUnique({ where: { slug }, select: { id: true } });
-  if (holder && holder.id !== exceptTournamentId) {
-    throw new SlugTakenError(slug, await suggestTournamentSlug(tx, slug));
+async function eventIdOf(db: Db, tournamentId: string): Promise<string | null> {
+  const tournament = await db.tournament.findUnique({
+    where: { id: tournamentId },
+    select: { eventId: true },
+  });
+  return tournament?.eventId ?? null;
+}
+
+/**
+ * Refuses a slug that's taken within the Event `eventId`, or among standalone Tournaments when it's
+ * `null`, or that a route of the Event uses (`manage`). Deleted Tournaments keep their slugs.
+ */
+export async function requireFreeSlug(
+  tx: Tx,
+  slug: string,
+  eventId: string | null,
+  exceptTournamentId?: string,
+): Promise<void> {
+  const holder = await tx.tournament.findFirst({
+    where: { ...slugScope(eventId), slug },
+    select: { id: true },
+  });
+  const reserved = isReservedTournamentSlug(eventId, slug);
+  if (reserved || (holder && holder.id !== exceptTournamentId)) {
+    const suggestion = await suggestTournamentSlug(tx, slug, exceptTournamentId, eventId);
+    throw new SlugTakenError(slug, suggestion, "Tournament", reserved);
   }
 }
 
@@ -220,6 +251,7 @@ async function requireFreeSlug(tx: Tx, slug: string, exceptTournamentId?: string
 async function retryOnSlugConflict<T>(
   db: Db,
   requested: string | undefined,
+  eventId: string | null,
   operation: () => Promise<T>,
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
@@ -227,18 +259,19 @@ async function retryOnSlugConflict<T>(
       return await operation();
     } catch (error) {
       if (!isSlugConflict(error) || attempt === 3) throw error;
-      if (requested !== undefined)
-        throw new SlugTakenError(requested, await suggestTournamentSlug(db, requested));
+      if (requested !== undefined) {
+        throw new SlugTakenError(requested, await suggestTournamentSlug(db, requested, undefined, eventId));
+      }
     }
   }
 }
 
+/** The unique indexes on a Tournament's slug, named as the migration creates them. */
 function isSlugConflict(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === "P2002" &&
-    // The unique index on the slug, named as the migration creates it.
-    error.message.includes("Tournament_slug_key")
+    (error.message.includes("Tournament_slug_key") || error.message.includes("Tournament_eventId_slug_key"))
   );
 }
 
