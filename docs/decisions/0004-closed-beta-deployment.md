@@ -1,6 +1,6 @@
 # 0004: Closed-beta deployment
 
-- **Status:** Accepted
+- **Status:** Accepted. Sign-up and releases revised by [ADR-0005](0005-open-beta.md) from v0.2.0
 - **Date:** 2026-12-04, revised 2026-12-05 after the first staging deploy
 
 ADR-0001 left hosting as "Railway or Fly.io first; later AWS". This record picks a host and sets out how
