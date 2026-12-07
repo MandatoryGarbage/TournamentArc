@@ -1,5 +1,5 @@
 import type { StageProblem } from "@tournamentarc/bracket-engine";
-import type { Match, Role } from "@tournamentarc/db";
+import type { EventStaffRole, Match, Role } from "@tournamentarc/db";
 
 /**
  * Every error an operation throws on purpose. Anything else is a bug or an infrastructure failure.
@@ -20,6 +20,7 @@ export class InvalidInputError extends OperationError {
 
 export type Entity =
   | "Tournament"
+  | "Event"
   | "Title"
   | "User"
   | "Player"
@@ -56,6 +57,22 @@ export class ForbiddenError extends OperationError {
   override name = "ForbiddenError";
   constructor(readonly required: Role) {
     super(required === "ADMIN" ? "Only an Admin can do this" : "Only an Organizer or Admin can do this");
+  }
+}
+
+/**
+ * The acting User doesn't hold the Event role the operation needs in this Event (docs/specs/events.md
+ * §2.5). Also thrown for an Event that doesn't exist, or one that's been deleted, so a User can't tell
+ * which Event ids exist.
+ */
+export class EventForbiddenError extends OperationError {
+  override name = "EventForbiddenError";
+  constructor(readonly required: EventStaffRole) {
+    super(
+      required === "EVENT_ADMIN"
+        ? "Only an Event Admin can do this"
+        : "Only an Event Organizer or Event Admin can do this",
+    );
   }
 }
 
@@ -103,7 +120,10 @@ export type Rule =
   | "SLUG_TAKEN"
   | "NOT_SITE_ADMIN"
   | "TITLE_EXISTS"
-  | "TOURNAMENT_PUBLISHED";
+  | "TOURNAMENT_PUBLISHED"
+  | "EVENT_PUBLISHED"
+  | "EVENT_HAS_PUBLISHED_TOURNAMENT"
+  | "EVENT_NOT_EMPTY";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -161,16 +181,18 @@ export class StageWarningsNotAcceptedError extends RuleViolationError {
 }
 
 /**
- * Another Tournament already has the slug (ui-core spec §4). `suggestion` is a free slug like it,
- * such as `weekly-2` for `weekly`, for the Admin to take or change.
+ * Another Tournament (ui-core spec §4), or another Event (events spec §2.1) when `entity` says so,
+ * already has the slug. `suggestion` is a free slug like it, such as `weekly-2` for `weekly`, for the
+ * Admin to take or change.
  */
 export class SlugTakenError extends RuleViolationError {
   override name = "SlugTakenError";
   constructor(
     readonly slug: string,
     readonly suggestion: string,
+    readonly entity: "Tournament" | "Event" = "Tournament",
   ) {
-    super("SLUG_TAKEN", `Another Tournament already has the slug "${slug}". Try "${suggestion}".`);
+    super("SLUG_TAKEN", `Another ${entity} already has the slug "${slug}". Try "${suggestion}".`);
   }
 }
 

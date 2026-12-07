@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   BracketSide,
+  Event,
   Format,
   Participant,
   Player,
@@ -12,6 +13,7 @@ import type {
 import type { MatchState } from "@tournamentarc/bracket-engine";
 import { RESERVED_STAGE_SLUGS, uniqueSlugs } from "@tournamentarc/shared";
 import { loadBracket, positionKey } from "../bracket-state";
+import { createEvent } from "../events";
 import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";
 import { defineStages } from "../stages";
@@ -95,6 +97,27 @@ export async function setUpSeeded(options: { format: Format; count: number; stag
     participantIds: participants.map((p) => p.id),
   });
   return { ...setup, participants, stageIds: stages.map((s) => s.id) };
+}
+
+export interface EventSetup {
+  event: Event;
+  /** Created the Event, so it's an Event Admin. */
+  admin: User;
+  /** A User with no role in the Event. */
+  outsider: User;
+}
+
+/** An Unpublished Event with one Event Admin, its creator, and no Tournaments. */
+export async function setUpEvent(): Promise<EventSetup> {
+  const [admin, outsider] = await Promise.all([createUser("Event Admin"), createUser("Outsider")]);
+  const event = await createEvent(db, admin.id, {
+    name: "Test Event",
+    slug: `test-event-${randomUUID()}`,
+    startDate: "2027-03-13",
+    endDate: "2027-03-14",
+    location: "Test Hall",
+  });
+  return { event, admin, outsider };
 }
 
 /** `side round.position: A v B (status)`, with Participants by Entry Name, in Bracket order. */

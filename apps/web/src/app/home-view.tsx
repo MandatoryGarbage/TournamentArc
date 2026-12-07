@@ -37,9 +37,14 @@ export function HomeView({ tournaments, mine }: HomePageData) {
             <h2 id="mine-heading" className="text-lg font-semibold">
               My Tournaments
             </h2>
-            <Link href="/new" className={buttonVariants({ size: "sm" })}>
-              Create Tournament
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link href="/new/event" className={buttonVariants({ size: "sm", variant: "outline" })}>
+                Create Event
+              </Link>
+              <Link href="/new" className={buttonVariants({ size: "sm" })}>
+                Create Tournament
+              </Link>
+            </div>
           </div>
           {mine.length === 0 ? (
             <p className="text-sm text-muted-foreground">

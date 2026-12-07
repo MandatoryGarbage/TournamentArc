@@ -1,0 +1,104 @@
+import type { EventStaffRole } from "@tournamentarc/db";
+import {
+  eventPageInput,
+  eventStatus,
+  formatDateOnly,
+  type EventPageInput,
+  type EventStatus,
+} from "@tournamentarc/shared";
+import { eventVisibleTo } from "./event-visibility";
+import { NotFoundError } from "./errors";
+import { parseInput, type Db } from "./operation";
+
+// The Event page read (docs/specs/events.md §6.2, item 1 and the start of item 2): what `/e/{event}`
+// draws from. The Players list, top 8s and live updates come with the issues after this one.
+
+/** A Published Tournament of the Event, as its card needs it so far. */
+export interface EventPageTournament {
+  tournamentId: string;
+  name: string;
+  /** Its URL is `/t/{slug}` until Tournaments move under `/e/{event}/…`. */
+  slug: string;
+}
+
+export interface EventPage {
+  eventId: string;
+  name: string;
+  slug: string;
+  /** `YYYY-MM-DD`: dates only, no times. */
+  startDate: string;
+  endDate: string | null;
+  location: string;
+  description: string | null;
+  published: boolean;
+  /** Worked out from its Tournaments, never stored (spec §2.4). */
+  status: EventStatus;
+  /** The viewer's Event role, or `null` (signed out, not Event staff, or only staff of a Tournament in it). */
+  viewerRole: EventStaffRole | null;
+  /** The Published Tournaments in the Event, oldest first. */
+  tournaments: EventPageTournament[];
+}
+
+/**
+ * Public. The Event page read, by Event slug, for `viewerId` (`null` when signed out).
+ *
+ * Throws NotFoundError when no Event has the slug, or when it's Unpublished and the viewer isn't
+ * staff of the Event or of one of its Tournaments: the same error either way, so an Unpublished
+ * Event's existence never leaks. Takes no lock.
+ */
+export async function eventPage(db: Db, viewerId: string | null, input: EventPageInput): Promise<EventPage> {
+  const { slug } = parseInput(eventPageInput, input);
+
+  const event = await db.event.findFirst({
+    where: { AND: [{ slug }, eventVisibleTo(viewerId)] },
+    include: {
+      roles: viewerId === null ? false : { where: { userId: viewerId }, select: { role: true } },
+      // Status counts every Tournament in the Event, Published or not (spec §2.4).
+      tournaments: {
+        where: { deletedAt: null },
+        select: { id: true, name: true, slug: true, status: true, published: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
+    },
+  });
+  if (!event) throw new NotFoundError("Event", slug);
+
+  return {
+    eventId: event.id,
+    name: event.name,
+    slug: event.slug,
+    startDate: formatDateOnly(event.startDate),
+    endDate: event.endDate && formatDateOnly(event.endDate),
+    location: event.location,
+    description: event.description,
+    published: event.published,
+    status: eventStatus(event.tournaments.map((t) => t.status)),
+    viewerRole: event.roles?.[0]?.role ?? null,
+    tournaments: event.tournaments
+      .filter((t) => t.published)
+      .map((t) => ({ tournamentId: t.id, name: t.name, slug: t.slug })),
+  };
+}
+
+/**
+ * The Event page read for a page request, which may or may not be signed in. Reads as a signed-out
+ * visitor first, and only asks who's signed in when that finds nothing: a Published Event's page
+ * never looks at the session (so it renders the same for everyone), and an Unpublished one is still
+ * shown to its staff. Throws NotFoundError, like `eventPage`.
+ *
+ * `viewerRole` is only filled in for an Unpublished Event (the only time it asks).
+ */
+export async function eventPageForVisitor(
+  db: Db,
+  currentUserId: () => Promise<string | null>,
+  input: EventPageInput,
+): Promise<EventPage> {
+  try {
+    return await eventPage(db, null, input);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+    const viewerId = await currentUserId();
+    if (viewerId === null) throw error;
+    return eventPage(db, viewerId, input);
+  }
+}

@@ -1,5 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import {
+  EventForbiddenError,
   ForbiddenError,
   InvalidInputError,
   NotFoundError,
@@ -53,6 +54,9 @@ export function toOperationFailure(error: OperationError): OperationFailure {
   if (error instanceof StaffInviteUnusableError) {
     return { kind: "StaffInviteUnusableError", reason: error.reason };
   }
+  if (error instanceof EventForbiddenError) {
+    return { kind: "EventForbiddenError", required: error.required };
+  }
   if (error instanceof ForbiddenError) return { kind: "ForbiddenError", required: error.required };
   if (error instanceof StaleMatchVersionError) {
     return { kind: "StaleMatchVersionError", matchId: error.matchId, currentVersion: error.currentVersion };
@@ -80,7 +84,13 @@ export function toOperationFailure(error: OperationError): OperationFailure {
     };
   }
   if (error instanceof SlugTakenError) {
-    return { kind: "SlugTakenError", rule: "SLUG_TAKEN", slug: error.slug, suggestion: error.suggestion };
+    return {
+      kind: "SlugTakenError",
+      rule: "SLUG_TAKEN",
+      slug: error.slug,
+      suggestion: error.suggestion,
+      entity: error.entity,
+    };
   }
   if (error instanceof TitleExistsError) {
     return { kind: "TitleExistsError", rule: "TITLE_EXISTS", title: error.title };

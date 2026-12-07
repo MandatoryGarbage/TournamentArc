@@ -23,8 +23,14 @@ describe("proxy", () => {
     ).toBe("/t/weekly/manage/bracket");
   });
 
+  it("does the same for an Event's dashboard", () => {
+    expect(forwarded("http://localhost:3000/e/monthly/manage")).toBe("/e/monthly/manage");
+    expect(forwarded("http://localhost:3000/e/monthly/sf6/manage/queue")).toBe("/e/monthly/sf6/manage/queue");
+  });
+
   it("doesn't pass a manage path for other pages", () => {
     expect(forwarded("http://localhost:3000/t/weekly")).toBeNull();
+    expect(forwarded("http://localhost:3000/e/monthly")).toBeNull();
   });
 
   it("runs on pages but not Next's static assets", () => {

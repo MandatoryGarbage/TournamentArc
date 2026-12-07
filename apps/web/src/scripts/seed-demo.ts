@@ -27,7 +27,9 @@ try {
   if (result.removed > 0) console.log(`Removed ${result.removed} previous demo Tournament(s).`);
   console.log("Created the demo Tournaments:");
   for (const t of result.tournaments) console.log(`  ${t.name.padEnd(28)} ${baseUrl}/t/${t.slug}`);
-  console.log(`Organizer of each: ${result.organizer.name} (placeholder, can't sign in).`);
+  console.log("Created the demo Events:");
+  for (const e of result.events) console.log(`  ${e.name.padEnd(28)} ${baseUrl}/e/${e.slug}`);
+  console.log(`Organizer of each Tournament: ${result.organizer.name} (placeholder, can't sign in).`);
   if (result.adminIsRealUser) {
     console.log(`Admin of each: ${result.admin.name} (${result.admin.id}).`);
   } else {

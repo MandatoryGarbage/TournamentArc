@@ -1,0 +1,35 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { buildEventMetadata } from "@/lib/metadata/event-og";
+import { getCurrentUser } from "@/server/auth";
+import { getDb } from "@/server/db";
+import { NotFoundError } from "@/server/errors";
+import { eventPage, eventPageForVisitor, type EventPage } from "@/server/event-page";
+import { EventView } from "./event-view";
+
+export async function generateMetadata({ params }: PageProps<"/e/[event]">): Promise<Metadata> {
+  const { event } = await params;
+  try {
+    // Anonymous, so an Unpublished or unknown Event gives no tags at all: the page itself 404s.
+    return buildEventMetadata(await eventPage(getDb(), null, { slug: event }));
+  } catch (error) {
+    if (error instanceof NotFoundError) return {};
+    throw error;
+  }
+}
+
+// The Event page (events spec §4, §6.2), signed in or not. An Unpublished Event is a 404 for everyone
+// who isn't staff of it or of one of its Tournaments: the read only looks at the session when the
+// signed-out read finds nothing, so a Published Event's page never depends on who's signed in.
+
+export default async function EventPageRoute({ params }: PageProps<"/e/[event]">) {
+  const { event: slug } = await params;
+  let page: EventPage;
+  try {
+    page = await eventPageForVisitor(getDb(), async () => (await getCurrentUser())?.id ?? null, { slug });
+  } catch (error) {
+    if (error instanceof NotFoundError) notFound();
+    throw error;
+  }
+  return <EventView page={page} />;
+}

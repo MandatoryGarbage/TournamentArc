@@ -1,5 +1,5 @@
 import type { StageProblem } from "@tournamentarc/bracket-engine";
-import type { Match, Role } from "@tournamentarc/db";
+import type { EventStaffRole, Match, Role } from "@tournamentarc/db";
 import type { Entity, Rule, StaffInviteUnusableReason } from "@/server/errors";
 
 /** Which check refused a report on this device. */
@@ -26,6 +26,7 @@ export type OperationFailure =
   | { kind: "NotFoundError"; entity: Entity; id: string }
   | { kind: "SignedOutError" }
   | { kind: "ForbiddenError"; required: Role }
+  | { kind: "EventForbiddenError"; required: EventStaffRole }
   | { kind: "StaleMatchVersionError"; matchId: string; currentVersion: number }
   | { kind: "RuleViolationError"; rule: Rule; message: string }
   | { kind: "WinnerChangeNotConfirmedError"; rule: "WINNER_CHANGE_NOT_CONFIRMED"; clears: Match[] }
@@ -36,7 +37,13 @@ export type OperationFailure =
       warnings: StageProblem[];
     }
   | { kind: "StageWarningsNotAcceptedError"; rule: "STAGE_WARNINGS_NOT_ACCEPTED"; warnings: StageProblem[] }
-  | { kind: "SlugTakenError"; rule: "SLUG_TAKEN"; slug: string; suggestion: string }
+  | {
+      kind: "SlugTakenError";
+      rule: "SLUG_TAKEN";
+      slug: string;
+      suggestion: string;
+      entity: "Tournament" | "Event";
+    }
   | { kind: "TitleExistsError"; rule: "TITLE_EXISTS"; title: { id: string; name: string } }
   | { kind: "StaffInviteUnusableError"; reason: StaffInviteUnusableReason }
   /** Anything that isn't an OperationError: a bug or an infrastructure failure, logged on the server. */

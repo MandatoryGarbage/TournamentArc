@@ -1,0 +1,104 @@
+import { screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { renderWithTheme } from "@/test/render";
+import { CreateEventForm } from "./create-event-form";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const ok = () => vi.fn(async () => ({ ok: true as const, value: { slug: "fgc-monthly-12" } }));
+
+describe("CreateEventForm", () => {
+  it("suggests the slug from the name until the slug is edited", async () => {
+    const { user } = renderWithTheme(<CreateEventForm action={ok()} />);
+    const name = screen.getByLabelText("Name");
+    const slug = screen.getByLabelText("Slug");
+
+    await user.type(name, "FGC Monthly #12");
+    expect(slug).toHaveValue("fgc-monthly-12");
+    expect(
+      screen.getByText("Its address will be /e/fgc-monthly-12. You can change it until you publish."),
+    ).toBeVisible();
+
+    await user.clear(slug);
+    await user.type(slug, "my-own");
+    await user.type(name, " Finals");
+    expect(slug).toHaveValue("my-own");
+  });
+
+  it("needs a name, a start date and a location before it can be created", async () => {
+    const { user } = renderWithTheme(<CreateEventForm action={ok()} />);
+    const create = screen.getByRole("button", { name: "Create Event" });
+    expect(create).toBeDisabled();
+
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    expect(create).toBeDisabled();
+
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    expect(create).toBeEnabled();
+  });
+
+  it("creates the Event and opens its dashboard", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly 12");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText(/End date/), "2027-03-14");
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    await user.type(screen.getByLabelText(/Description/), "Bring a setup.");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+
+    expect(action).toHaveBeenCalledWith({
+      name: "FGC Monthly 12",
+      slug: "fgc-monthly-12",
+      startDate: "2027-03-13",
+      endDate: "2027-03-14",
+      location: "Community Hall",
+      description: "Bring a setup.",
+    });
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/e/fgc-monthly-12/manage"));
+  });
+
+  it("leaves the end date and description out when they're empty", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+
+    await user.type(screen.getByLabelText("Name"), "One Day");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Hall");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+
+    expect(action).toHaveBeenCalledWith({
+      name: "One Day",
+      slug: "one-day",
+      startDate: "2027-03-13",
+      location: "Hall",
+    });
+  });
+
+  it("offers a free slug when the one given is taken, and keeps what was typed", async () => {
+    const action = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "SlugTakenError" as const,
+        rule: "SLUG_TAKEN" as const,
+        slug: "one-day",
+        suggestion: "one-day-2",
+        entity: "Event" as const,
+      },
+    }));
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+    await user.type(screen.getByLabelText("Name"), "One Day");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Hall");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent('Another Event already uses "one-day"');
+    expect(screen.getByLabelText("Location")).toHaveValue("Hall");
+    await user.click(screen.getByRole("button", { name: 'Use "one-day-2"' }));
+    expect(screen.getByLabelText("Slug")).toHaveValue("one-day-2");
+    expect(push).not.toHaveBeenCalledWith(expect.stringContaining("one-day"));
+  });
+});
