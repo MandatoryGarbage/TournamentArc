@@ -18,6 +18,7 @@ const event: EventPage = {
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],
+  players: [],
 };
 
 const saveOk = () => vi.fn(async () => ({ ok: true as const, value: { slug: "fgc-monthly" } }));

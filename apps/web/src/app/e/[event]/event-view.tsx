@@ -5,11 +5,12 @@ import { eventStatusNames, formatEventDates } from "@/lib/events/format";
 import { eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
 import type { EventPage } from "@/server/event-page";
+import { PlayersList } from "./players-list";
 
 const tournamentStatusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
 
 /**
- * The Event page (events spec §6.2): the header, then the Tournaments. Players, Placements and
+ * The Event page (events spec §6.2): the header, the Tournaments, then the Players. Top 8s and
  * Register come with later issues. Plain data in, so tests render it with fixtures.
  */
 export function EventView({ page }: { page: EventPage }) {
@@ -72,6 +73,17 @@ export function EventView({ page }: { page: EventPage }) {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="event-players-heading" className="flex flex-col gap-3">
+        <h2 id="event-players-heading" className="text-lg font-semibold text-event-accent">
+          Players
+        </h2>
+        {page.players.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No Players have entered yet.</p>
+        ) : (
+          <PlayersList players={page.players} />
         )}
       </section>
     </main>

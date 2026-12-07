@@ -33,8 +33,8 @@ export interface EventTournamentsSection {
   /** Every Tournament in the Event, Published or not, oldest first. */
   tournaments: EventTournamentRow[];
   movableIn: MovableTournament[];
-  /** The Event's Admins, for choosing who stays on as Admin of a Tournament moved out. */
-  eventAdmins: { userId: string; name: string }[];
+  /** The Event's Admins, each once, for choosing who stays on as Admin of a Tournament moved out. `you` marks the acting User. */
+  eventAdmins: { userId: string; name: string; you: boolean }[];
 }
 
 /**
@@ -95,6 +95,6 @@ export async function eventTournamentsSection(
       hasOwnAdmin: t.roles.length > 0,
     })),
     movableIn: movable.map((t) => ({ tournamentId: t.id, name: t.name, slug: t.slug })),
-    eventAdmins: admins.map((a) => ({ userId: a.userId, name: a.user.name })),
+    eventAdmins: admins.map((a) => ({ userId: a.userId, name: a.user.name, you: a.userId === actingUserId })),
   };
 }

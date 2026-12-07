@@ -237,10 +237,10 @@ function MoveOut({
               value={adminUserId}
               onChange={(e) => setAdminUserId(e.target.value)}
             >
-              <option value="">Me</option>
               {section.eventAdmins.map((a) => (
-                <option key={a.userId} value={a.userId}>
-                  {a.name}
+                // The acting User is the default, so they're the empty value; each Admin is listed once.
+                <option key={a.userId} value={a.you ? "" : a.userId}>
+                  {a.you ? `${a.name} (you)` : a.name}
                 </option>
               ))}
             </select>

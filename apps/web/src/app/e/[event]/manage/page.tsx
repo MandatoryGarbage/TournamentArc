@@ -4,6 +4,7 @@ import { eventStatusNames } from "@/lib/events/format";
 import { Badge } from "@/components/ui/badge";
 import { getDb } from "@/server/db";
 import { eventPage } from "@/server/event-page";
+import { eventPlayersSection } from "@/server/event-players";
 import { requireEventStaffArea } from "@/server/event-staff-area";
 import { eventTournamentsSection } from "@/server/event-tournaments-section";
 import {
@@ -15,6 +16,7 @@ import {
 import { EventBrandingSection } from "./branding-section";
 import { DeleteEvent } from "./delete-event";
 import { EventPublishControl } from "./event-publish-control";
+import { PlayersSection } from "./players-section";
 import { EventReadOnlySettings } from "./readonly-settings";
 import { EventSettingsSection } from "./settings-section";
 import { EventStaffSection } from "./staff-section";
@@ -29,13 +31,15 @@ export const metadata: Metadata = { title: "Manage Event" };
 
 // `/e/{event}/manage`: the Event dashboard (events spec §6.3). Event Admins can change everything;
 // Event Organizers see it read-only (spec §4): Settings and Staff, with Branding and Tournaments left
-// out. Settings, Branding, Tournaments and Staff so far: Players comes with the issue that builds it.
+// out. Players (Registrations) is read-only for both roles.
 // Each section saves on its own, and nothing here is live.
 
 export default async function EventManagePage({ params }: PageProps<"/e/[event]/manage">) {
   const { event: slug } = await params;
   const area = await requireEventStaffArea(slug);
   const event = await eventPage(getDb(), area.user.id, { slug });
+
+  const { players } = await eventPlayersSection(getDb(), area.user.id, { eventId: event.eventId });
 
   if (area.role !== "EVENT_ADMIN") {
     return (
@@ -48,6 +52,7 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
           role={area.role}
           currentUserId={area.user.id}
         />
+        <PlayersSection players={players} />
       </div>
     );
   }
@@ -88,6 +93,7 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
         role={area.role}
         currentUserId={area.user.id}
       />
+      <PlayersSection players={players} />
       <DeleteEvent
         eventId={event.eventId}
         name={event.name}

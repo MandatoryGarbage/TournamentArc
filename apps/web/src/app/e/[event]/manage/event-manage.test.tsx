@@ -24,6 +24,7 @@ const event: EventPage = {
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],
+  players: [],
 };
 
 describe("EventSettingsSection", () => {

@@ -6,6 +6,7 @@ import {
   type MoveTournamentOutOfEventInput,
 } from "@tournamentarc/shared";
 import { eventRoleOf, lockEvent } from "./event-operation";
+import { syncRegistrationsOfTournament } from "./event-registrations";
 import { RuleViolationError, SlugTakenError } from "./errors";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
@@ -49,7 +50,13 @@ export async function moveTournamentIntoEvent(
 
     const wanted = slug ?? current.slug;
     await requireSlugFreeIn(tx, wanted, eventId, tournamentId);
-    return tx.tournament.update({ where: { id: tournamentId }, data: { eventId, slug: wanted } });
+    const moved = await tx.tournament.update({
+      where: { id: tournamentId },
+      data: { eventId, slug: wanted },
+    });
+    // Each Participant's Player gets a Registration, or this Tournament added to theirs (spec §5.3).
+    await syncRegistrationsOfTournament(tx, eventId, tournamentId);
+    return moved;
   });
 }
 
@@ -102,7 +109,13 @@ export async function moveTournamentOutOfEvent(
         update: { role: "ADMIN" },
       });
     }
-    return tx.tournament.update({ where: { id: tournamentId }, data: { eventId: null, slug: wanted } });
+    const moved = await tx.tournament.update({
+      where: { id: tournamentId },
+      data: { eventId: null, slug: wanted },
+    });
+    // It leaves every Registration of the Event, and its Participants stay as they are (spec §5.3).
+    await syncRegistrationsOfTournament(tx, current.eventId, tournamentId);
+    return moved;
   });
 }
 

@@ -138,6 +138,10 @@ export type MoveTournamentOutOfEventInput = z.input<typeof moveTournamentOutOfEv
 export const eventTournamentsSectionInput = z.object({ eventId: id });
 export type EventTournamentsSectionInput = z.input<typeof eventTournamentsSectionInput>;
 
+/** The Players section of the Event dashboard (spec §6.3), by the Event's id. */
+export const eventPlayersSectionInput = z.object({ eventId: id });
+export type EventPlayersSectionInput = z.input<typeof eventPlayersSectionInput>;
+
 /** An Event's status (spec §2.4). Never stored: see `eventStatus`. */
 export type EventStatus = "UPCOMING" | "IN_PROGRESS" | "COMPLETED";
 

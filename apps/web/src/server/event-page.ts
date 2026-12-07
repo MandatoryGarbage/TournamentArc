@@ -6,12 +6,13 @@ import {
   type EventPageInput,
   type EventStatus,
 } from "@tournamentarc/shared";
+import { eventPlayers, type EventPlayer } from "./event-players";
 import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
 
 // The Event page read (docs/specs/events.md §6.2, item 1 and the start of item 2): what `/e/{event}`
-// draws from. The Players list, top 8s and live updates come with the issues after this one.
+// draws from. The top 8s and live updates come with the issues after this one.
 
 /** A Published Tournament of the Event, as its card needs it so far. */
 export interface EventPageTournament {
@@ -44,6 +45,8 @@ export interface EventPage {
   viewerRole: EventStaffRole | null;
   /** The Published Tournaments in the Event, oldest first. On an Unpublished Event, someone who is staff of only some of its Tournaments gets just those. */
   tournaments: EventPageTournament[];
+  /** One per Registration, by name, with the Tournaments shown above that they entered (spec §6.2 item 3). */
+  players: EventPlayer[];
 }
 
 /**
@@ -87,6 +90,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     ? event.tournaments.filter((t) => (t.roles?.length ?? 0) > 0)
     : event.tournaments.filter((t) => t.published);
 
+  const players = await eventPlayers(db, event.id, { id: { in: shown.map((t) => t.id) } });
+
   return {
     eventId: event.id,
     name: event.name,
@@ -109,6 +114,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       status: t.status,
       participantCount: t._count.participants,
     })),
+    players,
   };
 }
 

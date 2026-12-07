@@ -18,6 +18,7 @@ const page: EventPage = {
   status: "UPCOMING",
   viewerRole: null,
   tournaments: [],
+  players: [],
 };
 
 describe("EventView", () => {
@@ -73,5 +74,40 @@ describe("EventView", () => {
     expect(screen.getByRole("link", { name: /^SF6/ })).toHaveAttribute("href", "/e/fgc-monthly-12/sf6");
     expect(screen.getByText("12 Participants")).toBeVisible();
     expect(screen.queryByText(/No Tournaments/)).toBeNull();
+  });
+
+  it("says so when no Players have entered", () => {
+    renderWithTheme(<EventView page={page} />);
+
+    expect(screen.getByRole("heading", { name: "Players" })).toBeVisible();
+    expect(screen.getByText("No Players have entered yet.")).toBeVisible();
+  });
+
+  it("lists a row per Player with each Tournament, and the Placement once it's known", () => {
+    const entry = { slug: "x", published: true, entryName: "Alex" };
+    renderWithTheme(
+      <EventView
+        page={{
+          ...page,
+          players: [
+            {
+              playerId: "p1",
+              name: "Alex",
+              hasAccount: false,
+              entries: [
+                { ...entry, tournamentId: "t1", tournamentName: "SF6", placement: 3 },
+                { ...entry, tournamentId: "t2", tournamentName: "Tekken", placement: 9 },
+                { ...entry, tournamentId: "t3", tournamentName: "Smash", placement: null },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    const row = screen.getByText("Alex").closest("li")!;
+    expect(row).toHaveTextContent("Alex: 3rd in SF6, 9th in Tekken, Smash");
+    // The public list never marks Unpublished Tournaments or accounts.
+    expect(screen.queryByText("No account")).toBeNull();
   });
 });
