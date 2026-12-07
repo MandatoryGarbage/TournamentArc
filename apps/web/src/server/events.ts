@@ -13,6 +13,7 @@ import {
   type PublishEventInput,
   type UnpublishEventInput,
 } from "@tournamentarc/shared";
+import { requireUnderCreationLimit } from "./creation-limit";
 import { lockEvent } from "./event-operation";
 import { suggestEventSlug } from "./event-slugs";
 import { InvalidInputError, NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
@@ -24,8 +25,16 @@ import { parseInput, type Db, type Tx } from "./operation";
  * Any User can create an Event. The creator becomes its first Event Admin, stored as an EventRole.
  * It starts Unpublished, with the slug given, or else one suggested from its name
  * (suggestEventSlug). A slug another Event has is refused with SlugTakenError.
+ *
+ * It counts toward the creator's daily limit of Tournaments and Events (requireUnderCreationLimit):
+ * past it, RuleViolationError CREATION_LIMIT_REACHED. `limit` is for tests.
  */
-export async function createEvent(db: Db, actingUserId: string, input: CreateEventInput): Promise<Event> {
+export async function createEvent(
+  db: Db,
+  actingUserId: string,
+  input: CreateEventInput,
+  limit?: number,
+): Promise<Event> {
   const { name, slug, startDate, endDate, location, description } = parseInput(createEventInput, input);
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
@@ -33,6 +42,7 @@ export async function createEvent(db: Db, actingUserId: string, input: CreateEve
     db.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id: actingUserId }, select: { id: true } });
       if (!user) throw new NotFoundError("User", actingUserId);
+      await requireUnderCreationLimit(tx, actingUserId, limit);
       if (slug) await requireFreeSlug(tx, slug);
 
       return tx.event.create({
@@ -43,6 +53,7 @@ export async function createEvent(db: Db, actingUserId: string, input: CreateEve
           endDate: endDate ? dateOnly(endDate) : null,
           location,
           description: description || null,
+          createdById: actingUserId,
           roles: { create: { userId: actingUserId, role: "EVENT_ADMIN" } },
         },
       });

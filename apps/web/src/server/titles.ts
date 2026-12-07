@@ -29,7 +29,7 @@ export function siteAdminDiscordIds(env: Record<string, string | undefined> = pr
  * in the environment (`SITE_ADMIN_DISCORD_IDS`), since Discord is the only way to sign in.
  */
 export async function isSiteAdmin(
-  db: Db,
+  db: Db | Tx,
   userId: string,
   adminDiscordIds: readonly string[] = siteAdminDiscordIds(),
 ): Promise<boolean> {
