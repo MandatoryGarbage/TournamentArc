@@ -8,12 +8,12 @@ covered yet.
 
 Railway project `tournamentarc`, environment `staging`, four services:
 
-| Service  | Source                                   | Notes                                      |
-| -------- | ---------------------------------------- | ------------------------------------------ |
-| web      | `apps/web/Dockerfile`, `railway up`      | pre-deploy migration, health `/api/health` |
-| realtime | `apps/realtime/Dockerfile`, `railway up` | health `/health`                           |
-| Postgres | Railway template (postgres-ssl:18)       | volume, private network only               |
-| Redis    | Railway template (redis:8.2)             | volume, private network only               |
+| Service  | Source                                                          | Notes                                      |
+| -------- | --------------------------------------------------------------- | ------------------------------------------ |
+| web      | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | pre-deploy migration, health `/api/health` |
+| realtime | `apps/realtime/Dockerfile`, built by Railway from GitHub `main` | health `/health`                           |
+| Postgres | Railway template (postgres-ssl:18)                              | volume, private network only               |
+| Redis    | Railway template (redis:8.2)                                    | volume, private network only               |
 
 The build context is the repo root for both Dockerfiles.
 
@@ -68,7 +68,7 @@ The build context is the repo root for both Dockerfiles.
    then `seedTitles`, which skips Titles that already exist. It exits non-zero if either step fails, so Railway stops
    the deploy, and a second run changes nothing.
 
-5. Deploy each service from the repo root: `railway up -s web -d` and `railway up -s realtime -d`.
+5. The first deploys were `railway up -s web -d` and `railway up -s realtime -d` from the repo root. Staging now deploys from GitHub (see "Releasing, rolling back and migrations").
 
 ## Custom domain (staging)
 
@@ -165,46 +165,66 @@ the production environment. Creating the monitor account is part of provisioning
 
 ## Releasing, rolling back and migrations (#140)
 
-Two workflows do the releasing. Neither builds on Railway: the images come from GitHub Container Registry.
+Staging and production are deployed differently (ADR-0004, "Staging deploys from GitHub").
 
-- `.github/workflows/deploy.yml` runs when CI passes on a push to `main`. It builds `apps/web` and
-  `apps/realtime` once, pushes `ghcr.io/mandatorygarbage/tournamentarc-web:<sha>` and `…-realtime:<sha>` using
-  the run's `GITHUB_TOKEN`, then releases them to staging and smoke-checks `/api/health`, `/health` and the home page.
-- `.github/workflows/promote.yml` is run by hand (Actions → Promote to production → Run workflow) with the full
-  commit sha. It waits for approval on the `production` GitHub environment, then releases the images that
-  already exist for that sha and smoke-checks production. Nothing is rebuilt, so production runs what staging ran.
+- **Staging** is built and deployed by Railway itself, from `main`. The `web` and `realtime` services in the
+  `staging` environment are connected to this repo with **Wait for CI** on, so Railway starts a deployment only
+  after every GitHub check on the commit has passed. No workflow touches staging. Railway switches traffic only
+  once the pre-deploy migration and the health checks (`/api/health`, `/health`) pass, and it posts the result on
+  the commit as the statuses `tournamentarc - web` and `tournamentarc - realtime` (for example "Skipped - CI check
+  suite failed").
 
-Both use `.github/actions/railway-release`, which for each of `web` and `realtime` runs
-`railway environment edit --service-config <service> source.image <image>:<sha>`, waits until Railway reports
-the new deployment as `SUCCESS` (so the smoke check can't pass against the old release), then runs the checks.
-The web service's pre-deploy command runs the migrations before the new release takes traffic.
+  Wait for CI counts **every** GitHub Actions check on the commit, including `deploy.yml`'s `build` jobs, which run
+  after CI. So a failed image build also keeps staging back, and no workflow may wait for Railway's staging deploy
+  while running on the same commit: Railway would be waiting for that job, and the job for Railway.
+
+- **Production** never deploys by itself. `deploy.yml`'s `build` job builds `apps/web` and `apps/realtime` once per
+  commit and pushes `ghcr.io/mandatorygarbage/tournamentarc-web:<sha>` and `…-realtime:<sha>` using the run's
+  `GITHUB_TOKEN`. `.github/workflows/promote.yml` is run by hand (Actions → Promote to production → Run workflow)
+  with the full commit sha. It waits for approval on the `production` GitHub environment, then releases those
+  images with `.github/actions/railway-release` and smoke-checks production. The production services must have no
+  repo connected, so nothing else deploys them.
+
+Production therefore runs the GHCR image of a commit, while staging ran Railway's own build of the same commit
+from the same Dockerfiles. They match unless something differs at build time.
+
+`railway-release` is not working yet: its `railway environment edit --service-config <service> source.image …`
+answers "No changes to apply" without changing anything (the same thing happened when staging was first set up,
+see "Things that turned out differently"), so it has to set the image another way before production can be
+promoted.
+
+The web service's pre-deploy command runs the migrations before the new release takes traffic, in both
+environments.
 
 ### Setup the workflows need
 
-| Where                           | What                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| GitHub environment `staging`    | Secret `RAILWAY_TOKEN_STAGING`, a Railway project token for the `staging` environment     |
-| GitHub environment `production` | Secret `RAILWAY_TOKEN_PRODUCTION`, and **required reviewers** so a run waits for approval |
-| Either environment (optional)   | Variables `*_WEB_URL` and `*_REALTIME_URL` to override the addresses in ADR-0004          |
-| Railway `web` and `realtime`    | Source set to an image (see below)                                                        |
+| Where                                | What                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| GitHub environment `production`      | Secret `RAILWAY_TOKEN_PRODUCTION`, and **required reviewers** so a run waits for approval                     |
+| GitHub environment `production`      | Variables `PRODUCTION_WEB_URL` and `PRODUCTION_REALTIME_URL` (optional) to override the addresses in ADR-0004 |
+| Railway staging `web` and `realtime` | Source: this GitHub repo, branch `main`, root directory the repo root, **Wait for CI** on                     |
+| Railway production services          | Source set to an image, no repo connected (see below)                                                         |
 
-If a token secret is missing, the job finishes green after a notice and deploys nothing.
+If the token secret is missing, the promote job finishes green after a notice and deploys nothing.
 
-GHCR packages start private. Railway has to pull them, so either give the services registry credentials (a
-GitHub token with `read:packages`; Railway documents private images as a Pro-plan feature) or make the two
-packages public. The images hold no secrets: everything environment-specific is read at run time.
+GHCR packages start private. Railway has to pull them in production, so either give the services registry
+credentials (a GitHub token with `read:packages`; Railway documents private images as a Pro-plan feature) or make
+the two packages public. The images hold no secrets: everything environment-specific is read at run time.
 
 ### Releasing
 
-Merge to `main`. When CI is green, `Deploy` builds, releases to staging and smoke-checks it. Look at the
-staging site if the change needs eyes, then run `Promote to production` with that commit's sha (the `Deploy`
-run's title shows it). Approve the run when the environment asks.
+Merge to `main`. Railway deploys staging once every check on the commit is green; the commit's
+`tournamentarc - web` and `tournamentarc - realtime` statuses on GitHub say how it went. Look at the staging site
+if the change needs eyes, then run `Promote to production` with that commit's sha (the `Deploy` run's title shows
+it). Approve the run when the environment asks.
 
 ### Rolling back
 
 Run `Promote to production` again with an earlier sha. The images are kept in GHCR, so this redeploys exactly
 what ran before. Migrations don't roll back, which is why the rule below matters: the old release has to work
 against the newer schema.
+
+On staging, redeploy an earlier deployment from the service's Deployments tab in Railway.
 
 ### Writing migrations (expand, then contract)
 

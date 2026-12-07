@@ -48,7 +48,7 @@ runs:
         set -euo pipefail
         # Runs one Railway command with no terminal input and keeps its output, so a failure says which
         # command it was and what the CLI printed (it otherwise only reports "error decoding response
-        # body"). The output goes to a file, not the log, because it is only shown on failure.
+        # body"). The output is kept in a file so the next command can read it with jq.
         railway_run() {
           local label=$1 out="$RUNNER_TEMP/railway-out.txt"; shift
           if ! railway "$@" </dev/null >"$out" 2>&1; then
@@ -96,24 +96,7 @@ runs:
           done
         done
 
-    - name: Smoke check
-      shell: bash
-      env:
-        WEB_URL: ${{ inputs.web-url }}
-        REALTIME_URL: ${{ inputs.realtime-url }}
-      run: |
-        set -euo pipefail
-        check() {
-          local url=$1 code=000
-          for attempt in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)
-            echo "$url -> $code (attempt $attempt)"
-            [ "$code" = 200 ] && return 0
-            sleep 5
-          done
-          echo "::error::$url did not return 200 (last: $code)"
-          return 1
-        }
-        check "$WEB_URL/api/health"
-        check "$REALTIME_URL/health"
-        check "$WEB_URL/"
+    - uses: ./.github/actions/smoke-check
+      with:
+        web-url: ${{ inputs.web-url }}
+        realtime-url: ${{ inputs.realtime-url }}

@@ -1,7 +1,8 @@
 name: Deploy
 
-# Images are built once per commit on main, deployed to staging, and later promoted to production by hand
-# (promote.yml) without rebuilding. See docs/deployment.md.
+# Builds one image per app for each commit on main whose CI passed and pushes it to GHCR. Production is promoted
+# from those images by hand (promote.yml). Staging is not deployed here: Railway builds it from main itself, and
+# its Wait for CI counts these jobs too, so a failed build also holds staging back. See docs/deployment.md.
 
 on:
   workflow_run:
@@ -9,7 +10,7 @@ on:
     types: [completed]
     branches: [main]
 
-# One release at a time. A newer merge waits instead of cancelling a deploy half way through.
+# One run at a time. A newer merge waits instead of cancelling a build half way through.
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
@@ -49,36 +50,3 @@ jobs:
           tags: ghcr.io/mandatorygarbage/tournamentarc-${{ matrix.app }}:${{ github.event.workflow_run.head_sha }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,scope=${{ matrix.app }},mode=max
-
-  staging:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: staging
-      url: ${{ vars.STAGING_WEB_URL || 'https://staging.tournament-arc.games' }}
-    steps:
-      - name: Check for the Railway token
-        id: token
-        env:
-          RAILWAY_TOKEN_STAGING: ${{ secrets.RAILWAY_TOKEN_STAGING }}
-        run: |
-          if [ -z "$RAILWAY_TOKEN_STAGING" ]; then
-            echo "::notice::RAILWAY_TOKEN_STAGING is not set in the staging environment, so nothing was deployed."
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v5
-        if: steps.token.outputs.present == 'true'
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-
-      - uses: ./.github/actions/railway-release
-        if: steps.token.outputs.present == 'true'
-        with:
-          sha: ${{ github.event.workflow_run.head_sha }}
-          token: ${{ secrets.RAILWAY_TOKEN_STAGING }}
-          environment: staging
-          web-url: ${{ vars.STAGING_WEB_URL || 'https://staging.tournament-arc.games' }}
-          realtime-url: ${{ vars.STAGING_REALTIME_URL || 'https://live.staging.tournament-arc.games' }}
