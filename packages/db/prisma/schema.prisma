@@ -98,6 +98,9 @@ model User {
   tournamentRoles TournamentRole[]
   eventRoles      EventRole[]
 
+  createdTournaments Tournament[] @relation("TournamentCreator")
+  createdEvents      Event[]      @relation("EventCreator")
+
   startedStages   Stage[]       @relation("StageStartedBy")
   tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
   reportedMatches Match[]       @relation("MatchReportedBy")
@@ -175,7 +178,7 @@ model Player {
   userId    String?
   createdAt DateTime @default(now())
 
-  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   participants  Participant[]
   registrations Registration[]
 
@@ -227,6 +230,10 @@ model Tournament {
   /// from an Admin's delete when it's undone by hand (clear both). Not a relation: it must survive
   /// the User's account being removed.
   takenDownById    String?
+  /// The User who created it, for the daily creation limit (ADR-0005). Staff roles change, so who
+  /// created it can't be read from them later. Null if the User was deleted, and for rows that
+  /// predate it with no staff to attribute them to.
+  createdById      String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -235,6 +242,7 @@ model Tournament {
 
   title        Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
   event        Event?           @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  createdBy    User?            @relation("TournamentCreator", fields: [createdById], references: [id], onDelete: SetNull)
   roles        TournamentRole[]
   staffInvites StaffInvite[]
   participants Participant[]
@@ -244,42 +252,48 @@ model Tournament {
   @@unique([eventId, slug])
   @@index([titleId])
   @@index([eventId])
+  @@index([createdById, createdAt])
 }
 
 /// A collection of Tournaments run together (docs/specs/events.md §2). Its status (Upcoming, In
 /// Progress, Completed) is never stored: it's worked out from its Tournaments (`eventStatus`).
 model Event {
-  id          String    @id @default(cuid())
-  name        String
+  id            String    @id @default(cuid())
+  name          String
   /// Its URL, `/e/{slug}`: lowercase letters, digits and single hyphens. Unique among Events, and
   /// editable only while Unpublished, so shared links never break.
-  slug        String    @unique
+  slug          String    @unique
   /// Dates only, no times (spec §2.1).
-  startDate   DateTime  @db.Date
+  startDate     DateTime  @db.Date
   /// Optional, for Events that last a weekend. Never before `startDate` (a CHECK constraint).
-  endDate     DateTime? @db.Date
+  endDate       DateTime? @db.Date
   /// Free text.
-  location    String
-  description String?
+  location      String
+  description   String?
   /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
-  published   Boolean   @default(false)
+  published     Boolean   @default(false)
   /// Branding (spec §2.2), applied to public pages only: `#rrggbb`, lowercase, or null for the
   /// default look.
-  mainColor   String?
-  accentColor String?
+  mainColor     String?
+  accentColor   String?
   /// Soft delete, like Tournament's: set when an Event Admin deletes an Unpublished, empty Event. The
   /// row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
-  deletedAt   DateTime?
+  deletedAt     DateTime?
   /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
   /// User's id. See Tournament.takenDownById.
   takenDownById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  /// The User who created it, for the daily creation limit (ADR-0005). See Tournament.createdById.
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  roles        EventRole[]
+  createdBy     User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  roles         EventRole[]
   tournaments   Tournament[]
   staffInvites  EventStaffInvite[]
   registrations Registration[]
+
+  @@index([createdById, createdAt])
 }
 
 /// One Player's entry into an Event (docs/specs/events.md §5). The Tournaments it covers are not

@@ -13,6 +13,7 @@ import {
   type PublishTournamentInput,
   type UnpublishTournamentInput,
 } from "@tournamentarc/shared";
+import { requireUnderCreationLimit } from "./creation-limit";
 import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
 import { lockEvent, publishEventOfTournament } from "./event-operation";
 import { syncRegistrationsOfTournament } from "./event-registrations";
@@ -29,11 +30,15 @@ import { checkFormatChange } from "./stage-checks";
  * With `eventId` it's created in that Event (docs/specs/events.md §2.5), Event Admin only
  * (EventForbiddenError otherwise). Its slug has to be free within the Event, and it gets no Admin of
  * its own: the Event's Admins count (spec §3.3).
+ *
+ * It counts toward the creator's daily limit of Tournaments and Events (requireUnderCreationLimit):
+ * past it, RuleViolationError CREATION_LIMIT_REACHED. `limit` is for tests.
  */
 export async function createTournament(
   db: Db,
   actingUserId: string,
   input: CreateTournamentInput,
+  limit?: number,
 ): Promise<Tournament> {
   const { name, slug, titleId, format, grandFinalsReset, eventId } = parseInput(createTournamentInput, input);
 
@@ -42,6 +47,7 @@ export async function createTournament(
     db.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id: actingUserId }, select: { id: true } });
       if (!user) throw new NotFoundError("User", actingUserId);
+      await requireUnderCreationLimit(tx, actingUserId, limit);
       if (eventId) await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
       await requireTitle(tx, titleId);
       if (slug) await requireFreeSlug(tx, slug, eventId ?? null);
@@ -53,6 +59,7 @@ export async function createTournament(
           titleId,
           format,
           grandFinalsReset,
+          createdById: actingUserId,
           ...(eventId ? { eventId } : { roles: { create: { userId: actingUserId, role: "ADMIN" } } }),
         },
       });
