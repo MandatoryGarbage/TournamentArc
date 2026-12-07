@@ -329,3 +329,90 @@ a dump to the bucket, a run older than 14 days was pruned, and failures (unreach
 credentials) exited 1 and posted to a stand-in Sentry endpoint. The dump was restored into an empty Postgres
 with the commands above and the web app on it showed the same Tournaments. Not yet checked against Railway,
 real object storage or Sentry.
+
+## Deleting a User's account (#186)
+
+During the beta an account is deleted by hand, on request (ADR-0005, "Accounts and data"). Brackets can't lose
+people, so the User's Player **stays but is unlinked**. Everything else about the person goes.
+
+### What happens to what
+
+| Data                                                                  | Result                                               |
+| --------------------------------------------------------------------- | ---------------------------------------------------- |
+| The User (name, email and avatar from Discord)                        | Deleted                                              |
+| Their Sessions, and their Account (the link to their Discord id)      | Deleted                                              |
+| Their Tournament and Event roles (Admin, Organizer, Event Admin, ...) | Deleted                                              |
+| Their Player, with its Participants, Registrations and Matches        | **Kept**, with the Player's link to the User cleared |
+| Staff Invites they created, used or revoked (Tournament and Event)    | Kept, with the User cleared                          |
+| Stages they started, Matches they reported, Participants they DQ'd    | Kept, with the User cleared                          |
+| Short-lived sign-in values (`Verification`) keyed by their email      | Deleted                                              |
+
+That is already what the database's foreign keys do (cascade, or set to null). The script does it in one
+transaction, so it's all or nothing, and adds a dry run and the Admin check below. The Player keeps the name it
+was created with (their Discord display name) and the Entry Names in Brackets stay. Registering again later
+from the same Discord account makes a new User with a new Player; the old Player isn't claimed back (claiming
+is deferred in the registration spec). Unlinking leaves `userId` null, so it can't clash with "at most one
+Player per User" (#182).
+
+**If they are the only Admin of a Tournament, or the only Event Admin of an Event, refuse and ask them to hand
+over first.** The script stops and changes nothing. Why: a Tournament with no Admin can't be fixed from inside
+the app, because only an Admin can invite another one, so it would stay stuck until someone edits the database;
+and "a Tournament always has at least one Admin" is a rule the app keeps everywhere else. Handing over is easy
+for them (Setup, then invite an Admin), so asking costs one message. A Tournament in an Event isn't blocked if
+another Event Admin exists, and Tournaments or Events that were already deleted are ignored. If they can't or
+won't (no answer after a week, or the Tournament is Completed and nobody needs to run it), the site admin
+decides: run it with `--leave-without-admin`, and the Tournament carries on with no Admin.
+
+### Steps
+
+1. **The request arrives** through the feedback link (#145). Check it is from the account owner: ask for their
+   Discord user id (Discord, Developer Mode, right-click their name, Copy User ID), or have them reply from that
+   Discord account. Then find the User:
+
+   ```sql
+   SELECT u.id, u.name, u.email FROM "Account" a JOIN "User" u ON u.id = a."userId"
+   WHERE a."providerId" = 'discord' AND a."accountId" = '<their Discord id>';
+   ```
+
+2. **Backup.** The nightly dump is enough (see "Off-site database backups"). Take one by hand first only if
+   today's hasn't run.
+3. **Reach the database.** On Railway it is on the private network (ADR-0004), so add a temporary TCP proxy to
+   the Postgres service in the dashboard (Settings, Networking, TCP Proxy) and build the URL from it. Delete the
+   proxy afterwards. Locally, `DATABASE_URL` from `.env` is enough.
+4. **Dry run.** It prints what would happen and changes nothing:
+
+   ```bash
+   DATABASE_URL="postgresql://<user>:<password>@<proxy host>:<port>/railway" \
+     pnpm --filter @tournamentarc/db delete-user <User id or email>
+   ```
+
+   Check it's the right person, which Player will be unlinked and which Tournaments it is in, and that no line
+   says `BLOCKED`. If one does, stop and send the second reply below.
+
+5. **Do it:** the same command with `--apply`. It prints the same summary and "Done". Running the dry run again
+   now says there is no such User.
+6. **Check** that a Tournament the Player was in still shows them in its Bracket, then delete the TCP proxy.
+7. **Reply** to the person.
+
+### What to reply
+
+Done:
+
+> Your TournamentArc account has been deleted: your sign-in, sessions and any roles you had. Tournaments you
+> played in keep their results, so your name stays in those Brackets, but it's no longer connected to an account.
+> If you sign in with Discord again later you'll get a new account.
+
+They're the only Admin:
+
+> You're the only Admin of "<Tournament>", so deleting your account would leave it with nobody to run it. Please
+> add another Admin first (Setup, then invite an Admin) and tell us when that's done, and we'll delete your
+> account. If you'd rather not, say so and we'll delete it and leave the Tournament without an Admin.
+
+### Tried locally
+
+Against a local Postgres with every migration applied: a Completed Tournament of four Players, three Matches
+all reported by one Organizer, who was linked to a Player and had a Session and a Discord Account. The dry run
+listed all of that and changed nothing. After `--apply` the User, Session, Account and role were gone, the
+Player was still in the Tournament with its link cleared, the three Matches were still Completed with no
+reporter, and the public Bracket page still showed the Player and the Placements. Not yet run on staging. The
+script is covered by integration tests in `apps/web/src/server/delete-user.test.ts`.
