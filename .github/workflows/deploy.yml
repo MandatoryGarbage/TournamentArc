@@ -1,8 +1,9 @@
 name: Deploy
 
 # Builds one image per app for each commit on main whose CI passed and pushes it to GHCR. Production is promoted
-# from those images by hand (promote.yml). Staging is not deployed here: Railway builds it from main itself, and
-# its Wait for CI counts these jobs too, so a failed build also holds staging back. See docs/deployment.md.
+# from those images by hand (promote.yml). Staging is not deployed here: Railway builds it from main itself once
+# CI passes, usually before these jobs start, so a failed build does not hold staging back. Don't add a job here
+# that waits for Railway: its Wait for CI can end up waiting for that job. See docs/deployment.md.
 
 on:
   workflow_run:
