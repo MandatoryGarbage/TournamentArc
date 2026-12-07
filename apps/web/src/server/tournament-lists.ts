@@ -1,5 +1,6 @@
 import type { Prisma } from "@tournamentarc/db";
 import type { MyTournamentItem, TournamentListItem } from "@tournamentarc/shared";
+import { effectiveRoleOfRow, effectiveRoleSelect, staffedBy } from "./effective-role";
 import type { Db } from "./operation";
 
 // The home page's lists (ui-core spec §4, §10): the public list of Published Tournaments, and a
@@ -79,16 +80,16 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<Tourname
  */
 export async function myTournaments(db: Db, userId: string): Promise<MyTournamentItem[]> {
   const rows = await db.tournament.findMany({
-    where: { deletedAt: null, roles: { some: { userId } } },
+    where: { deletedAt: null, ...staffedBy(userId) },
     select: {
       ...listSelect,
       published: true,
-      roles: { where: { userId }, select: { role: true } },
+      ...effectiveRoleSelect(userId),
     },
   });
   return rows.sort(bySortTime).map((row) => ({
     ...toListItem(row),
     published: row.published,
-    role: row.roles[0]!.role,
+    role: effectiveRoleOfRow(row)!,
   }));
 }

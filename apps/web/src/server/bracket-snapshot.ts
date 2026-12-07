@@ -3,7 +3,8 @@ import { bracketSnapshotInput, type BracketSnapshotInput } from "@tournamentarc/
 import { snapshotRoundKey, type BracketSnapshot } from "@/lib/offline/types";
 import { loadBracket } from "./bracket-state";
 import { toLiveMatch } from "./live-updates";
-import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
+import { effectiveRoleOf } from "./effective-role";
+import { parseInput, requireStaffRole, type Db } from "./operation";
 import { roundNaming } from "./round-names";
 
 const storedSide = { winners: "WINNERS", losers: "LOSERS", grandFinals: "GRAND_FINALS" } as const;
@@ -29,7 +30,7 @@ export async function bracketSnapshot(
   const { tournamentId } = parseInput(bracketSnapshotInput, input);
   return db.$transaction(async (tx) => {
     // Either Staff role will do: an Admin also counts as an Organizer.
-    requireStaffRole(await staffRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
+    requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const bracket = await loadBracket(tx, tournamentId);
     // Blocked Stages only happen in Draft, and a Draft Tournament has no Matches.

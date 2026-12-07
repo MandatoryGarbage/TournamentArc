@@ -20,6 +20,8 @@ const setup: SetupPage = {
   participants: [{ participantId: "pa1", playerId: "p1", entryName: "Alice", seed: null }],
   stages: [],
   staff: [],
+  event: null,
+  eventStaff: [],
   checklist: {
     participantCount: 1,
     seededCount: 0,

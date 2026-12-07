@@ -51,6 +51,8 @@ const setup: SetupPage = {
     },
   ],
   staff: [],
+  event: null,
+  eventStaff: [],
   checklist: {
     participantCount: 8,
     seededCount: 8,

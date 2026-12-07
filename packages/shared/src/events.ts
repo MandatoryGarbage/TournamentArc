@@ -90,6 +90,28 @@ export type DeleteEventInput = z.input<typeof deleteEventInput>;
 export const eventPageInput = z.object({ slug: z.string().min(1) });
 export type EventPageInput = z.input<typeof eventPageInput>;
 
+export const eventStaffRole = z.enum(["EVENT_ADMIN", "EVENT_ORGANIZER"]);
+
+// Event staff and Event Staff Invites (spec §3). Same shapes as the Tournament ones in setup.ts.
+
+export const changeEventStaffRoleInput = z.object({ eventId: id, userId: id, role: eventStaffRole });
+export type ChangeEventStaffRoleInput = z.input<typeof changeEventStaffRoleInput>;
+
+export const removeEventStaffInput = z.object({ eventId: id, userId: id });
+export type RemoveEventStaffInput = z.input<typeof removeEventStaffInput>;
+
+export const eventStaffListInput = z.object({ eventId: id });
+export type EventStaffListInput = z.input<typeof eventStaffListInput>;
+
+export const createEventStaffInviteInput = z.object({ eventId: id, role: eventStaffRole });
+export type CreateEventStaffInviteInput = z.input<typeof createEventStaffInviteInput>;
+
+export const revokeEventStaffInviteInput = z.object({ eventId: id, inviteId: id });
+export type RevokeEventStaffInviteInput = z.input<typeof revokeEventStaffInviteInput>;
+
+export const listPendingEventStaffInvitesInput = z.object({ eventId: id });
+export type ListPendingEventStaffInvitesInput = z.input<typeof listPendingEventStaffInvitesInput>;
+
 /** An Event's status (spec §2.4). Never stored: see `eventStatus`. */
 export type EventStatus = "UPCOMING" | "IN_PROGRESS" | "COMPLETED";
 

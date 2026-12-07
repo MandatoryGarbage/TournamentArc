@@ -12,11 +12,17 @@ vi.mock("../staff-actions", () => ({
   revokeInviteAction: vi.fn(),
 }));
 
-function makeSetup(staff: SetupPage["staff"]): SetupPage {
+function makeSetup(
+  staff: SetupPage["staff"],
+  event: SetupPage["event"] = null,
+  eventStaff: SetupPage["eventStaff"] = [],
+): SetupPage {
   return {
     tournamentId: "t1",
     slug: "weekly",
     staff,
+    event,
+    eventStaff,
   } as SetupPage;
 }
 
@@ -65,6 +71,35 @@ describe("StaffPanel", () => {
     );
     expect(screen.getByRole("button", { name: "Make Ann Organizer" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Remove Cy" })).toBeVisible();
+  });
+
+  it("shows both levels for someone with an Event role, and lists Event staff who have no role here", () => {
+    const setup = makeSetup(staff, { name: "FGC Monthly", slug: "fgc-monthly" }, [
+      { userId: "u2", name: "Bo", role: "EVENT_ORGANIZER" },
+      { userId: "u9", name: "Eve", role: "EVENT_ADMIN" },
+    ]);
+    renderWithTheme(<StaffPanel setup={setup} currentUserId="u1" invites={[]} actions={fakeActions()} />);
+
+    expect(
+      within(screen.getByRole("listitem", { name: "Bo" })).getByText("Event Organizer · Organizer here"),
+    ).toBeVisible();
+    const eventStaff = screen.getByRole("list", { name: "Event staff" });
+    expect(within(eventStaff).getByText("Eve")).toBeVisible();
+    expect(within(eventStaff).getByText("Event Admin")).toBeVisible();
+    expect(within(eventStaff).queryByText("Bo")).toBeNull();
+    expect(screen.getByRole("link", { name: "Event dashboard" })).toHaveAttribute(
+      "href",
+      "/e/fgc-monthly/manage",
+    );
+  });
+
+  it("lets the only Admin of a Tournament in an Event change or leave, since Event Admins cover it", () => {
+    const setup = makeSetup(staff, { name: "FGC Monthly", slug: "fgc-monthly" });
+    renderWithTheme(<StaffPanel setup={setup} currentUserId="u1" invites={[]} actions={fakeActions()} />);
+
+    const ann = screen.getByRole("listitem", { name: "Ann (you)" });
+    expect(within(ann).getByRole("button", { name: "Remove Ann" })).toBeVisible();
+    expect(within(ann).queryByText(/only Admin/)).toBeNull();
   });
 
   it("changes a role", async () => {

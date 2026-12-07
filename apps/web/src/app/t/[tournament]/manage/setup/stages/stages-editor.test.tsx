@@ -41,6 +41,8 @@ const setupWith = (stages: SetupPage["stages"], over: Partial<SetupPage> = {}): 
   participants,
   stages,
   staff: [],
+  event: null,
+  eventStaff: [],
   checklist: {
     participantCount: 24,
     seededCount: 24,

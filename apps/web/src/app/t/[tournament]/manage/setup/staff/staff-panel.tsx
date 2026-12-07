@@ -1,10 +1,13 @@
 "use client";
 
+import type { EventStaffRole } from "@tournamentarc/db";
 import { CheckIcon, CopyIcon } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { eventManageHref } from "@/lib/manage/event-sections";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import type { SetupPage } from "@/server/setup-page";
@@ -18,6 +21,10 @@ import {
 
 type Role = "ADMIN" | "ORGANIZER";
 const ROLE_LABEL: Record<Role, string> = { ADMIN: "Admin", ORGANIZER: "Organizer" };
+const EVENT_ROLE_LABEL: Record<EventStaffRole, string> = {
+  EVENT_ADMIN: "Event Admin",
+  EVENT_ORGANIZER: "Event Organizer",
+};
 
 export interface PendingInvite {
   id: string;
@@ -81,6 +88,10 @@ export function StaffPanel({
   origin?: string;
 }) {
   const adminCount = setup.staff.filter((s) => s.role === "ADMIN").length;
+  const eventRoles = new Map(setup.eventStaff.map((s) => [s.userId, s.role]));
+  const tournamentStaffIds = new Set(setup.staff.map((s) => s.userId));
+  // Event staff who hold no Tournament role of their own: listed here, but managed on the Event.
+  const eventOnly = setup.eventStaff.filter((s) => !tournamentStaffIds.has(s.userId));
   return (
     <SetupSection id="staff" title="Staff" description="Admins and Organizers, and invite links.">
       <div className="flex flex-col gap-6">
@@ -91,12 +102,46 @@ export function StaffPanel({
               slug={setup.slug}
               tournamentId={setup.tournamentId}
               member={member}
+              eventRole={eventRoles.get(member.userId) ?? null}
               isYou={member.userId === currentUserId}
-              lastAdmin={member.role === "ADMIN" && adminCount === 1}
+              // A Tournament in an Event needs no Admin of its own: its Event Admins count.
+              lastAdmin={member.role === "ADMIN" && adminCount === 1 && setup.event === null}
               actions={actions}
             />
           ))}
         </ul>
+        {setup.event && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Event staff</h3>
+            <p className="text-sm text-muted-foreground">
+              Staff of {setup.event.name} work here too: Event Admins as Admins, Event Organizers as
+              Organizers. They&apos;re managed on the{" "}
+              <Link href={eventManageHref(setup.event.slug)} className="underline underline-offset-4">
+                Event dashboard
+              </Link>
+              .
+            </p>
+            {eventOnly.length > 0 && (
+              <ul className="flex flex-col divide-y" aria-label="Event staff">
+                {eventOnly.map((member) => (
+                  <li
+                    key={member.userId}
+                    className="flex flex-wrap items-center gap-2 py-3"
+                    aria-label={member.name}
+                  >
+                    <span className="font-medium">
+                      {member.name}
+                      {member.userId === currentUserId && " (you)"}
+                    </span>
+                    <Badge variant={member.role === "EVENT_ADMIN" ? "default" : "secondary"}>
+                      {EVENT_ROLE_LABEL[member.role]}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <InviteControls
           slug={setup.slug}
           tournamentId={setup.tournamentId}
@@ -113,6 +158,7 @@ function StaffRow({
   slug,
   tournamentId,
   member,
+  eventRole,
   isYou,
   lastAdmin,
   actions,
@@ -120,6 +166,8 @@ function StaffRow({
   slug: string;
   tournamentId: string;
   member: { userId: string; name: string; role: Role };
+  /** Their role in the Tournament's Event too, if they have one. Both are kept; the higher applies. */
+  eventRole: EventStaffRole | null;
   isYou: boolean;
   lastAdmin: boolean;
   actions: StaffActions;
@@ -135,7 +183,11 @@ function StaffRow({
     <li className="flex flex-col gap-2 py-3" aria-label={label}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{label}</span>
-        <Badge variant={member.role === "ADMIN" ? "default" : "secondary"}>{ROLE_LABEL[member.role]}</Badge>
+        <Badge variant={member.role === "ADMIN" ? "default" : "secondary"}>
+          {eventRole
+            ? `${EVENT_ROLE_LABEL[eventRole]} · ${ROLE_LABEL[member.role]} here`
+            : ROLE_LABEL[member.role]}
+        </Badge>
         {!lastAdmin && (
           <div className="ml-auto flex flex-wrap gap-2">
             <Button

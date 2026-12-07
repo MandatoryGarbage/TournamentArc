@@ -1,9 +1,11 @@
 import type { Prisma, Tournament } from "@tournamentarc/db";
+import { staffedBy } from "./effective-role";
 import { NotFoundError } from "./errors";
 import type { Tx } from "./operation";
 
 // Who can see a Tournament (ui-core spec §3, §5.3). A Published Tournament is visible to everyone,
-// signed in or not. An Unpublished one only to its staff (Admins and Organizers): to anyone else it
+// signed in or not. An Unpublished one only to its staff (Admins and Organizers, including
+// those of its Event, events spec §3): to anyone else it
 // doesn't exist, so its pages are a 404 and the reads treat it as not found. A deleted Tournament
 // (ui-core spec §5.2) is visible to nobody, its staff included.
 //
@@ -21,7 +23,7 @@ export type ViewerId = string | null;
  */
 export function visibleTo(viewerId: ViewerId): Prisma.TournamentWhereInput {
   if (viewerId === null) return { deletedAt: null, published: true };
-  return { deletedAt: null, OR: [{ published: true }, { roles: { some: { userId: viewerId } } }] };
+  return { deletedAt: null, OR: [{ published: true }, staffedBy(viewerId)] };
 }
 
 /** Whether `viewerId` can see the Tournament. `false` for a Tournament that doesn't exist, too. */

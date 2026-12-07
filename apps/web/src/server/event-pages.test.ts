@@ -5,7 +5,7 @@ import EventManageLayout from "@/app/e/[event]/manage/layout";
 import EventManagePage from "@/app/e/[event]/manage/page";
 import { MANAGE_PATH_HEADER } from "@/lib/manage/sections";
 import { publishEvent } from "./events";
-import { findEventAdminArea, requireEventAdminArea } from "./event-staff-area";
+import { findEventStaffArea, requireEventStaffArea } from "./event-staff-area";
 import { seedSession, sessionCookie, testAuth } from "./testing/auth";
 import { db } from "./testing/db";
 import { createUser, setUpEvent, setUpTournament } from "./testing/fixtures";
@@ -46,6 +46,16 @@ async function outcome(fn: () => Promise<unknown>): Promise<string | { rendered:
 
 const eventPageOf = (slug: string) => () =>
   EventPageRoute({ params: Promise.resolve({ event: slug }) } as never);
+
+/** The names of the components in a rendered element tree, to check what a page includes. */
+function componentNames(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(componentNames);
+  if (!isValidElement(node)) return [];
+  const { type, props } = node as { type: unknown; props: { children?: unknown } };
+  const own = typeof type === "function" ? [type.name] : [];
+  return [...own, ...componentNames(props.children)];
+}
+
 const managePageOf = (slug: string) => () =>
   EventManagePage({ params: Promise.resolve({ event: slug }) } as never);
 const manageLayoutOf = (slug: string) => () =>
@@ -100,29 +110,30 @@ describe("/e/{event}", () => {
   });
 });
 
-describe("findEventAdminArea", () => {
-  it("gives the Event with the viewer's role, for an Event Admin only", async () => {
+describe("findEventStaffArea", () => {
+  it("gives the Event with the viewer's role, for Event Admins and Organizers, not others", async () => {
     const { event, admin, outsider } = await setUpEvent();
     await db.eventRole.create({ data: { eventId: event.id, userId: outsider.id, role: "EVENT_ORGANIZER" } });
 
-    expect(await findEventAdminArea(db, admin.id, event.slug)).toEqual({
+    expect(await findEventStaffArea(db, admin.id, event.slug)).toEqual({
       eventId: event.id,
       name: event.name,
       slug: event.slug,
       published: false,
       role: "EVENT_ADMIN",
     });
-    expect(await findEventAdminArea(db, outsider.id, event.slug)).toBeNull();
-    expect(await findEventAdminArea(db, admin.id, "no-such-event")).toBeNull();
+    expect(await findEventStaffArea(db, outsider.id, event.slug)).toMatchObject({ role: "EVENT_ORGANIZER" });
+    expect(await findEventStaffArea(db, (await createUser()).id, event.slug)).toBeNull();
+    expect(await findEventStaffArea(db, admin.id, "no-such-event")).toBeNull();
   });
 });
 
-describe("requireEventAdminArea", () => {
+describe("requireEventStaffArea", () => {
   it("sends a signed-out visitor to sign-in and back to the page they visited", async () => {
     const { event } = await setUpEvent();
     request.path = `/e/${event.slug}/manage?x=1`;
 
-    expect(await outcome(() => requireEventAdminArea(event.slug))).toBe(
+    expect(await outcome(() => requireEventStaffArea(event.slug))).toBe(
       `/sign-in?returnTo=${encodeURIComponent(request.path)}`,
     );
   });
@@ -130,7 +141,7 @@ describe("requireEventAdminArea", () => {
   it("returns to /manage when the proxy didn't say which page", async () => {
     const { event } = await setUpEvent();
 
-    expect(await outcome(() => requireEventAdminArea(event.slug))).toBe(
+    expect(await outcome(() => requireEventStaffArea(event.slug))).toBe(
       `/sign-in?returnTo=${encodeURIComponent(`/e/${event.slug}/manage`)}`,
     );
   });
@@ -139,7 +150,7 @@ describe("requireEventAdminArea", () => {
     const { event, admin } = await setUpEvent();
     await signIn(admin.id);
 
-    expect(await requireEventAdminArea(event.slug)).toMatchObject({
+    expect(await requireEventStaffArea(event.slug)).toMatchObject({
       eventId: event.id,
       role: "EVENT_ADMIN",
       user: { id: admin.id },
@@ -156,6 +167,22 @@ describe("/e/{event}/manage", () => {
     expect(await outcome(managePageOf(event.slug))).toEqual({ rendered: true });
   });
 
+  it("opens, read-only, for an Event Organizer", async () => {
+    const { event, outsider: organizer } = await setUpEvent();
+    await db.eventRole.create({ data: { eventId: event.id, userId: organizer.id, role: "EVENT_ORGANIZER" } });
+    await signIn(organizer.id);
+
+    expect(await outcome(manageLayoutOf(event.slug))).toEqual({ rendered: true });
+    const page = await managePageOf(event.slug)();
+    const names = componentNames(page);
+    // The Organizer's page has the read-only Settings and the Staff list, and none of the controls.
+    expect(names).toContain("EventReadOnlySettings");
+    expect(names).toContain("EventStaffSection");
+    expect(names).not.toContain("EventSettingsSection");
+    expect(names).not.toContain("EventPublishControl");
+    expect(names).not.toContain("DeleteEvent");
+  });
+
   it("sends a signed-out visitor to sign-in", async () => {
     const { event } = await setUpEvent();
     request.path = `/e/${event.slug}/manage`;
@@ -165,15 +192,14 @@ describe("/e/{event}/manage", () => {
     expect(await outcome(managePageOf(event.slug))).toBe(signInUrl);
   });
 
-  it("is a 404 for everyone else, even once the Event is Published", async () => {
+  it("is a 404 for Users without an Event role (Tournament staff included), even once the Event is Published", async () => {
     const { event, admin, outsider } = await setUpEvent();
     await publishEvent(db, admin.id, { eventId: event.id });
-    const organizer = await createUser("Event Organizer");
-    await db.eventRole.create({ data: { eventId: event.id, userId: organizer.id, role: "EVENT_ORGANIZER" } });
+
     const { admin: tournamentAdmin, tournament } = await setUpTournament();
     await db.tournament.update({ where: { id: tournament.id }, data: { eventId: event.id } });
 
-    for (const user of [outsider, organizer, tournamentAdmin]) {
+    for (const user of [outsider, tournamentAdmin]) {
       await signIn(user.id);
       expect(await outcome(manageLayoutOf(event.slug))).toBe("404");
       expect(await outcome(managePageOf(event.slug))).toBe("404");

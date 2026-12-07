@@ -1,6 +1,7 @@
 import { readMatchInput, type LiveMatch, type ReadMatchInput } from "@tournamentarc/shared";
 import { toLiveMatch } from "./live-updates";
-import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
+import { effectiveRoleOf } from "./effective-role";
+import { parseInput, requireStaffRole, type Db } from "./operation";
 
 // Offline reporting's read of one Match (UI spec §6.9 "Sending"): replay uses it to tell whether a
 // report whose response was lost had in fact been saved.
@@ -17,7 +18,7 @@ export async function readMatch(
   input: ReadMatchInput,
 ): Promise<LiveMatch | null> {
   const { tournamentId, matchId } = parseInput(readMatchInput, input);
-  requireStaffRole(await staffRoleOf(db, tournamentId, actingUserId), "ORGANIZER");
+  requireStaffRole(await effectiveRoleOf(db, tournamentId, actingUserId), "ORGANIZER");
   const match = await db.match.findFirst({ where: { id: matchId, tournamentId } });
   return match && toLiveMatch(match);
 }

@@ -24,6 +24,7 @@ import {
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
+import { effectiveRoleOf } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
 import { visibleTo, type ViewerId } from "./visibility";
@@ -135,7 +136,7 @@ export interface TournamentPage {
   published: boolean;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
-  /** The viewer's Staff role in this Tournament, or `null` (signed out, or not staff). */
+  /** The viewer's effective Staff role in this Tournament (a Tournament or Event role), or `null` (signed out, or not staff). */
   viewerRole: Role | null;
   stages: PageStage[];
   /** Every Participant, in Seed order. Unseeded ones (only possible in Draft) come last. */
@@ -192,13 +193,7 @@ export async function tournamentPage(
     });
     if (!tournament) throw new NotFoundError("Tournament", slug);
     // One after another: a transaction has one connection, and pg warns about overlapping queries.
-    const staff =
-      viewerId === null
-        ? null
-        : await tx.tournamentRole.findUnique({
-            where: { tournamentId_userId: { tournamentId: tournament.id, userId: viewerId } },
-            select: { role: true },
-          });
+    const staff = viewerId === null ? undefined : await effectiveRoleOf(tx, tournament.id, viewerId);
     const bracket = await loadBracket(tx, tournament.id);
     return { tournament, staff, bracket };
   }, snapshot);
@@ -319,7 +314,7 @@ export async function tournamentPage(
     published: tournament.published,
     grandFinalsReset: tournament.grandFinalsReset,
     nameRoundsFrom: tournament.nameRoundsFrom,
-    viewerRole: staff?.role ?? null,
+    viewerRole: staff ?? null,
     stages,
     participants,
     matches,

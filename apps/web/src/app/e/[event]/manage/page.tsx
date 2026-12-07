@@ -4,7 +4,7 @@ import { eventStatusNames } from "@/lib/events/format";
 import { Badge } from "@/components/ui/badge";
 import { getDb } from "@/server/db";
 import { eventPage } from "@/server/event-page";
-import { requireEventAdminArea } from "@/server/event-staff-area";
+import { requireEventStaffArea } from "@/server/event-staff-area";
 import {
   deleteEventAction,
   saveEventBrandingAction,
@@ -14,18 +14,36 @@ import {
 import { EventBrandingSection } from "./branding-section";
 import { DeleteEvent } from "./delete-event";
 import { EventPublishControl } from "./event-publish-control";
+import { EventReadOnlySettings } from "./readonly-settings";
 import { EventSettingsSection } from "./settings-section";
+import { EventStaffSection } from "./staff-section";
 
 export const metadata: Metadata = { title: "Manage Event" };
 
-// `/e/{event}/manage`: the Event dashboard (events spec §6.3), for Event Admins. Settings and
-// Branding so far: Tournaments, Staff and Players come with the issues that build them. Each
+// `/e/{event}/manage`: the Event dashboard (events spec §6.3). Event Admins can change everything;
+// Event Organizers see it read-only (spec §4): Settings and Staff, with Branding left out. Settings,
+// Branding and Staff so far: Tournaments and Players come with the issues that build them. Each
 // section saves on its own, and nothing here is live.
 
 export default async function EventManagePage({ params }: PageProps<"/e/[event]/manage">) {
   const { event: slug } = await params;
-  const area = await requireEventAdminArea(slug);
+  const area = await requireEventStaffArea(slug);
   const event = await eventPage(getDb(), area.user.id, { slug });
+
+  if (area.role !== "EVENT_ADMIN") {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Event dashboard</h1>
+        <EventReadOnlySettings event={event} />
+        <EventStaffSection
+          eventId={event.eventId}
+          slug={event.slug}
+          role={area.role}
+          currentUserId={area.user.id}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -46,6 +64,12 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
       </Card>
       <EventSettingsSection event={event} action={saveEventSettingsAction} />
       <EventBrandingSection event={event} action={saveEventBrandingAction} />
+      <EventStaffSection
+        eventId={event.eventId}
+        slug={event.slug}
+        role={area.role}
+        currentUserId={area.user.id}
+      />
       <DeleteEvent
         eventId={event.eventId}
         name={event.name}

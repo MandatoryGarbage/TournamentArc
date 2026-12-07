@@ -40,6 +40,8 @@ const setup: SetupPage = {
   participants: [],
   stages: [],
   staff: [],
+  event: null,
+  eventStaff: [],
   checklist,
 };
 
