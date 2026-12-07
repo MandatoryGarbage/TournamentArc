@@ -31,24 +31,6 @@ runs:
       shell: bash
       run: npm install --global @railway/cli@5
 
-    # Diagnostic: shows what Railway's API answers from this runner, so a non-JSON reply (the CLI then
-    # only says "error decoding response body") can be told apart from a rejected token. Never fails
-    # the job and never prints the token, only its length and whether it has whitespace in it.
-    - name: Check the Railway API answers
-      shell: bash
-      continue-on-error: true
-      env:
-        RAILWAY_TOKEN: ${{ inputs.token }}
-      run: |
-        echo "token length: ${#RAILWAY_TOKEN}; whitespace characters: $(printf '%s' "$RAILWAY_TOKEN" | tr -cd '[:space:]' | wc -c)"
-        curl -sS -m 30 -o "$RUNNER_TEMP/railway-api.body" -w 'HTTP %{http_code}, content-type: %{content_type}\n' \
-          -H "Project-Access-Token: $RAILWAY_TOKEN" -H 'Content-Type: application/json' \
-          --data '{"query":"{ projectToken { projectId environmentId } }"}' \
-          https://backboard.railway.com/graphql/v2 || echo "curl failed (exit $?)"
-        echo "first 300 bytes of the body:"
-        head -c 300 "$RUNNER_TEMP/railway-api.body" || true
-        echo
-
     - name: Point the services at the images
       shell: bash
       env:
@@ -58,11 +40,23 @@ runs:
         PREFIX: ${{ inputs.image-prefix }}
       run: |
         set -euo pipefail
+        # Runs one Railway command with no terminal input and keeps its output, so a failure says which
+        # command it was and what the CLI printed (it otherwise only reports "error decoding response
+        # body"). The output goes to a file, not the log, because it is only shown on failure.
+        railway_run() {
+          local label=$1 out="$RUNNER_TEMP/railway-out.txt"; shift
+          if ! railway "$@" </dev/null >"$out" 2>&1; then
+            echo "::error::railway $label failed"
+            cat "$out"
+            return 1
+          fi
+          cat "$out"
+        }
         for svc in web realtime; do
           # The newest deployment before the change, so the wait below can tell the new one apart.
-          railway deployment list -s "$svc" -e "$RAILWAY_ENV" --limit 1 --json |
-            jq -r '.[0].id // ""' > "$RUNNER_TEMP/before-$svc"
-          railway environment edit -e "$RAILWAY_ENV" \
+          railway_run "deployment list ($svc)" deployment list -s "$svc" -e "$RAILWAY_ENV" --limit 1 --json
+          jq -r ".[0].id // \"\"" "$RUNNER_TEMP/railway-out.txt" > "$RUNNER_TEMP/before-$svc"
+          railway_run "environment edit ($svc)" environment edit -e "$RAILWAY_ENV" --json \
             --service-config "$svc" source.image "$PREFIX-$svc:$SHA" \
             -m "Release $SHA"
         done
