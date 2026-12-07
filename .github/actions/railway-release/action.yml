@@ -29,7 +29,11 @@ runs:
   steps:
     - name: Install the Railway CLI
       shell: bash
-      run: npm install --global @railway/cli@5
+      # npm skips a package's install script unless it is allowed, and the CLI's script sets up its
+      # binary. Without it the CLI failed on its first call in CI ("error decoding response body").
+      run: |
+        npm install --global --allow-scripts=@railway/cli @railway/cli@5
+        railway --version
 
     - name: Point the services at the images
       shell: bash
