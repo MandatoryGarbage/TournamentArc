@@ -31,6 +31,24 @@ runs:
       shell: bash
       run: npm install --global @railway/cli@5
 
+    # Diagnostic: shows what Railway's API answers from this runner, so a non-JSON reply (the CLI then
+    # only says "error decoding response body") can be told apart from a rejected token. Never fails
+    # the job and never prints the token, only its length and whether it has whitespace in it.
+    - name: Check the Railway API answers
+      shell: bash
+      continue-on-error: true
+      env:
+        RAILWAY_TOKEN: ${{ inputs.token }}
+      run: |
+        echo "token length: ${#RAILWAY_TOKEN}; whitespace characters: $(printf '%s' "$RAILWAY_TOKEN" | tr -cd '[:space:]' | wc -c)"
+        curl -sS -m 30 -o "$RUNNER_TEMP/railway-api.body" -w 'HTTP %{http_code}, content-type: %{content_type}\n' \
+          -H "Project-Access-Token: $RAILWAY_TOKEN" -H 'Content-Type: application/json' \
+          --data '{"query":"{ projectToken { projectId environmentId } }"}' \
+          https://backboard.railway.com/graphql/v2 || echo "curl failed (exit $?)"
+        echo "first 300 bytes of the body:"
+        head -c 300 "$RUNNER_TEMP/railway-api.body" || true
+        echo
+
     - name: Point the services at the images
       shell: bash
       env:
