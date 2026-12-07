@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateManage } from "@/server/revalidate-tournament";
 import type { BracketSnapshot, QueuedReportResponse, QueuedResult } from "@/lib/offline/types";
 import { runOperation } from "@/lib/operations/server";
 import type { ActionResult } from "@/lib/operations/result";
@@ -36,15 +36,15 @@ export async function sendQueuedReportAction(raw: {
 }): Promise<ActionResult<QueuedReportResponse>> {
   return runOperation(async () => {
     const userId = (await requireUser()).id;
-    // A Server Action's argument is whatever the browser sent: the slug feeds `revalidatePath` and
-    // the result picks the operation, so both are checked before anything runs.
-    const { tournamentId, slug, matchId, version, result } = parseInput(sendQueuedReportInput, raw);
+    // A Server Action's argument is whatever the browser sent, and the result picks the operation, so
+    // it is checked before anything runs.
+    const { tournamentId, matchId, version, result } = parseInput(sendQueuedReportInput, raw);
     const input = { tournamentId, matchId, version };
     const written =
       result.outcome === "PLAYED"
         ? await reportResult(getDb(), userId, { ...input, scoreA: result.scoreA, scoreB: result.scoreB })
         : await dqInMatch(getDb(), userId, { ...input, dqParticipantId: result.dqParticipantId });
-    revalidatePath(`/t/${slug}/manage`, "layout");
+    revalidateManage();
     return { matches: written.matches.map(toLiveMatch) };
   });
 }

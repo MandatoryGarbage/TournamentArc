@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { poolHref } from "@/lib/tournament-paths";
 import type { PagePool, PageStage, TournamentPage } from "@/server/tournament-page";
 
 // A Stage's Pools as a grid of cards, each with its progress and Qualifiers so far (ui-core spec
@@ -6,10 +7,6 @@ import type { PagePool, PageStage, TournamentPage } from "@/server/tournament-pa
 
 /** A Pool's name: its label, or else "Pool N". */
 export const poolName = (pool: Pick<PagePool, "label" | "number">) => pool.label ?? `Pool ${pool.number}`;
-
-/** The Pool page's URL (spec §4): `/t/{tournament}/{stage}/{pool}`, the Pool by label or else number. */
-export const poolHref = (tournamentSlug: string, stage: Pick<PageStage, "slug">, pool: PagePool) =>
-  `/t/${tournamentSlug}/${stage.slug}/${encodeURIComponent(pool.label ?? String(pool.number))}`;
 
 /** A Stage's Pool grid: each card links to the Pool's page. */
 export function PoolGrid({ page, stage }: { page: TournamentPage; stage: PageStage }) {
@@ -46,7 +43,7 @@ function PoolCard({ page, stage, pool }: { page: TournamentPage; stage: PageStag
         <h3 className="font-semibold">
           {/* The whole card is the link (the ::after covers it); the name is its accessible name. */}
           <Link
-            href={poolHref(page.slug, stage, pool)}
+            href={poolHref(page, stage.slug, pool)}
             className="outline-none after:absolute after:inset-0 after:rounded-xl"
           >
             {name}

@@ -94,6 +94,36 @@ export const DEMO_TOURNAMENTS: readonly DemoTournament[] = [
   },
 ];
 
+/**
+ * Tournaments in the demo Events (`event` is the Event's slug). Created by the Event Admin, with no
+ * Admin of their own: the Event's Admins count. Their slugs start with DEMO_SLUG_PREFIX too.
+ */
+export const DEMO_EVENT_TOURNAMENTS: readonly (DemoTournament & { event: string })[] = [
+  {
+    event: "demo-event-published",
+    slug: "demo-event-street-fighter",
+    name: "Demo: Event Street Fighter 6",
+    title: "Street Fighter 6",
+    format: "DOUBLE_ELIMINATION",
+    participants: 12,
+    stages: [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }],
+    seeded: true,
+    published: true,
+    play: { results: 4 },
+  },
+  {
+    event: "demo-event-published",
+    slug: "demo-event-tekken",
+    name: "Demo: Event Tekken 8 (Unpublished)",
+    title: "Tekken 8",
+    format: "SINGLE_ELIMINATION",
+    participants: 6,
+    stages: [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }],
+    seeded: false,
+    published: false,
+  },
+];
+
 interface DemoEvent {
   slug: string;
   name: string;
@@ -108,7 +138,7 @@ interface DemoEvent {
 }
 
 /**
- * The demo Events. Every one starts out empty: Tournaments can't be put in an Event yet. Their slugs
+ * The demo Events (DEMO_EVENT_TOURNAMENTS puts Tournaments in the first). Their slugs
  * start with DEMO_SLUG_PREFIX too.
  */
 export const DEMO_EVENTS: readonly DemoEvent[] = [
@@ -141,6 +171,8 @@ export interface DemoSeedResult {
   /** How many previous demo Tournaments were removed. */
   removed: number;
   tournaments: { id: string; slug: string; name: string }[];
+  /** The Tournaments in the demo Events (DEMO_EVENT_TOURNAMENTS). */
+  eventTournaments: { id: string; slug: string; name: string }[];
   /** The demo Events (DEMO_EVENTS), with `admin` as Event Admin of each. */
   events: { id: string; slug: string; name: string }[];
 }
@@ -170,8 +202,27 @@ export async function seedDemo(db: Db, options: { userId?: string } = {}): Promi
   }
 
   const events = [];
-  for (const demo of DEMO_EVENTS) events.push(await createDemoEvent(db, admin.id, demo));
-  return { admin, adminIsRealUser: chosen !== null, organizer, removed, tournaments, events };
+  const eventIds = new Map<string, string>();
+  for (const demo of DEMO_EVENTS) {
+    const event = await createDemoEvent(db, admin.id, demo);
+    events.push(event);
+    eventIds.set(event.slug, event.id);
+  }
+
+  const eventTournaments = [];
+  for (const demo of DEMO_EVENT_TOURNAMENTS) {
+    const eventId = eventIds.get(demo.event)!;
+    eventTournaments.push(await createDemoTournament(db, admin.id, organizer.id, demo, eventId));
+  }
+  return {
+    admin,
+    adminIsRealUser: chosen !== null,
+    organizer,
+    removed,
+    tournaments,
+    eventTournaments,
+    events,
+  };
 }
 
 /** The User given by id, or the newest User who isn't a placeholder, or null if there is none. */
@@ -199,13 +250,20 @@ async function createDemoEvent(db: Db, adminId: string, demo: DemoEvent) {
   return { id: event.id, slug: event.slug, name: event.name };
 }
 
-async function createDemoTournament(db: Db, adminId: string, organizerId: string, demo: DemoTournament) {
+async function createDemoTournament(
+  db: Db,
+  adminId: string,
+  organizerId: string,
+  demo: DemoTournament,
+  eventId?: string,
+) {
   const title = await db.title.findUniqueOrThrow({ where: { name: demo.title } });
   const tournament = await createTournament(db, adminId, {
     name: demo.name,
     slug: demo.slug,
     titleId: title.id,
     format: demo.format,
+    ...(eventId && { eventId }),
   });
   const tournamentId = tournament.id;
   await addStaff(db, adminId, { tournamentId, userId: organizerId, role: "ORGANIZER" });

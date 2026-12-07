@@ -1,6 +1,7 @@
 import type { Role, TournamentStatus } from "@tournamentarc/db";
+import { tournamentManageHref, type TournamentRef } from "../tournament-paths";
 
-// The staff area's sections and where `/t/{tournament}/manage` opens (ui-core spec §4, Staff
+// The staff area's sections and where `/t/{tournament}/manage`, or `/e/{event}/{tournament}/manage`, opens (ui-core spec §4, Staff
 // navigation). Pure, so the server layout, the client nav and the proxy share it.
 
 export type ManageSection = "queue" | "bracket" | "participants" | "setup";
@@ -32,17 +33,17 @@ export const SETUP_PARAM = "setup";
 export const MANAGE_PATH_HEADER = "x-tournamentarc-manage-path";
 
 /** The URL of a staff area section. Setup is `/manage` itself (spec §4). */
-export function manageHref(tournamentSlug: string, section?: ManageSection): string {
-  const base = `/t/${tournamentSlug}/manage`;
+export function manageHref(tournament: TournamentRef, section?: ManageSection): string {
+  const base = tournamentManageHref(tournament);
   if (section === undefined) return base;
   return section === "setup" ? `${base}?${SETUP_PARAM}` : `${base}/${section}`;
 }
 
 /** The sections `role` sees, in tab order: Setup is for Admins only. */
-export function manageSections(tournamentSlug: string, role: Role): ManageSectionLink[] {
+export function manageSections(tournament: TournamentRef, role: Role): ManageSectionLink[] {
   return SECTIONS.filter(({ section }) => section !== "setup" || role === "ADMIN").map((s) => ({
     ...s,
-    href: manageHref(tournamentSlug, s.section),
+    href: manageHref(tournament, s.section),
   }));
 }
 
@@ -61,8 +62,8 @@ export function manageLanding(
 }
 
 /** Which section `pathname` is in, for highlighting the nav. `null` outside the staff area. */
-export function sectionFromPath(pathname: string, tournamentSlug: string): ManageSection | null {
-  const base = manageHref(tournamentSlug);
+export function sectionFromPath(pathname: string, tournament: TournamentRef): ManageSection | null {
+  const base = manageHref(tournament);
   if (pathname === base || pathname === `${base}/`) return "setup";
   if (!pathname.startsWith(`${base}/`)) return null;
   const first = pathname.slice(base.length + 1).split("/")[0];

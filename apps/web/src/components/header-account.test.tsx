@@ -86,6 +86,8 @@ describe("signOutReturnPath", () => {
   it("leaves the staff area for the public Tournament page, and stays put elsewhere", () => {
     expect(signOutReturnPath("/t/weekly/manage")).toBe("/t/weekly");
     expect(signOutReturnPath("/t/weekly/manage/queue")).toBe("/t/weekly");
+    expect(signOutReturnPath("/e/fgc/sf6/manage/queue")).toBe("/e/fgc/sf6");
+    expect(signOutReturnPath("/e/fgc/manage")).toBe("/e/fgc");
     expect(signOutReturnPath("/t/weekly/top-8")).toBe("/t/weekly/top-8");
     expect(signOutReturnPath("/")).toBe("/");
   });

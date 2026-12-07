@@ -20,7 +20,7 @@ export function StartStage1({
   setup,
   action = startFirstStageAction,
 }: {
-  setup: Pick<SetupPage, "tournamentId" | "slug" | "status" | "stages" | "checklist">;
+  setup: Pick<SetupPage, "tournamentId" | "slug" | "eventSlug" | "status" | "stages" | "checklist">;
   action?: StartAction;
 }) {
   const router = useRouter();
@@ -30,7 +30,7 @@ export function StartStage1({
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: () => {
       setConfirming(false);
-      router.replace(manageHref(setup.slug, "queue"));
+      router.replace(manageHref(setup, "queue"));
     },
   });
 

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateEventPages } from "@/server/revalidate-tournament";
 import type { NameRoundsFrom, RoundNames } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
@@ -18,8 +18,6 @@ import { revalidateSetup } from "./revalidate";
 
 export interface SaveSettingsInput {
   tournamentId: string;
-  /** The slug the page is at now, to revalidate it. */
-  currentSlug: string;
   name?: string;
   slug?: string;
   titleId?: string;
@@ -30,22 +28,22 @@ export interface SaveSettingsInput {
 }
 
 /** Saves the settings given. Returns the slug, which is new when the Admin changed it. */
-export async function saveSettingsAction({ currentSlug, ...input }: SaveSettingsInput) {
+export async function saveSettingsAction(input: SaveSettingsInput) {
   return runOperation(async () => {
     const { tournament } = await editTournamentSettings(getDb(), (await requireUser()).id, input);
-    revalidateSetup(currentSlug);
-    if (tournament.slug !== currentSlug) revalidateSetup(tournament.slug);
+    revalidateSetup();
     return { slug: tournament.slug };
   });
 }
 
 export async function setPublishedAction(input: { tournamentId: string; slug: string; published: boolean }) {
   return runOperation(async () => {
-    const { tournamentId, slug, published } = input;
+    const { tournamentId, published } = input;
     const db = getDb();
     const userId = (await requireUser()).id;
     await (published ? publishTournament : unpublishTournament)(db, userId, { tournamentId });
-    revalidateSetup(slug);
+    revalidateSetup();
+    revalidateEventPages();
     return { published };
   });
 }
@@ -57,6 +55,6 @@ export async function setPublishedAction(input: { tournamentId: string; slug: st
 export async function deleteTournamentAction(input: { tournamentId: string }) {
   return runOperation(async () => {
     await deleteTournament(getDb(), (await requireUser()).id, input);
-    revalidatePath("/");
+    revalidateEventPages();
   });
 }

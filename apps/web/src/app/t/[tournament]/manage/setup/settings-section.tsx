@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { manageHref } from "@/lib/manage/sections";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { tournamentHref } from "@/lib/tournament-paths";
 import type { SetupPage } from "@/server/setup-page";
 import type { SaveSettingsInput } from "./actions";
 import type { SetupSectionProps } from "./section-props";
@@ -56,7 +57,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => {
-      if (slug !== setup.slug) router.replace(manageHref(slug, "setup"));
+      if (slug !== setup.slug) router.replace(manageHref({ slug, eventSlug: setup.eventSlug }, "setup"));
     },
   });
 
@@ -78,7 +79,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!dirty || saving) return;
-    void run({ tournamentId: setup.tournamentId, currentSlug: setup.slug, ...changes });
+    void run({ tournamentId: setup.tournamentId, ...changes });
   }
 
   return (
@@ -120,7 +121,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           <p className="text-sm text-muted-foreground">
             {setup.published
               ? "Locked while Published, so shared links keep working."
-              : `Its address is /t/${draft.slug || "…"}. You can change it until you publish.`}
+              : `Its address is ${tournamentHref({ slug: draft.slug || "…", eventSlug: setup.eventSlug })}. You can change it until you publish.`}
           </p>
           {taken && (
             <Button

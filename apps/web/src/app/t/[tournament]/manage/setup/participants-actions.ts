@@ -25,7 +25,7 @@ export async function addParticipantAction({
 }) {
   return runOperation(async () => {
     await addParticipant(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { added: true as const };
   });
 }
@@ -41,7 +41,7 @@ export async function editParticipantAction({
 }) {
   return runOperation(async () => {
     await editParticipant(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { edited: true as const };
   });
 }
@@ -56,7 +56,7 @@ export async function removeParticipantAction({
 }) {
   return runOperation(async () => {
     await removeParticipant(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { removed: true as const };
   });
 }

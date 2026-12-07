@@ -84,7 +84,7 @@ describe("the correction Server Actions", () => {
     expect(result).toEqual({ ok: true, value: { winnerChanged: false } });
     expect(await match("WINNERS", 1, 1)).toMatchObject({ scoreA: 2, scoreB: 1, winnerId: first.winnerId });
     expect((await match("WINNERS", 2, 1)).status).toBe("COMPLETED");
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
   });
 
   it("applies a winner change only with the confirmed list, and re-lists when the list changed", async () => {

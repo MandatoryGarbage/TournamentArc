@@ -91,7 +91,7 @@ describe("the Participant panel read and actions", () => {
     const { tournament, p1, p4, input, match } = await setUp();
     const result = await dqFromTournamentPanelAction({ ...input(p1.id), slug: tournament.slug });
     expect(result.ok).toBe(true);
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
     expect(await match("WINNERS", 1, 1)).toMatchObject({
       status: "COMPLETED",
       outcome: "DQ",

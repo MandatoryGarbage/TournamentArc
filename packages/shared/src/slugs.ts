@@ -48,6 +48,12 @@ export function numberedSlug(base: string, n: number): string {
 export const RESERVED_STAGE_SLUGS: readonly string[] = ["manage"];
 
 /**
+ * Slugs a Tournament in an Event can't have, because `/e/{event}/manage` is the Event's dashboard
+ * (docs/specs/events.md §6.1). Standalone Tournaments live under `/t/`, where nothing clashes.
+ */
+export const RESERVED_EVENT_TOURNAMENT_SLUGS: readonly string[] = ["manage"];
+
+/**
  * Slugs for `names`, in order, made unique among themselves and kept off `reserved`: two Stages both
  * named "Pools" get `pools` and `pools-2`, and with RESERVED_STAGE_SLUGS a Stage named "Manage" gets
  * `manage-2`.

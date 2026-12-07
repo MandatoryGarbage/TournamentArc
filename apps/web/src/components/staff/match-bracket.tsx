@@ -10,20 +10,20 @@ import type { PageMatch } from "@/server/tournament-page";
 import { staffRoleAction } from "./actions";
 
 /** The Staff role of whoever is signed in, learned after load: `undefined` until known, `null` for everyone else. */
-export function useStaffRole(slug: string, enabled = true): Role | null | undefined {
-  const [found, setFound] = useState<{ slug: string; role: Role | null } | undefined>();
+export function useStaffRole(tournamentId: string, enabled = true): Role | null | undefined {
+  const [found, setFound] = useState<{ tournamentId: string; role: Role | null } | undefined>();
   useEffect(() => {
     if (!enabled) return;
     let current = true;
-    staffRoleAction(slug).then(
-      (role) => current && setFound({ slug, role }),
-      () => current && setFound({ slug, role: null }),
+    staffRoleAction(tournamentId).then(
+      (role) => current && setFound({ tournamentId, role }),
+      () => current && setFound({ tournamentId, role: null }),
     );
     return () => {
       current = false;
     };
-  }, [slug, enabled]);
-  return enabled && found?.slug === slug ? found.role : undefined;
+  }, [tournamentId, enabled]);
+  return enabled && found?.tournamentId === tournamentId ? found.role : undefined;
 }
 
 export interface MatchBracketProps extends Omit<BracketProps, "onMatchSelect"> {
@@ -47,7 +47,7 @@ export function MatchBracket({
   staff,
   ...bracket
 }: MatchBracketProps) {
-  const role = useStaffRole(slug, staff === undefined);
+  const role = useStaffRole(tournamentId, staff === undefined);
   const interactive = (staff ?? role != null) && stored.length > 0;
   // Inside `manage`, Queued reports are applied to the Matches (ui-core §6.9): their results and
   // the Matches they fill are drawn as Provisional. Qualifier slots and Placements never follow them.

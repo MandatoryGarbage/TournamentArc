@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateManage } from "@/server/revalidate-tournament";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -15,7 +15,7 @@ interface ParticipantInput {
   participantId: string;
 }
 
-const refresh = (slug: string) => revalidatePath(`/t/${slug}/manage`, "layout");
+const refresh = revalidateManage;
 
 export async function loadParticipantPanelAction(input: ParticipantInput) {
   return runOperation(async () => participantPanel(getDb(), (await requireUser()).id, input));
@@ -24,7 +24,7 @@ export async function loadParticipantPanelAction(input: ParticipantInput) {
 export async function dqFromTournamentPanelAction({ slug, ...input }: ParticipantInput & { slug: string }) {
   return runOperation(async () => {
     await dqFromTournament(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }
 
@@ -38,6 +38,6 @@ export async function undoDqPanelAction({
 }: ParticipantInput & { slug: string; confirmedClears: { matchId: string; version: number }[] }) {
   return runOperation(async () => {
     await undoDqFromTournament(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }

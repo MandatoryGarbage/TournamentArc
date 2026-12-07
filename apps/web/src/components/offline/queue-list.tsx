@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Panel, PanelBody, PanelDescription, PanelHeader, PanelTitle } from "@/components/ui/panel";
 import type { BracketSnapshot, QueuedReport, QueuedReportStatus, QueuedResult } from "@/lib/offline/types";
 import { snapshotRoundKey } from "@/lib/offline/types";
+import { manageHref } from "@/lib/manage/sections";
 import { cn } from "@/lib/utils";
 
 // The Queue list (ui-core §6.9 "The queue list"): one row per Queued report, in entry order, with
@@ -215,7 +216,13 @@ export function QueueList({ open, onClose }: { open: boolean; onClose: () => voi
                         onClick={() => {
                           offline.requestCorrection(report.id);
                           onClose();
-                          if (!handlesCorrection(pathname)) router.push(`/t/${offline.slug}/manage/queue`);
+                          if (!handlesCorrection(pathname))
+                            router.push(
+                              manageHref(
+                                { slug: offline.slug, eventSlug: offline.eventSlug ?? null },
+                                "queue",
+                              ),
+                            );
                         }}
                       >
                         Correct instead?

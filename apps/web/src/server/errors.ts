@@ -124,7 +124,10 @@ export type Rule =
   | "TOURNAMENT_PUBLISHED"
   | "EVENT_PUBLISHED"
   | "EVENT_HAS_PUBLISHED_TOURNAMENT"
-  | "EVENT_NOT_EMPTY";
+  | "EVENT_NOT_EMPTY"
+  | "TOURNAMENT_NOT_STANDALONE"
+  | "TOURNAMENT_NOT_IN_EVENT"
+  | "NOT_AN_EVENT_ADMIN";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -192,8 +195,15 @@ export class SlugTakenError extends RuleViolationError {
     readonly slug: string,
     readonly suggestion: string,
     readonly entity: "Tournament" | "Event" = "Tournament",
+    /** The slug is a route of the Event's own (`manage`), not another Tournament's. */
+    readonly reserved = false,
   ) {
-    super("SLUG_TAKEN", `Another ${entity} already has the slug "${slug}". Try "${suggestion}".`);
+    super(
+      "SLUG_TAKEN",
+      reserved
+        ? `The slug "${slug}" is reserved. Try "${suggestion}".`
+        : `Another ${entity} already has the slug "${slug}". Try "${suggestion}".`,
+    );
   }
 }
 

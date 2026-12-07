@@ -87,7 +87,7 @@ describe("acceptStaffInvite", () => {
     await acceptStaffInvite(db, newOrganizer.id, { token: organizerInvite.token });
 
     expect(accepted).toEqual({
-      tournament: { id: tournament.id, slug: tournament.slug, name: tournament.name },
+      tournament: { id: tournament.id, slug: tournament.slug, name: tournament.name, eventSlug: null },
       role: "ADMIN",
       alreadyStaff: false,
     });

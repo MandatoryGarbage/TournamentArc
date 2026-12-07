@@ -192,8 +192,12 @@ describe("staff checks use the effective role", () => {
     await giveEventRole(event.id, eventOrganizer.id, "EVENT_ORGANIZER");
     const { tournament } = await setUpTournament({ eventId: event.id });
 
-    expect(await findStaffArea(db, eventAdmin.id, tournament.slug)).toMatchObject({ role: "ADMIN" });
-    expect(await findStaffArea(db, eventOrganizer.id, tournament.slug)).toMatchObject({ role: "ORGANIZER" });
+    expect(await findStaffArea(db, eventAdmin.id, tournament.slug, event.slug)).toMatchObject({
+      role: "ADMIN",
+    });
+    expect(await findStaffArea(db, eventOrganizer.id, tournament.slug, event.slug)).toMatchObject({
+      role: "ORGANIZER",
+    });
     expect((await myTournaments(db, eventAdmin.id)).map((t) => [t.slug, t.role])).toEqual([
       [tournament.slug, "ADMIN"],
     ]);

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateManage } from "@/server/revalidate-tournament";
 import type { CorrectResultInput } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
@@ -23,7 +23,7 @@ export async function correctionPreviewAction(input: { tournamentId: string; mat
 export async function correctResultPanelAction({ slug, ...input }: CorrectResultInput & { slug: string }) {
   return runOperation(async () => {
     const { winnerChanged } = await correctResult(getDb(), (await requireUser()).id, input);
-    revalidatePath(`/t/${slug}/manage`, "layout");
+    revalidateManage();
     return { winnerChanged };
   });
 }

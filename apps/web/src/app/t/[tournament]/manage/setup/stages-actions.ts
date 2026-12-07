@@ -23,7 +23,7 @@ export interface SaveStagesInput {
 export async function saveStagesAction({ slug, ...input }: SaveStagesInput) {
   return runOperation(async () => {
     const { stages } = await defineStages(getDb(), (await requireUser()).id, input);
-    revalidateSetup(slug);
+    revalidateSetup();
     return { count: stages.length };
   });
 }

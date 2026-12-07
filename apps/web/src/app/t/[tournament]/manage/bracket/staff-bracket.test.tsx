@@ -56,6 +56,8 @@ function page(stages: PageStage[]): TournamentPage {
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
+    eventSlug: null,
+    eventName: null,
     title: { titleId: "title-1", name: "SF6" },
     format: "SINGLE_ELIMINATION",
     status: "STARTED",
@@ -139,7 +141,7 @@ describe("MatchBracket on a public page", () => {
   it("does nothing for everyone else", async () => {
     mocks.role.mockResolvedValue(null);
     renderWithTheme(<MatchBracket {...props()} />);
-    await waitFor(() => expect(mocks.role).toHaveBeenCalledWith("friday-weekly"));
+    await waitFor(() => expect(mocks.role).toHaveBeenCalledWith("t1"));
     expect(screen.queryByRole("button", { name: /Round 1 Match 1:/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole("group", { name: /Round 1 Match 1:/ }).length).toBeGreaterThan(0);
   });

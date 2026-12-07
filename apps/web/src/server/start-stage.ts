@@ -14,6 +14,7 @@ import {
   startStageEvents,
   type LiveUpdatePublisher,
 } from "./live-updates";
+import { publishEventOfTournament } from "./event-operation";
 import { lockTournament, parseInput, type Db } from "./operation";
 
 export interface StartStageResult {
@@ -106,6 +107,8 @@ export async function startStage(
         where: { id: tournamentId },
         data: { status: "STARTED", published: true },
       });
+      // And its Event, if it's in one (docs/specs/events.md §2.3).
+      await publishEventOfTournament(tx, tournamentId);
     }
 
     return { stage: started, matches, acceptedWarnings };

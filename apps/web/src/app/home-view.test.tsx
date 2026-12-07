@@ -7,6 +7,7 @@ import { HomeView } from "./home-view";
 const item = (n: number, extra: Partial<TournamentListItem> = {}): TournamentListItem => ({
   tournamentId: `t${n}`,
   name: `Weekly ${n}`,
+  eventSlug: null,
   slug: `weekly-${n}`,
   title: { titleId: "title-1", name: "Street Fighter 6" },
   format: "DOUBLE_ELIMINATION",

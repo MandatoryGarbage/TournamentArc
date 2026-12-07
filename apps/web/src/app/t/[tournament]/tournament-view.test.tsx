@@ -46,6 +46,8 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
+    eventSlug: null,
+    eventName: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",

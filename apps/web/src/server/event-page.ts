@@ -1,4 +1,4 @@
-import type { EventStaffRole } from "@tournamentarc/db";
+import type { EventStaffRole, Format, TournamentStatus } from "@tournamentarc/db";
 import {
   eventPageInput,
   eventStatus,
@@ -17,8 +17,12 @@ import { parseInput, type Db } from "./operation";
 export interface EventPageTournament {
   tournamentId: string;
   name: string;
-  /** Its URL is `/t/{slug}` until Tournaments move under `/e/{event}/…`. */
+  /** Its URL is `/e/{event}/{slug}`. */
   slug: string;
+  title: string;
+  format: Format;
+  status: TournamentStatus;
+  participantCount: number;
 }
 
 export interface EventPage {
@@ -63,8 +67,11 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
           id: true,
           name: true,
           slug: true,
+          format: true,
           status: true,
           published: true,
+          title: { select: { name: true } },
+          _count: { select: { participants: true } },
           roles: viewerId === null ? false : { where: { userId: viewerId }, select: { role: true } },
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -93,7 +100,15 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     accentColor: event.accentColor,
     status: eventStatus((ownTournamentsOnly ? shown : event.tournaments).map((t) => t.status)),
     viewerRole: event.roles?.[0]?.role ?? null,
-    tournaments: shown.map((t) => ({ tournamentId: t.id, name: t.name, slug: t.slug })),
+    tournaments: shown.map((t) => ({
+      tournamentId: t.id,
+      name: t.name,
+      slug: t.slug,
+      title: t.title.name,
+      format: t.format,
+      status: t.status,
+      participantCount: t._count.participants,
+    })),
   };
 }
 

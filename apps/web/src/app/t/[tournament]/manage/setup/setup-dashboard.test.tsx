@@ -25,6 +25,7 @@ const setup: SetupPage = {
   tournamentId: "t1",
   name: "Weekly 12",
   slug: "weekly-12",
+  eventSlug: null,
   title: { titleId: "title2", name: "Tekken 8" },
   titles: [
     { titleId: "title1", name: "Street Fighter 6" },
@@ -140,7 +141,6 @@ describe("SettingsSection", () => {
 
     expect(action).toHaveBeenCalledWith({
       tournamentId: "t1",
-      currentSlug: "weekly-12",
       name: "Weekly 13",
       format: "SINGLE_ELIMINATION",
     });
@@ -183,7 +183,6 @@ describe("SettingsSection", () => {
 
     expect(action).toHaveBeenCalledWith({
       tournamentId: "t1",
-      currentSlug: "weekly-12",
       nameRoundsFrom: "TOP_16",
     });
   });

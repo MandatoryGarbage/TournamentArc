@@ -5,6 +5,7 @@ import { ListOrdered, Network, Settings, Users, type LucideIcon } from "lucide-r
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { manageSections, sectionFromPath, type ManageSection } from "@/lib/manage/sections";
+import type { TournamentRef } from "@/lib/tournament-paths";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<ManageSection, LucideIcon> = {
@@ -18,9 +19,9 @@ const ICONS: Record<ManageSection, LucideIcon> = {
  * The staff area's sections (ui-core spec §4): a sidebar on desktop, a bottom tab bar on a phone.
  * Both are rendered and CSS shows one, so the server HTML is the same for every screen size.
  */
-export function ManageNav({ tournamentSlug, role }: { tournamentSlug: string; role: Role }) {
-  const current = sectionFromPath(usePathname(), tournamentSlug);
-  const sections = manageSections(tournamentSlug, role);
+export function ManageNav({ tournament, role }: { tournament: TournamentRef; role: Role }) {
+  const current = sectionFromPath(usePathname(), tournament);
+  const sections = manageSections(tournament, role);
 
   return (
     <>

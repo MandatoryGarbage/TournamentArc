@@ -2,6 +2,7 @@ import type { Prisma } from "@tournamentarc/db";
 import type { MyTournamentItem, TournamentListItem } from "@tournamentarc/shared";
 import { effectiveRoleOfRow, effectiveRoleSelect, staffedBy } from "./effective-role";
 import type { Db } from "./operation";
+import { visibleTo } from "./visibility";
 
 // The home page's lists (ui-core spec §4, §10): the public list of Published Tournaments, and a
 // signed-in User's "My Tournaments". No search in v1.
@@ -22,6 +23,7 @@ const listSelect = {
   name: true,
   slug: true,
   format: true,
+  event: { select: { slug: true } },
   status: true,
   createdAt: true,
   title: { select: { id: true, name: true } },
@@ -37,6 +39,7 @@ function toListItem(row: ListRow): TournamentListItem {
     tournamentId: row.id,
     name: row.name,
     slug: row.slug,
+    eventSlug: row.event?.slug ?? null,
     title: { titleId: row.title.id, name: row.title.name },
     format: row.format,
     status: row.status,
@@ -62,11 +65,15 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<Tourname
   const recentSince = new Date(now.getTime() - RECENT_DAYS * DAY_MS);
   const rows = await db.tournament.findMany({
     where: {
-      deletedAt: null,
-      published: true,
-      OR: [
-        { status: { in: ["DRAFT", "STARTED"] } },
-        { status: "COMPLETED", matches: { some: { updatedAt: { gte: recentSince } } } },
+      // Published, and in a Published Event if it's in one: everyone's view, so `visibleTo(null)`.
+      AND: [
+        visibleTo(null),
+        {
+          OR: [
+            { status: { in: ["DRAFT", "STARTED"] } },
+            { status: "COMPLETED", matches: { some: { updatedAt: { gte: recentSince } } } },
+          ],
+        },
       ],
     },
     select: listSelect,
@@ -85,6 +92,7 @@ export async function myTournaments(db: Db, userId: string): Promise<MyTournamen
       ...listSelect,
       published: true,
       ...effectiveRoleSelect(userId),
+      event: { select: { slug: true, ...effectiveRoleSelect(userId).event.select } },
     },
   });
   return rows.sort(bySortTime).map((row) => ({

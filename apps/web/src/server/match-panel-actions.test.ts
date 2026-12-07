@@ -80,7 +80,7 @@ describe("the Match panel read and actions", () => {
       await reportResultPanelAction({ ...input, version: called.version, scoreA: 2, scoreB: 1 }),
     ).toMatchObject({ ok: false });
     expect((await db.match.findUniqueOrThrow({ where: { id: target.id } })).status).toBe("IN_PROGRESS");
-    expect(revalidated).toContain(`/t/${input.slug}/manage`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
   });
 
   it("DQs a Participant: the opponent wins with no Score", async () => {

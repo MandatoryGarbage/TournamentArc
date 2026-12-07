@@ -44,7 +44,7 @@ export default async function InvitePage({ params }: PageProps<"/invite/[token]"
     throw error;
   }
 
-  const href = manageHref(accepted.tournament.slug);
+  const href = manageHref(accepted.tournament);
   if (accepted.alreadyStaff) {
     const role = accepted.role === "ADMIN" ? "an Admin" : "an Organizer";
     return (

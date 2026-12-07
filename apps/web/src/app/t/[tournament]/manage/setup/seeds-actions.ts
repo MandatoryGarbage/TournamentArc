@@ -19,7 +19,7 @@ export interface SaveSeedsInput {
 export async function saveSeedsAction({ slug, tournamentId, participantIds }: SaveSeedsInput) {
   return runOperation(async () => {
     const saved = await setSeeds(getDb(), (await requireUser()).id, { tournamentId, participantIds });
-    revalidateSetup(slug);
+    revalidateSetup();
     return { participantIds: saved.map((p) => p.id) };
   });
 }
@@ -27,7 +27,7 @@ export async function saveSeedsAction({ slug, tournamentId, participantIds }: Sa
 export async function shuffleSeedsAction({ slug, tournamentId }: { slug: string; tournamentId: string }) {
   return runOperation(async () => {
     const saved = await shuffleSeeds(getDb(), (await requireUser()).id, { tournamentId });
-    revalidateSetup(slug);
+    revalidateSetup();
     return { participantIds: saved.map((p) => p.id) };
   });
 }
