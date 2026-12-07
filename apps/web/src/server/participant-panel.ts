@@ -10,6 +10,7 @@ import {
   type UndoPreviewMatch,
 } from "@tournamentarc/shared";
 import { undoDqFromTournamentPreview } from "./dq-from-tournament";
+import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, requireStaffRole, type Db, type Tx } from "./operation";
 import { roundNamer, roundNaming } from "./round-names";
@@ -21,10 +22,10 @@ const snapshot = { isolationLevel: "RepeatableRead" } as const;
 async function requireStaff(tx: Tx, tournamentId: string, actingUserId: string) {
   const tournament = await tx.tournament.findFirst({
     where: { id: tournamentId, deletedAt: null },
-    select: { status: true, roles: { where: { userId: actingUserId }, select: { role: true } } },
+    select: { status: true, ...effectiveRoleSelect(actingUserId) },
   });
   // No Tournament, or no role in it: ForbiddenError either way.
-  requireStaffRole(tournament?.roles[0]?.role, "ORGANIZER");
+  requireStaffRole(effectiveRoleOfRow(tournament), "ORGANIZER");
   return tournament!;
 }
 

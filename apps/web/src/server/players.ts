@@ -1,4 +1,5 @@
 import { searchPlayersInput, type PlayerSearchResult, type SearchPlayersInput } from "@tournamentarc/shared";
+import { effectiveRoleOf } from "./effective-role";
 import { parseInput, requireStaffRole, type Db } from "./operation";
 
 /**
@@ -17,11 +18,7 @@ export async function searchPlayers(
 ): Promise<PlayerSearchResult[]> {
   const { tournamentId, query, limit } = parseInput(searchPlayersInput, input);
 
-  const tournament = await db.tournament.findFirst({
-    where: { id: tournamentId, deletedAt: null },
-    select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
-  });
-  requireStaffRole(tournament?.roles[0]?.role, "ADMIN");
+  requireStaffRole(await effectiveRoleOf(db, tournamentId, actingUserId), "ADMIN");
 
   // Backslash is LIKE's escape character, so a typed \, % or _ only matches itself. (Prisma's
   // `contains` and `startsWith` pass % and _ through as wildcards.)

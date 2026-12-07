@@ -38,7 +38,7 @@ export interface EventPage {
   status: EventStatus;
   /** The viewer's Event role, or `null` (signed out, not Event staff, or only staff of a Tournament in it). */
   viewerRole: EventStaffRole | null;
-  /** The Published Tournaments in the Event, oldest first. */
+  /** The Published Tournaments in the Event, oldest first. On an Unpublished Event, someone who is staff of only some of its Tournaments gets just those. */
   tournaments: EventPageTournament[];
 }
 
@@ -59,12 +59,26 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       // Status counts every Tournament in the Event, Published or not (spec §2.4).
       tournaments: {
         where: { deletedAt: null },
-        select: { id: true, name: true, slug: true, status: true, published: true },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          published: true,
+          roles: viewerId === null ? false : { where: { userId: viewerId }, select: { role: true } },
+        },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       },
     },
   });
   if (!event) throw new NotFoundError("Event", slug);
+
+  // On an Unpublished Event, someone who's staff of only some of its Tournaments sees only those
+  // (spec §4). They aren't Event staff, so the rest of the Event isn't theirs to see.
+  const ownTournamentsOnly = !event.published && viewerId !== null && event.roles?.length === 0;
+  const shown = ownTournamentsOnly
+    ? event.tournaments.filter((t) => (t.roles?.length ?? 0) > 0)
+    : event.tournaments.filter((t) => t.published);
 
   return {
     eventId: event.id,
@@ -77,11 +91,9 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     published: event.published,
     mainColor: event.mainColor,
     accentColor: event.accentColor,
-    status: eventStatus(event.tournaments.map((t) => t.status)),
+    status: eventStatus((ownTournamentsOnly ? shown : event.tournaments).map((t) => t.status)),
     viewerRole: event.roles?.[0]?.role ?? null,
-    tournaments: event.tournaments
-      .filter((t) => t.published)
-      .map((t) => ({ tournamentId: t.id, name: t.name, slug: t.slug })),
+    tournaments: shown.map((t) => ({ tournamentId: t.id, name: t.name, slug: t.slug })),
   };
 }
 

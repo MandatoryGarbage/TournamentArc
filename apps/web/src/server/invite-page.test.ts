@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import InvitePage from "@/app/invite/[token]/page";
 import { StaffSection } from "@/app/t/[tournament]/manage/setup/staff-section";
 import { setupPage } from "./setup-page";
+import { createEventStaffInvite } from "./event-staff-invites";
 import { createStaffInvite, revokeStaffInvite } from "./staff-invites";
 import { seedSession, sessionCookie, testAuth } from "./testing/auth";
 import { db } from "./testing/db";
-import { createUser, setUpTournament } from "./testing/fixtures";
+import { createUser, setUpEvent, setUpTournament } from "./testing/fixtures";
 
 const request = vi.hoisted(() => ({ cookie: "" }));
 vi.mock("next/headers", () => ({
@@ -149,6 +150,48 @@ describe("/invite/{token}", () => {
 
     await signIn((await createUser("Newcomer")).id);
     expect(await openInvite(token)).toEqual({ redirect: `/t/${tournament.slug}/manage` });
+  });
+});
+
+describe("/invite/{token} for an Event Staff Invite", () => {
+  it("gives the Event role and takes the person to the Event dashboard", async () => {
+    const { event, admin } = await setUpEvent();
+    const { token } = await createEventStaffInvite(db, admin.id, {
+      eventId: event.id,
+      role: "EVENT_ORGANIZER",
+    });
+
+    expect(await openInvite(token)).toEqual({
+      redirect: `/sign-in?returnTo=${encodeURIComponent(`/invite/${token}`)}`,
+    });
+    const newcomer = await createUser("Newcomer");
+    await signIn(newcomer.id);
+
+    expect(await openInvite(token)).toEqual({ redirect: `/e/${event.slug}/manage` });
+    const role = await db.eventRole.findUnique({
+      where: { eventId_userId: { eventId: event.id, userId: newcomer.id } },
+    });
+    expect(role?.role).toBe("EVENT_ORGANIZER");
+  });
+
+  it("says when it was already used, and tells someone who's already Event staff", async () => {
+    const { event, admin } = await setUpEvent();
+    const { token } = await createEventStaffInvite(db, admin.id, {
+      eventId: event.id,
+      role: "EVENT_ORGANIZER",
+    });
+
+    await signIn(admin.id);
+    expect(await openInvite(token)).toMatchObject({
+      notice: { title: "You're already staff", href: `/e/${event.slug}/manage` },
+    });
+
+    await signIn((await createUser("First")).id);
+    await openInvite(token);
+    await signIn((await createUser("Second")).id);
+    expect(await openInvite(token)).toMatchObject({
+      notice: { message: expect.stringContaining("already been used") },
+    });
   });
 });
 

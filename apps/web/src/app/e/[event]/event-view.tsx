@@ -19,12 +19,12 @@ export function EventView({ page }: { page: EventPage }) {
             {eventStatusNames[page.status]}
           </Badge>
           {!page.published && <Badge variant="outline">Unpublished</Badge>}
-          {page.viewerRole === "EVENT_ADMIN" && (
+          {page.viewerRole !== null && (
             <Link
               href={eventManageHref(page.slug)}
               className={buttonVariants({ size: "sm", variant: "outline" })}
             >
-              Manage Event
+              {page.viewerRole === "EVENT_ADMIN" ? "Manage Event" : "Event dashboard"}
             </Link>
           )}
         </div>

@@ -5,7 +5,7 @@ import {
   roundName,
   type StageProblem,
 } from "@tournamentarc/bracket-engine";
-import type { Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
+import type { EventStaffRole, Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
 import {
   activeRoundNames,
   roundNamingThreshold,
@@ -45,6 +45,12 @@ export interface SetupParticipant {
   playerId: string;
   entryName: string;
   seed: number | null;
+}
+
+export interface SetupEventStaff {
+  userId: string;
+  name: string;
+  role: EventStaffRole;
 }
 
 export interface SetupStaff {
@@ -92,6 +98,9 @@ export interface SetupPage {
   participants: SetupParticipant[];
   stages: SetupStage[];
   staff: SetupStaff[];
+  /** The Event the Tournament is in, if any. Its Event staff count as staff here (events spec §3). */
+  event: { name: string; slug: string } | null;
+  eventStaff: SetupEventStaff[];
   checklist: ReadinessChecklist;
 }
 
@@ -107,7 +116,23 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
 
     const [tournament, titles, participants, stages, roles, stored] = await Promise.all([
-      tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, include: { title: true } }),
+      tx.tournament.findUniqueOrThrow({
+        where: { id: tournamentId },
+        include: {
+          title: true,
+          event: {
+            select: {
+              name: true,
+              slug: true,
+              deletedAt: true,
+              roles: {
+                select: { userId: true, role: true, user: { select: { name: true } } },
+                orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+              },
+            },
+          },
+        },
+      }),
       tx.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
       tx.participant.findMany({
         where: { tournamentId },
@@ -126,6 +151,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       storedStages(tx, tournamentId),
     ]);
 
+    const event = tournament.event && !tournament.event.deletedAt ? tournament.event : null;
     const participantCount = participants.length;
     const engineFormat = toEngineFormat(tournament.format);
     const size = bracketSize(Math.max(2, participantCount));
@@ -174,6 +200,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         firstToOverrides: s.firstToOverrides,
       })),
       staff: roles.map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
+      event: event && { name: event.name, slug: event.slug },
+      eventStaff: (event?.roles ?? []).map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
       checklist: {
         participantCount,
         seededCount,

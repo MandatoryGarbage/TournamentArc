@@ -10,6 +10,7 @@ import {
   type ListPendingStaffInvitesInput,
   type RevokeStaffInviteInput,
 } from "@tournamentarc/shared";
+import { effectiveRoleOf } from "./effective-role";
 import { NotFoundError, StaffInviteUnusableError } from "./errors";
 import { lockTournament, parseInput, requireStaffRole, type Db, type Tx } from "./operation";
 
@@ -137,11 +138,7 @@ export async function listPendingStaffInvites(
 ): Promise<PendingStaffInvite[]> {
   const { tournamentId } = parseInput(listPendingStaffInvitesInput, input);
 
-  const tournament = await db.tournament.findFirst({
-    where: { id: tournamentId, deletedAt: null },
-    select: { roles: { where: { userId: actingUserId }, select: { role: true } } },
-  });
-  requireStaffRole(tournament?.roles[0]?.role, "ADMIN");
+  requireStaffRole(await effectiveRoleOf(db, tournamentId, actingUserId), "ADMIN");
 
   return db.staffInvite.findMany({
     where: { tournamentId, usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },

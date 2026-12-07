@@ -6,13 +6,14 @@ import { signInHref } from "@/lib/auth/return-path";
 import { MANAGE_PATH_HEADER, manageHref } from "@/lib/manage/sections";
 import { getCurrentUser, type SignedInUser } from "./auth";
 import { getDb } from "./db";
+import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import type { Tx } from "./operation";
 
 // Who may open a Tournament's staff area, `/t/{tournament}/manage/*` (ui-core spec §3): signed out
 // goes to sign-in and back; signed in but not its staff is a 404, the same as a Tournament that
 // doesn't exist, so nobody learns an Unpublished one exists.
 
-/** The Tournament as its staff area needs it, with the viewer's Staff role. */
+/** The Tournament as its staff area needs it, with the viewer's effective role (Tournament or Event). */
 export interface StaffArea {
   tournamentId: string;
   name: string;
@@ -38,10 +39,10 @@ export async function findStaffArea(tx: Tx, userId: string, slug: string): Promi
       slug: true,
       status: true,
       published: true,
-      roles: { where: { userId }, select: { role: true } },
+      ...effectiveRoleSelect(userId),
     },
   });
-  const role = tournament?.roles[0]?.role;
+  const role = effectiveRoleOfRow(tournament);
   // A deleted Tournament is a 404 for its staff too (ui-core spec §5.2).
   if (!tournament || tournament.deletedAt || !role) return null;
   const { id, name, status, published } = tournament;

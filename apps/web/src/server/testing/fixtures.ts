@@ -47,8 +47,13 @@ export interface TournamentSetup {
   outsider: User;
 }
 
-/** A Draft Tournament with one Admin and one Organizer. */
-export async function setUpTournament(options: { format?: Format } = {}): Promise<TournamentSetup> {
+/**
+ * A Draft Tournament with one Admin and one Organizer. With `eventId`, it's put in that Event by
+ * writing the column directly (the operations that move Tournaments into Events are a separate issue).
+ */
+export async function setUpTournament(
+  options: { format?: Format; eventId?: string } = {},
+): Promise<TournamentSetup> {
   const [admin, organizer, outsider, title] = await Promise.all([
     createUser("Admin"),
     createUser("Organizer"),
@@ -62,6 +67,10 @@ export async function setUpTournament(options: { format?: Format } = {}): Promis
     format: options.format ?? "DOUBLE_ELIMINATION",
   });
   await addStaff(db, admin.id, { tournamentId: tournament.id, userId: organizer.id, role: "ORGANIZER" });
+  if (options.eventId) {
+    await db.tournament.update({ where: { id: tournament.id }, data: { eventId: options.eventId } });
+    tournament.eventId = options.eventId;
+  }
   return { tournament, title, admin, organizer, outsider };
 }
 
@@ -118,6 +127,15 @@ export async function setUpEvent(): Promise<EventSetup> {
     location: "Test Hall",
   });
   return { event, admin, outsider };
+}
+
+/** Gives a User an Event role directly, without an invite. */
+export async function giveEventRole(
+  eventId: string,
+  userId: string,
+  role: "EVENT_ADMIN" | "EVENT_ORGANIZER",
+): Promise<void> {
+  await db.eventRole.create({ data: { eventId, userId, role } });
 }
 
 /** `side round.position: A v B (status)`, with Participants by Entry Name, in Bracket order. */

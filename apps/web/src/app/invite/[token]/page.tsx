@@ -2,11 +2,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { signInHref } from "@/lib/auth/return-path";
+import { eventManageHref } from "@/lib/manage/event-sections";
 import { manageHref } from "@/lib/manage/sections";
 import { failureMessage } from "@/lib/operations/messages";
 import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { StaffInviteUnusableError } from "@/server/errors";
+import { acceptEventStaffInvite } from "@/server/event-staff-invites";
 import { acceptStaffInvite } from "@/server/staff-invites";
 
 // Opening a Staff Invite (spec §5.7): sign in with Discord, then the role is given and the person
@@ -22,7 +24,14 @@ export default async function InvitePage({ params }: PageProps<"/invite/[token]"
 
   let accepted;
   try {
-    accepted = await acceptStaffInvite(getDb(), user.id, { token });
+    try {
+      accepted = await acceptStaffInvite(getDb(), user.id, { token });
+    } catch (error) {
+      // Not a Tournament invite: it may be an Event Staff Invite (events spec §3.3). Both kinds
+      // share the `/invite/{token}` link, and a token is only ever one of them.
+      if (!(error instanceof StaffInviteUnusableError) || error.reason !== "NOT_FOUND") throw error;
+      return await openEventInvite(user.id, token);
+    }
   } catch (error) {
     if (error instanceof StaffInviteUnusableError) {
       return (
@@ -43,6 +52,23 @@ export default async function InvitePage({ params }: PageProps<"/invite/[token]"
         title="You're already staff"
         message={`You're already ${role} of ${accepted.tournament.name}. Your role hasn't changed.`}
         action={{ href, label: "Go to the staff area" }}
+      />
+    );
+  }
+  redirect(href);
+}
+
+/** Accepts the token as an Event Staff Invite: lands on the Event dashboard, or says why it can't. */
+async function openEventInvite(userId: string, token: string) {
+  const accepted = await acceptEventStaffInvite(getDb(), userId, { token });
+  const href = eventManageHref(accepted.event.slug);
+  if (accepted.alreadyStaff) {
+    const role = accepted.role === "EVENT_ADMIN" ? "an Event Admin" : "an Event Organizer";
+    return (
+      <InviteNotice
+        title="You're already staff"
+        message={`You're already ${role} of ${accepted.event.name}. Your role hasn't changed.`}
+        action={{ href, label: "Go to the Event dashboard" }}
       />
     );
   }

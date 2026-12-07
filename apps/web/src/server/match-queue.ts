@@ -5,7 +5,8 @@ import {
   type MatchQueueParticipant,
   type MatchQueueRow,
 } from "@tournamentarc/shared";
-import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
+import { effectiveRoleOf } from "./effective-role";
+import { parseInput, requireStaffRole, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
 
 // The Match queue (UI spec §6.1, CONTEXT.md): the Matches an Organizer can act on now.
@@ -36,7 +37,7 @@ export async function matchQueue(
 
   const { matches, naming } = await db.$transaction(async (tx) => {
     // Either Staff role will do: an Admin also counts as an Organizer.
-    requireStaffRole(await staffRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
+    requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const matches = await tx.match.findMany({
       where: {

@@ -105,6 +105,10 @@ model User {
   staffInvitesCreated StaffInvite[] @relation("StaffInviteCreatedBy")
   staffInvitesUsed    StaffInvite[] @relation("StaffInviteUsedBy")
   staffInvitesRevoked StaffInvite[] @relation("StaffInviteRevokedBy")
+
+  eventStaffInvitesCreated EventStaffInvite[] @relation("EventStaffInviteCreatedBy")
+  eventStaffInvitesUsed    EventStaffInvite[] @relation("EventStaffInviteUsedBy")
+  eventStaffInvitesRevoked EventStaffInvite[] @relation("EventStaffInviteRevokedBy")
 }
 
 // ─── Sign-in (Better Auth) ────────────────────────────────────────────────────
@@ -261,8 +265,9 @@ model Event {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  roles       EventRole[]
-  tournaments Tournament[]
+  roles        EventRole[]
+  tournaments  Tournament[]
+  staffInvites EventStaffInvite[]
 }
 
 /// The role a User holds in one Event. One role per User per Event. "An Event always has at least one
@@ -322,6 +327,37 @@ model StaffInvite {
   revokedBy  User?      @relation("StaffInviteRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
 
   @@index([tournamentId])
+  @@index([createdById])
+  @@index([usedById])
+  @@index([revokedById])
+}
+
+/// A link an Event Admin creates to make someone an Event Admin or Event Organizer (events spec §3.3).
+/// The same rules as StaffInvite: it works once, expires 7 days after it's created, and can be
+/// revoked before then. Pending means not used, not revoked and not expired.
+model EventStaffInvite {
+  id          String         @id @default(cuid())
+  eventId     String
+  role        EventStaffRole
+  /// SHA-256 of the token in the link, as hex (see StaffInvite).
+  tokenHash   String         @unique
+  /// Null only if that User has been deleted.
+  createdById String?
+  createdAt   DateTime       @default(now())
+  expiresAt   DateTime
+  /// Set together when a User accepts it.
+  usedById    String?
+  usedAt      DateTime?
+  /// Set together when an Event Admin revokes it.
+  revokedAt   DateTime?
+  revokedById String?
+
+  event     Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("EventStaffInviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy    User? @relation("EventStaffInviteUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+  revokedBy User? @relation("EventStaffInviteRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
   @@index([createdById])
   @@index([usedById])
   @@index([revokedById])

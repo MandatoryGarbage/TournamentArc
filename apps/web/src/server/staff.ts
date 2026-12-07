@@ -8,9 +8,23 @@ import {
   type RemoveStaffInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
-import { lockTournament, parseInput, type Db } from "./operation";
+import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 
-// Staff can change at any time, including while the Tournament runs.
+// Staff can change at any time, including while the Tournament runs. These are the Tournament roles
+// only: Event roles are changed from the Event (event-staff.ts), and a User's effective role is the
+// higher of the two (effective-role.ts).
+
+/**
+ * Whether the Tournament is in an Event. Its Event Admins count as its Admins (events spec §3.3), so
+ * it needs no Admin of its own and its last Tournament Admin can step down or be removed.
+ */
+async function isInEvent(tx: Tx, tournamentId: string): Promise<boolean> {
+  const tournament = await tx.tournament.findUnique({
+    where: { id: tournamentId },
+    select: { event: { select: { deletedAt: true } } },
+  });
+  return tournament?.event != null && tournament.event.deletedAt === null;
+}
 
 /** Admin only. Gives a User who isn't yet staff the Admin or Organizer role. */
 export async function addStaff(db: Db, actingUserId: string, input: AddStaffInput): Promise<TournamentRole> {
@@ -56,7 +70,7 @@ export async function changeStaffRole(
 
     if (staff.role === "ADMIN") {
       const admins = await tx.tournamentRole.count({ where: { tournamentId, role: "ADMIN" } });
-      if (admins === 1) {
+      if (admins === 1 && !(await isInEvent(tx, tournamentId))) {
         throw new RuleViolationError("LAST_ADMIN", "A Tournament always needs at least one Admin");
       }
     }
@@ -82,7 +96,7 @@ export async function removeStaff(db: Db, actingUserId: string, input: RemoveSta
 
     if (staff.role === "ADMIN") {
       const admins = await tx.tournamentRole.count({ where: { tournamentId, role: "ADMIN" } });
-      if (admins === 1) {
+      if (admins === 1 && !(await isInEvent(tx, tournamentId))) {
         throw new RuleViolationError("LAST_ADMIN", "A Tournament always needs at least one Admin");
       }
     }

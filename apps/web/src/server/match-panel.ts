@@ -1,7 +1,8 @@
 import { matchPanelInput, type MatchPanelInput, type MatchPanelMatch } from "@tournamentarc/shared";
 import type { Match, Participant } from "@tournamentarc/db";
 import { NotFoundError } from "./errors";
-import { parseInput, requireStaffRole, staffRoleOf, type Db } from "./operation";
+import { effectiveRoleOf } from "./effective-role";
+import { parseInput, requireStaffRole, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
 
 // The Match panel's read (UI spec §6.4): one Match of a Tournament, in any status.
@@ -21,7 +22,7 @@ export async function matchPanel(
 ): Promise<MatchPanelMatch> {
   const { tournamentId, matchId } = parseInput(matchPanelInput, input);
   return db.$transaction(async (tx) => {
-    requireStaffRole(await staffRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
+    requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const match = await tx.match.findFirst({
       where: { id: matchId, tournamentId },
