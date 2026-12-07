@@ -39,6 +39,8 @@ describe("RegisterPanel", () => {
 
     const link = await screen.findByRole("link", { name: "Register" });
     expect(link).toHaveAttribute("href", "/sign-in?returnTo=%2Ft%2Fweekly-12");
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
   });
 
   it("asks a signed-in User for an Entry Name that defaults to their Player's name, then registers", async () => {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SignInAgreement } from "@/components/site-footer";
 import { CLOSED_BETA_ERROR } from "@/server/auth/config";
 
 // Where a failed Discord sign-in lands (errorCallbackURL in server/auth/routes.ts), with ?error=
@@ -25,10 +26,11 @@ export default async function SignInErrorPage({ searchParams }: PageProps<"/sign
               : "Something went wrong signing in with Discord. Try again."}
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-3">
           <Link href="/" className="text-sm underline underline-offset-4">
             Back to the home page
           </Link>
+          <SignInAgreement />
         </CardContent>
       </Card>
     </main>

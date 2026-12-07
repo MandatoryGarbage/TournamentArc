@@ -1,6 +1,7 @@
 import type { EventStaffRole, Format } from "@tournamentarc/db";
 import type { HomeEntry, MyEntry, TournamentListItem } from "@tournamentarc/shared";
 import Link from "next/link";
+import { SignInAgreement } from "@/components/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { eventStatusNames, formatEventDates } from "@/lib/events/format";
@@ -41,9 +42,15 @@ export function HomeView({ tournaments, mine, entered }: HomePageData) {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:py-8">
       {mine === null && (
-        <p role="note" className="rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground">
-          TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.
-        </p>
+        <div
+          role="note"
+          className="flex flex-col gap-1 rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground"
+        >
+          <p>
+            TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.
+          </p>
+          <SignInAgreement />
+        </div>
       )}
       {mine !== null && (
         <section aria-labelledby="mine-heading" className="flex flex-col gap-3">

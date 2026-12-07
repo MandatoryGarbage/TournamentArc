@@ -53,6 +53,8 @@ describe("EventRegisterSection", () => {
 
     const link = await screen.findByRole("link", { name: "Sign in to register" });
     expect(link).toHaveAttribute("href", "/sign-in?returnTo=%2Fe%2Ffgc-12");
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
   });
 
   it("registers for the ticked Tournaments, each with its own Entry Name defaulting to the Player's name", async () => {
