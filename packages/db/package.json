@@ -5,11 +5,13 @@
   "description": "Prisma schema, migrations and database client",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./delete-user": "./src/delete-user.ts"
   },
   "scripts": {
     "build:predeploy": "esbuild src/predeploy.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist/predeploy.mjs",
     "db:generate": "prisma generate",
+    "delete-user": "tsx src/delete-user-cli.ts",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
