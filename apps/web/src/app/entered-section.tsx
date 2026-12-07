@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { tournamentHref } from "@/lib/tournament-paths";
-import { dropEntryAction, editEntryNameAction } from "./registration-actions";
+import { CheckInControl, type CheckInAction } from "./check-in-control";
+import { checkInAction, dropEntryAction, editEntryNameAction } from "./registration-actions";
 
 export interface EnteredActions {
   edit: (input: {
@@ -21,9 +22,14 @@ export interface EnteredActions {
     entryName: string;
   }) => Promise<ActionResult<{ entryName: string }>>;
   drop: (input: { tournamentId: string; participantId: string }) => Promise<ActionResult<unknown>>;
+  checkIn: CheckInAction;
 }
 
-const defaultActions: EnteredActions = { edit: editEntryNameAction, drop: dropEntryAction };
+const defaultActions: EnteredActions = {
+  edit: editEntryNameAction,
+  drop: dropEntryAction,
+  checkIn: checkInAction,
+};
 
 const statusNames: Record<EnteredItem["status"], string> = {
   DRAFT: "Draft",
@@ -34,7 +40,8 @@ const statusNames: Record<EnteredItem["status"], string> = {
 /**
  * The Entered section of My Tournaments (registration spec §7): every Tournament the User's Player
  * is entered in that hasn't Completed. Each row shows the Tournament, its status and the Entry Name,
- * with Edit Entry Name and Drop while the Tournament is in Draft. Check-in joins with its own issue.
+ * with Check in while check-in is open (then "Checked in"), and Edit Entry Name and Drop while the
+ * Tournament is in Draft.
  */
 export function EnteredSection({
   entries,
@@ -89,6 +96,16 @@ function EnteredRow({ entry, actions }: { entry: EnteredItem; actions: EnteredAc
             <span className="sr-only">Status: </span>
             {statusNames[entry.status]}
           </Badge>
+          {draft && (
+            <CheckInControl
+              tournamentId={entry.tournamentId}
+              participantId={entry.participantId}
+              name={entry.name}
+              open={entry.checkInOpen}
+              checkedIn={entry.checkedIn}
+              checkIn={actions.checkIn}
+            />
+          )}
           {draft && mode === "viewing" && (
             <>
               <Button

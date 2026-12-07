@@ -99,6 +99,10 @@ export interface EnteredItem extends TournamentListItem {
   entryName: string;
   /** Whether the Tournament is still Published: an Unpublished one isn't a page the User can open. */
   published: boolean;
+  /** Check-in is open, so the Player can check themselves in (registration spec §6.2). */
+  checkInOpen: boolean;
+  /** The Player has checked in. */
+  checkedIn: boolean;
 }
 
 /** What the Register control on a Tournament page needs about the signed-in User. */
@@ -106,7 +110,7 @@ export interface MyRegistration {
   /** The Player's name, or for a User with no Player yet the name their Player will get. */
   playerName: string;
   /** Their entry in this Tournament, or `null` if they haven't entered. */
-  entry: { participantId: string; entryName: string } | null;
+  entry: { participantId: string; entryName: string; checkInOpen: boolean; checkedIn: boolean } | null;
 }
 
 /** An entry in "My Tournaments": an Event card, or a Tournament the User is staff of on its own. */

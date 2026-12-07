@@ -10,7 +10,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/t/weekly-12",
 }));
-vi.mock("../../registration-actions", () => ({ myRegistrationAction: vi.fn(), registerAction: vi.fn() }));
+vi.mock("../../registration-actions", () => ({
+  myRegistrationAction: vi.fn(),
+  registerAction: vi.fn(),
+  checkInAction: vi.fn(),
+}));
 
 beforeEach(() => router.refresh.mockReset());
 
@@ -22,7 +26,8 @@ function actions(viewer: MyRegistration | OperationFailure) {
     ok: true as const,
     value: { participantId: "p1", entryName: input.entryName ?? "?" },
   }));
-  return { load, register } satisfies RegisterActions;
+  const checkIn = vi.fn(async () => ({ ok: true as const, value: { checkedIn: true } }));
+  return { load, register, checkIn } satisfies RegisterActions;
 }
 
 const signedOut: OperationFailure = { kind: "SignedOutError" };
@@ -57,13 +62,40 @@ describe("RegisterPanel", () => {
   it("shows Entered with a link to manage the entry, even once registration has closed", async () => {
     const entered: MyRegistration = {
       playerName: "Alex Kim",
-      entry: { participantId: "p1", entryName: "AK" },
+      entry: { participantId: "p1", entryName: "AK", checkInOpen: false, checkedIn: false },
     };
     renderWithTheme(<RegisterPanel tournamentId="t1" registrationOpen={false} actions={actions(entered)} />);
 
     expect(await screen.findByText("Entered")).toBeVisible();
     expect(screen.getByRole("link", { name: "Manage your entry" })).toHaveAttribute("href", "/#entered");
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
+  });
+
+  it("checks the entered Player in while check-in is open, even with registration closed", async () => {
+    const entered: MyRegistration = {
+      playerName: "Alex Kim",
+      entry: { participantId: "p1", entryName: "AK", checkInOpen: true, checkedIn: false },
+    };
+    const a = actions(entered);
+    const { user } = renderWithTheme(
+      <RegisterPanel tournamentId="t1" registrationOpen={false} actions={a} />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Check in to this Tournament" }));
+
+    expect(a.checkIn).toHaveBeenCalledWith({ tournamentId: "t1", participantId: "p1" });
+    expect(await screen.findByText("Checked in")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Check in/ })).toBeNull();
+  });
+
+  it("shows Checked in for a Player who already has", async () => {
+    const entered: MyRegistration = {
+      playerName: "Alex Kim",
+      entry: { participantId: "p1", entryName: "AK", checkInOpen: false, checkedIn: true },
+    };
+    renderWithTheme(<RegisterPanel tournamentId="t1" registrationOpen={false} actions={actions(entered)} />);
+
+    expect(await screen.findByText("Checked in")).toBeVisible();
   });
 
   it("says registration is closed, with no Register button, while it's closed", async () => {

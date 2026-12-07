@@ -4,6 +4,7 @@ import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { revalidateEventPages, revalidatePublicPages } from "@/server/revalidate-tournament";
+import { checkInSelf } from "@/server/check-in";
 import { dropEntry, editEntryName, registerForTournament } from "@/server/self-registration";
 import { myRegistration } from "@/server/tournament-lists";
 
@@ -41,6 +42,14 @@ export async function dropEntryAction(input: { tournamentId: string; participant
     await dropEntry(getDb(), (await requireUser()).id, input);
     revalidateAfterEntryChange();
     return { dropped: true as const };
+  });
+}
+
+export async function checkInAction(input: { tournamentId: string; participantId: string }) {
+  return runOperation(async () => {
+    await checkInSelf(getDb(), (await requireUser()).id, input);
+    revalidateAfterEntryChange();
+    return { checkedIn: true as const };
   });
 }
 

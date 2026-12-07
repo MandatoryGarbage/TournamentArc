@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label";
 import { signInHref } from "@/lib/auth/return-path";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
-import { myRegistrationAction, registerAction } from "../../registration-actions";
+import { CheckInControl, type CheckInAction } from "../../check-in-control";
+import { checkInAction, myRegistrationAction, registerAction } from "../../registration-actions";
 
 export interface RegisterActions {
   load: (input: { tournamentId: string }) => Promise<ActionResult<MyRegistration>>;
@@ -20,9 +21,14 @@ export interface RegisterActions {
     tournamentId: string;
     entryName?: string;
   }) => Promise<ActionResult<{ participantId: string; entryName: string }>>;
+  checkIn: CheckInAction;
 }
 
-const defaultActions: RegisterActions = { load: myRegistrationAction, register: registerAction };
+const defaultActions: RegisterActions = {
+  load: myRegistrationAction,
+  register: registerAction,
+  checkIn: checkInAction,
+};
 
 /** Where "Entered" links to: the Entered section of My Tournaments, where the entry is managed. */
 export const ENTERED_HREF = "/#entered";
@@ -69,6 +75,15 @@ export function RegisterPanel({
     return (
       <div className="flex flex-wrap items-center gap-2">
         <Badge>Entered</Badge>
+        <CheckInControl
+          tournamentId={tournamentId}
+          participantId={viewer.entry.participantId}
+          name="this Tournament"
+          open={viewer.entry.checkInOpen}
+          checkedIn={viewer.entry.checkedIn}
+          checkIn={actions.checkIn}
+          onCheckedIn={() => setViewer({ ...viewer, entry: { ...viewer.entry!, checkedIn: true } })}
+        />
         <span className="text-sm text-muted-foreground">
           as <span className="font-medium text-foreground">{viewer.entry.entryName}</span>
         </span>
@@ -111,7 +126,11 @@ export function RegisterPanel({
       register={actions.register}
       onCancel={() => setRegistering(false)}
       onRegistered={(entry) => {
-        setViewer({ ...viewer, entry });
+        // Shows the entry at once, then asks again for whether check-in is open for it.
+        setViewer({ ...viewer, entry: { ...entry, checkInOpen: false, checkedIn: false } });
+        void actions.load({ tournamentId }).then((result) => {
+          if (result.ok && result.value.entry) setViewer(result.value);
+        });
         router.refresh();
       }}
     />

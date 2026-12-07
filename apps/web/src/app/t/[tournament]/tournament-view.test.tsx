@@ -19,6 +19,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("../../registration-actions", () => ({
   myRegistrationAction: vi.fn(() => new Promise(() => undefined)),
   registerAction: vi.fn(),
+  checkInAction: vi.fn(),
 }));
 
 // Tournament pages as the read hands them over, with real engine layouts underneath.
