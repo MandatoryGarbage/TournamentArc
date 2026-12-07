@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ogMetadataFor } from "@/lib/metadata/og";
+import { TournamentEventBranding } from "@/components/tournament-event-branding";
 import { LiveTournament } from "@/components/live/live-tournament";
 import { livePageData } from "@/lib/live/page-data";
 import { loadStagePage } from "./route-data";
@@ -17,8 +18,10 @@ export default async function StagePageRoute({ params }: PageProps<"/t/[tourname
   const { tournament, stage } = await params;
   const view = await loadStagePage({ tournament, stage });
   return (
-    <LiveTournament page={livePageData(view.page)}>
-      <StageView view={view} />
-    </LiveTournament>
+    <TournamentEventBranding tournamentId={view.page.tournamentId}>
+      <LiveTournament page={livePageData(view.page)}>
+        <StageView view={view} />
+      </LiveTournament>
+    </TournamentEventBranding>
   );
 }

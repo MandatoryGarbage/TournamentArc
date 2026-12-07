@@ -51,7 +51,8 @@ export async function createEvent(db: Db, actingUserId: string, input: CreateEve
 }
 
 /**
- * Event Admin only, at any time (spec §2.5), except the slug: it can only change while the Event is
+ * Event Admin only, at any time (spec §2.5), except the slug. The main and accent colors (Branding,
+ * spec §2.2) are edited here too, and `null` clears one. The slug: it can only change while the Event is
  * Unpublished, so no shared link breaks (RuleViolationError EVENT_PUBLISHED otherwise), and one
  * another Event has is refused with SlugTakenError. The end date can't end up before the start date
  * (InvalidInputError), whichever of the two changed.

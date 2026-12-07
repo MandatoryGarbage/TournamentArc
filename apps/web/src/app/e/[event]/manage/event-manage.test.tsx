@@ -19,6 +19,8 @@ const event: EventPage = {
   location: "Community Hall",
   description: "Bring a setup.",
   published: false,
+  mainColor: null,
+  accentColor: null,
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],

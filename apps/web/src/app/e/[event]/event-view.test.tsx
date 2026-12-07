@@ -13,6 +13,8 @@ const page: EventPage = {
   location: "Community Hall",
   description: "Bring a setup.",
   published: true,
+  mainColor: null,
+  accentColor: null,
   status: "UPCOMING",
   viewerRole: null,
   tournaments: [],

@@ -76,6 +76,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* An Event's Branding (events spec §2.2): EventBranding sets --event-*; elsewhere they fall back to the default theme. */
+  --color-event-main: var(--event-main, var(--primary));
+  --color-event-main-foreground: var(--event-main-foreground, var(--primary-foreground));
+  --color-event-accent: var(--event-accent, var(--foreground));
+  --color-event-accent-foreground: var(--event-accent-foreground, var(--background));
 }
 
 @layer base {

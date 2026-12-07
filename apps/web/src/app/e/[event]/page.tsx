@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { EventBranding } from "@/components/event-branding";
 import { buildEventMetadata } from "@/lib/metadata/event-og";
 import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -31,5 +32,9 @@ export default async function EventPageRoute({ params }: PageProps<"/e/[event]">
     if (error instanceof NotFoundError) notFound();
     throw error;
   }
-  return <EventView page={page} />;
+  return (
+    <EventBranding branding={page}>
+      <EventView page={page} />
+    </EventBranding>
+  );
 }
