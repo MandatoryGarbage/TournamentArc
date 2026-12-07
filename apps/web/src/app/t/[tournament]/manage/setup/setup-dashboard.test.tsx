@@ -38,6 +38,7 @@ const setup: SetupPage = {
   rounds: [],
   status: "DRAFT",
   published: false,
+  checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
   participants: [],
   stages: [],
   staff: [],

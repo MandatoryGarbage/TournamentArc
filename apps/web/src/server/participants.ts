@@ -11,6 +11,12 @@ import {
 import { NotFoundError, RuleViolationError } from "./errors";
 import { syncRegistrations } from "./event-registrations";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
+import {
+  livePublisher,
+  participantsChangedEvents,
+  publishAfterCommit,
+  type LiveUpdatePublisher,
+} from "./live-updates";
 import { runStageChecks } from "./stage-checks";
 
 // Participants can only change while the Tournament is in Draft: once the first Stage starts,
@@ -39,10 +45,11 @@ export async function addParticipant(
   db: Db,
   actingUserId: string,
   input: AddParticipantInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<AddParticipantResult> {
   const { tournamentId, player, entryName } = parseInput(addParticipantInput, input);
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
 
     let playerId: string;
@@ -68,6 +75,8 @@ export async function addParticipant(
     await syncRegistrationsInEvent(tx, tournamentId, playerId);
     return { participant, stageCheck: await runStageChecks(tx, tournamentId) };
   });
+  await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+  return result;
 }
 
 /** Admin only, while in Draft. Changes the Entry Name. Seeds are changed with Set Seeds. */
@@ -94,17 +103,36 @@ export async function removeParticipant(
   db: Db,
   actingUserId: string,
   input: RemoveParticipantInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<{ stageCheck: ParticipantStageCheck }> {
   const { tournamentId, participantId } = parseInput(removeParticipantInput, input);
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
     const { playerId } = await requireParticipant(tx, tournamentId, participantId);
 
-    await tx.participant.delete({ where: { id: participantId } });
-    await syncRegistrationsInEvent(tx, tournamentId, playerId);
-    return { stageCheck: await runStageChecks(tx, tournamentId) };
+    return deleteParticipants(tx, tournamentId, [{ id: participantId, playerId }]);
   });
+  await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+  return result;
+}
+
+/**
+ * Deletes the Participants and keeps the Registrations in step, as an Admin removing them would: the
+ * one place Participants are removed. The caller has locked the Tournament and checked the rules.
+ */
+export async function deleteParticipants(
+  tx: Tx,
+  tournamentId: string,
+  participants: readonly { id: string; playerId: string }[],
+): Promise<{ stageCheck: ParticipantStageCheck }> {
+  await tx.participant.deleteMany({ where: { id: { in: participants.map((p) => p.id) }, tournamentId } });
+  await syncRegistrationsInEvent(
+    tx,
+    tournamentId,
+    participants.map((p) => p.playerId),
+  );
+  return { stageCheck: await runStageChecks(tx, tournamentId) };
 }
 
 /** The Participant's Player. */
@@ -126,10 +154,15 @@ async function requireParticipant(
  * Player added gets one or has the Tournament added to it, and one removed has it taken off, which
  * removes a Registration left empty. Nothing to do for a standalone Tournament, which has none.
  */
-async function syncRegistrationsInEvent(tx: Tx, tournamentId: string, playerId: string): Promise<void> {
+async function syncRegistrationsInEvent(
+  tx: Tx,
+  tournamentId: string,
+  playerIds: readonly string[] | string,
+): Promise<void> {
   const { eventId } = await tx.tournament.findUniqueOrThrow({
     where: { id: tournamentId },
     select: { eventId: true },
   });
-  if (eventId !== null) await syncRegistrations(tx, eventId, [playerId]);
+  if (eventId !== null)
+    await syncRegistrations(tx, eventId, typeof playerIds === "string" ? [playerIds] : playerIds);
 }

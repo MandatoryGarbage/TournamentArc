@@ -4,6 +4,7 @@ import { revalidateEventPages } from "@/server/revalidate-tournament";
 import type { NameRoundsFrom, RoundNames } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
+import { setCheckInEnabled } from "@/server/check-in";
 import { getDb } from "@/server/db";
 import {
   deleteTournament,
@@ -45,6 +46,15 @@ export async function setPublishedAction(input: { tournamentId: string; slug: st
     revalidateSetup();
     revalidateEventPages();
     return { published };
+  });
+}
+
+/** Turns check-in on or off (registration spec §6.1). */
+export async function setCheckInEnabledAction(input: { tournamentId: string; enabled: boolean }) {
+  return runOperation(async () => {
+    const value = await setCheckInEnabled(getDb(), (await requireUser()).id, input);
+    revalidateSetup();
+    return value;
   });
 }
 

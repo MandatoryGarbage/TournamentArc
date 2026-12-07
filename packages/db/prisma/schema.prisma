@@ -103,6 +103,7 @@ model User {
 
   startedStages   Stage[]       @relation("StageStartedBy")
   tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
+  checkIns        Participant[] @relation("ParticipantCheckedInBy")
   reportedMatches Match[]       @relation("MatchReportedBy")
 
   staffInvitesCreated StaffInvite[] @relation("StaffInviteCreatedBy")
@@ -221,6 +222,11 @@ model Tournament {
   /// Tournament starts Unpublished. Starting Stage 1 publishes it, and it can go back to
   /// Unpublished only while it's in Draft.
   published        Boolean          @default(false)
+  /// Whether this Tournament has check-in at all (docs/specs/registration.md §6.1). Off by default.
+  checkInEnabled   Boolean          @default(false)
+  /// While on, Players can check themselves in. An Admin opens and closes it by hand in Draft, and
+  /// starting Stage 1 closes it. Only ever true while `checkInEnabled` is.
+  checkInOpen      Boolean          @default(false)
   /// Soft delete (ui-core spec §5.2): set when an Admin deletes an Unpublished Tournament. The row
   /// and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
   /// the beta it's restored by hand, by clearing this.
@@ -419,12 +425,17 @@ model Participant {
   /// DQ from the Tournament: applies when set.
   tournamentDqAt   DateTime?
   tournamentDqById String?
+  /// Checked in (docs/specs/registration.md §6): when, and by whom (the Player's own User, or the
+  /// Organizer who checked them in). Null until then, and again after an undo.
+  checkedInAt      DateTime?
+  checkedInById    String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   tournament     Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   player         Player     @relation(fields: [playerId], references: [id], onDelete: Restrict)
   tournamentDqBy User?      @relation("ParticipantTournamentDqBy", fields: [tournamentDqById], references: [id], onDelete: SetNull)
+  checkedInBy    User?      @relation("ParticipantCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
   placement      Placement?
 
   matchesAsA Match[] @relation("MatchParticipantA")
@@ -436,6 +447,7 @@ model Participant {
   @@unique([tournamentId, seed])
   @@index([playerId])
   @@index([tournamentDqById])
+  @@index([checkedInById])
 }
 
 /// One phase of a Tournament, ending at a Cut (except the last Stage, which plays to Grand Finals).
