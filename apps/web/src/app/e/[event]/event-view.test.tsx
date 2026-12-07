@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { EventPage } from "@/server/event-page";
 import { renderWithTheme } from "@/test/render";
@@ -63,6 +63,8 @@ describe("EventView", () => {
               format: "SINGLE_ELIMINATION",
               status: "DRAFT",
               participantCount: 12,
+              progress: null,
+              top8: [],
             },
           ],
         }}
@@ -109,5 +111,97 @@ describe("EventView", () => {
     expect(row).toHaveTextContent("Alex: 3rd in SF6, 9th in Tekken, Smash");
     // The public list never marks Unpublished Tournaments or accounts.
     expect(screen.queryByText("No account")).toBeNull();
+  });
+
+  describe("Tournament cards", () => {
+    const base = {
+      tournamentId: "t1",
+      name: "SF6",
+      slug: "sf6",
+      title: "Street Fighter 6",
+      format: "DOUBLE_ELIMINATION" as const,
+      participantCount: 12,
+      progress: null,
+      top8: [],
+    };
+
+    it("says where a running Tournament is", () => {
+      renderWithTheme(
+        <EventView
+          page={{
+            ...page,
+            tournaments: [{ ...base, status: "STARTED", progress: "Winners Top 8 · 3 on now" }],
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("tournament-progress")).toHaveTextContent("Winners Top 8 · 3 on now");
+    });
+
+    it("lists the top 8 Placements of a Completed Tournament, ties sharing a number", () => {
+      const top8 = [
+        ["a", "Alex", 1],
+        ["b", "Blake", 2],
+        ["c", "Casey", 3],
+        ["d", "Drew", 4],
+        ["e", "Eli", 5],
+        ["f", "Finn", 5],
+        ["g", "Gus", 7],
+        ["h", "Hal", 7],
+      ] as const;
+      renderWithTheme(
+        <EventView
+          page={{
+            ...page,
+            tournaments: [
+              {
+                ...base,
+                status: "COMPLETED",
+                top8: top8.map(([participantId, entryName, number]) => ({
+                  participantId,
+                  entryName,
+                  number,
+                })),
+              },
+            ],
+          }}
+        />,
+      );
+
+      const list = within(screen.getByRole("list", { name: "SF6 top 8" }));
+      expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "1stAlex",
+        "2ndBlake",
+        "3rdCasey",
+        "4thDrew",
+        "5thEli",
+        "5thFinn",
+        "7thGus",
+        "7thHal",
+      ]);
+      expect(screen.queryByTestId("tournament-progress")).toBeNull();
+    });
+
+    it("shows no top 8 or progress before there's anything to show", () => {
+      renderWithTheme(<EventView page={{ ...page, tournaments: [{ ...base, status: "DRAFT" }] }} />);
+
+      expect(screen.queryByTestId("tournament-progress")).toBeNull();
+      expect(screen.queryByRole("list", { name: /top 8/ })).toBeNull();
+    });
+  });
+
+  describe("the status badge", () => {
+    it("is grey without a main color while Upcoming", () => {
+      renderWithTheme(<EventView page={page} />);
+
+      expect(screen.getByText("Upcoming")).toHaveClass("bg-secondary");
+    });
+
+    it("follows the main color when the Event has one, whatever the status", () => {
+      renderWithTheme(<EventView page={{ ...page, mainColor: "#ff0000" }} />);
+
+      expect(screen.getByText("Upcoming")).toHaveClass("bg-primary");
+      expect(screen.getByText("Upcoming")).not.toHaveClass("bg-secondary");
+    });
   });
 });

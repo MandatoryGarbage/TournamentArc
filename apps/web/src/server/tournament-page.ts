@@ -134,6 +134,11 @@ export interface TournamentPage {
   /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
   eventSlug: string | null;
   eventName: string | null;
+  /**
+   * The Event's Published Tournaments (this one too, if it is), oldest first, for the switcher on
+   * a Tournament page inside an Event (events spec §6.4). Empty for a standalone Tournament.
+   */
+  eventTournaments: { slug: string; name: string }[];
   title: { titleId: string; name: string };
   format: Format;
   status: TournamentStatus;
@@ -186,7 +191,17 @@ export async function tournamentPage(
       where: { AND: [tournamentAt(eventSlug, slug), visibleTo(viewerId)] },
       include: {
         title: true,
-        event: { select: { slug: true, name: true } },
+        event: {
+          select: {
+            slug: true,
+            name: true,
+            tournaments: {
+              where: { deletedAt: null, published: true },
+              select: { slug: true, name: true },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
+          },
+        },
         stages: {
           orderBy: { position: "asc" },
           include: { pools: { orderBy: { number: "asc" } } },
@@ -315,6 +330,7 @@ export async function tournamentPage(
     slug: tournament.slug,
     eventSlug: tournament.event?.slug ?? null,
     eventName: tournament.event?.name ?? null,
+    eventTournaments: tournament.event?.tournaments ?? [],
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournament.format,
     status: tournament.status,

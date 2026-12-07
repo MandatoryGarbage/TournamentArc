@@ -48,6 +48,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     slug: "friday-weekly",
     eventSlug: null,
     eventName: null,
+    eventTournaments: [],
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",
@@ -123,6 +124,39 @@ describe("TournamentView", () => {
   it("marks an Unpublished Tournament (only its staff see it)", () => {
     renderWithTheme(<TournamentView page={{ ...poolsThenTop4(), published: false }} />);
     expect(screen.getByText("Unpublished")).toBeInTheDocument();
+  });
+
+  describe("inside an Event", () => {
+    const inEvent = (): TournamentPage => ({
+      ...poolsThenTop4(),
+      slug: "friday-weekly",
+      eventSlug: "fgc-monthly",
+      eventName: "FGC Monthly",
+      eventTournaments: [
+        { slug: "friday-weekly", name: "Friday Weekly" },
+        { slug: "tekken", name: "Tekken" },
+      ],
+    });
+
+    it("links back to the Event in the header, and switches to the Event's other Tournaments", () => {
+      renderWithTheme(<TournamentView page={inEvent()} />);
+
+      const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+      expect(breadcrumb.getByRole("link", { name: "FGC Monthly" })).toHaveAttribute("href", "/e/fgc-monthly");
+      expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+        "FGC Monthly›Friday Weekly",
+      );
+      const switcher = within(screen.getByRole("navigation", { name: "Tournaments in this Event" }));
+      expect(switcher.getByRole("link", { name: "Tekken" })).toHaveAttribute("href", "/e/fgc-monthly/tekken");
+      expect(switcher.getByRole("link", { name: "Friday Weekly" })).toHaveAttribute("aria-current", "page");
+    });
+
+    it("has no breadcrumb or switcher for a standalone Tournament", () => {
+      renderWithTheme(<TournamentView page={poolsThenTop4()} />);
+
+      expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+      expect(screen.queryByRole("navigation", { name: "Tournaments in this Event" })).toBeNull();
+    });
   });
 
   describe("Stage tabs", () => {

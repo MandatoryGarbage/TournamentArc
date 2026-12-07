@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EventBranding } from "@/components/event-branding";
+import { LiveEvent } from "@/components/live/live-event";
 import { buildEventMetadata } from "@/lib/metadata/event-og";
 import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -34,7 +35,9 @@ export default async function EventPageRoute({ params }: PageProps<"/e/[event]">
   }
   return (
     <EventBranding branding={page}>
-      <EventView page={page} />
+      <LiveEvent tournamentIds={page.tournaments.map((t) => t.tournamentId)}>
+        <EventView page={page} />
+      </LiveEvent>
     </EventBranding>
   );
 }

@@ -198,8 +198,9 @@ describe("staff checks use the effective role", () => {
     expect(await findStaffArea(db, eventOrganizer.id, tournament.slug, event.slug)).toMatchObject({
       role: "ORGANIZER",
     });
-    expect((await myTournaments(db, eventAdmin.id)).map((t) => [t.slug, t.role])).toEqual([
-      [tournament.slug, "ADMIN"],
+    // The Event is one card, with the Tournament nested in it.
+    expect(await myTournaments(db, eventAdmin.id)).toMatchObject([
+      { kind: "event", slug: event.slug, role: "EVENT_ADMIN", tournaments: [{ slug: tournament.slug }] },
     ]);
   });
 });

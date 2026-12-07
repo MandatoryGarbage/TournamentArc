@@ -1,4 +1,4 @@
-import type { MyTournamentItem, TournamentListItem } from "@tournamentarc/shared";
+import type { HomeEntry, MyEntry } from "@tournamentarc/shared";
 import type { Db } from "./operation";
 import { homeList, myTournaments } from "./tournament-lists";
 
@@ -6,10 +6,10 @@ import { homeList, myTournaments } from "./tournament-lists";
 // only for a signed-in User.
 
 export interface HomePageData {
-  /** Published Tournaments in progress or recent. */
-  tournaments: TournamentListItem[];
-  /** The signed-in User's Tournaments, or null when signed out (so the section isn't shown). */
-  mine: MyTournamentItem[] | null;
+  /** Published Tournaments and Events in progress or recent: an Event is one entry, with its Tournaments nested. */
+  tournaments: HomeEntry[];
+  /** The signed-in User's Events and Tournaments, or null when signed out (so the section isn't shown). */
+  mine: MyEntry[] | null;
 }
 
 export async function homePageData(db: Db, userId: string | null, now?: Date): Promise<HomePageData> {

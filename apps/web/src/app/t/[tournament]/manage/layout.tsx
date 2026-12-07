@@ -8,6 +8,7 @@ import { tournamentHref } from "@/lib/tournament-paths";
 import { requireStaffArea } from "@/server/staff-area";
 import { tournamentSlugsOf, type TournamentRouteParams } from "../route-params";
 import { ManageNav } from "./manage-nav";
+import { ManageTournamentSwitcher } from "./manage-tournament-switcher";
 
 // The staff area shell (ui-core spec §3, §4). requireStaffArea sends signed-out visitors to sign-in
 // and gives non-staff a 404 before anything renders. Each section page calls it again (it's cached
@@ -55,6 +56,15 @@ export default async function ManageLayout({
           {/* One place on every manage screen, so it never moves between sections (spec §6.9). */}
           <QueueChip className="ml-auto" />
         </div>
+        {area.eventSlug && (
+          <div className="mb-4">
+            <ManageTournamentSwitcher
+              eventSlug={area.eventSlug}
+              currentSlug={area.slug}
+              tournaments={area.eventTournaments}
+            />
+          </div>
+        )}
         <div className="flex gap-8">
           <ManageNav tournament={area} role={area.role} />
           <main className="min-w-0 flex-1">{children}</main>

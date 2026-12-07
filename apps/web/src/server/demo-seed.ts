@@ -189,8 +189,14 @@ export async function seedDemo(db: Db, options: { userId?: string } = {}): Promi
   const admin = chosen ?? (await placeholderUser(db, PLACEHOLDER_ADMIN_EMAIL, "Demo Admin"));
   const organizer = await placeholderUser(db, PLACEHOLDER_ORGANIZER_EMAIL, "Demo Organizer");
 
+  // Every Tournament in a demo Event goes too, not only the ones the seed made: one created in, moved
+  // into or soft-deleted inside a demo Event through the app would otherwise stop the Events being
+  // deleted below (Tournament.eventId restricts it). It's demo scenery either way, so hard-deleting
+  // is safer than detaching, which could leave a stray standalone Tournament with a clashing slug.
   const { count: removed } = await db.tournament.deleteMany({
-    where: { slug: { startsWith: DEMO_SLUG_PREFIX } },
+    where: {
+      OR: [{ slug: { startsWith: DEMO_SLUG_PREFIX } }, { event: { slug: { startsWith: DEMO_SLUG_PREFIX } } }],
+    },
   });
 
   // Hard-deletes, like the Tournaments: the rows are demo data nobody else holds. Their roles go with them.

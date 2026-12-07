@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { homePageData } from "./home-page";
 import { db } from "./testing/db";
+import { homeTournaments, myTournamentItems } from "./testing/lists";
 import { setUpTournament } from "./testing/fixtures";
 import { publishTournament } from "./tournaments";
 
@@ -13,7 +14,7 @@ describe("homePageData", () => {
     const data = await homePageData(db, null);
 
     expect(data.mine).toBeNull();
-    const ids = data.tournaments.map((t) => t.tournamentId);
+    const ids = homeTournaments(data.tournaments).map((t) => t.tournamentId);
     expect(ids).toContain(published.tournament.id);
     expect(ids).not.toContain(unpublished.tournament.id);
   });
@@ -24,9 +25,11 @@ describe("homePageData", () => {
 
     const data = await homePageData(db, unpublished.admin.id);
 
-    expect(data.mine?.map((t) => t.tournamentId)).toEqual([unpublished.tournament.id]);
+    expect(myTournamentItems(data.mine ?? []).map((t) => t.tournamentId)).toEqual([
+      unpublished.tournament.id,
+    ]);
     expect(data.mine?.[0]).toMatchObject({ published: false, role: "ADMIN" });
-    const ids = data.tournaments.map((t) => t.tournamentId);
+    const ids = homeTournaments(data.tournaments).map((t) => t.tournamentId);
     expect(ids).not.toContain(other.tournament.id);
     expect(ids).not.toContain(unpublished.tournament.id);
   });

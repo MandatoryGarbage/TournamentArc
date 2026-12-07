@@ -10,9 +10,10 @@ import { eventPlayers, type EventPlayer } from "./event-players";
 import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { progressOf, progressSelect } from "./tournament-progress";
 
-// The Event page read (docs/specs/events.md §6.2, item 1 and the start of item 2): what `/e/{event}`
-// draws from. The top 8s and live updates come with the issues after this one.
+// The Event page read (docs/specs/events.md §6.2): what `/e/{event}` draws from. The page is live: it
+// reads this again whenever one of its Tournaments publishes a live-update event.
 
 /** A Published Tournament of the Event, as its card needs it so far. */
 export interface EventPageTournament {
@@ -24,7 +25,21 @@ export interface EventPageTournament {
   format: Format;
   status: TournamentStatus;
   participantCount: number;
+  /** While it's Started, where it is: "Top 8 · 3 on now" (spec §6.2). `null` otherwise, or before a Match can be played. */
+  progress: string | null;
+  /** Once it's Completed, its top 8 Placements (spec §6.2, §7), best first. Empty until then. */
+  top8: EventTournamentPlacement[];
 }
+
+/** One Participant's Placement in a Completed Tournament, for its card. Ties share a number. */
+export interface EventTournamentPlacement {
+  participantId: string;
+  entryName: string;
+  number: number;
+}
+
+/** The highest Placement a card lists. */
+export const TOP_PLACEMENTS = 8;
 
 export interface EventPage {
   eventId: string;
@@ -70,11 +85,14 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
           id: true,
           name: true,
           slug: true,
-          format: true,
-          status: true,
           published: true,
           title: { select: { name: true } },
-          _count: { select: { participants: true } },
+          ...progressSelect,
+          // Only a Completed Tournament has stored Placements.
+          participants: {
+            where: { placement: { number: { lte: TOP_PLACEMENTS } } },
+            select: { id: true, entryName: true, seed: true, placement: { select: { number: true } } },
+          },
           roles: viewerId === null ? false : { where: { userId: viewerId }, select: { role: true } },
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -113,6 +131,18 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       format: t.format,
       status: t.status,
       participantCount: t._count.participants,
+      progress: progressOf(t),
+      top8:
+        t.status === "COMPLETED"
+          ? t.participants
+              .toSorted(
+                (a, b) =>
+                  a.placement!.number - b.placement!.number ||
+                  (a.seed ?? Infinity) - (b.seed ?? Infinity) ||
+                  a.id.localeCompare(b.id),
+              )
+              .map((p) => ({ participantId: p.id, entryName: p.entryName, number: p.placement!.number }))
+          : [],
     })),
     players,
   };

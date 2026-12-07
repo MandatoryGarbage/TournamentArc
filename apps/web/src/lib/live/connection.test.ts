@@ -73,6 +73,28 @@ describe("the live connection", () => {
     expect(events).toEqual([]);
   });
 
+  it("joins several rooms on one socket and refetches once they've all been joined", () => {
+    const socket = new FakeSocket();
+    const events: LiveUpdateEvent[] = [];
+    const onResync = vi.fn();
+    openLiveConnection({
+      tournamentId: ["t1", "t2"],
+      socket,
+      onEvent: (e) => events.push(e),
+      onState: () => {},
+      onResync,
+    });
+    socket.connect();
+
+    expect(socket.joins).toBe(2);
+    expect(onResync).toHaveBeenCalledTimes(1);
+
+    socket.receive("stage.started", stageStarted);
+    socket.receive("stage.started", { ...stageStarted, tournamentId: "t2" });
+    socket.receive("stage.started", { ...stageStarted, tournamentId: "other" });
+    expect(events.map((e) => e.tournamentId)).toEqual(["t1", "t2"]);
+  });
+
   it("stops listening and disconnects when stopped", () => {
     const { socket, events, states, stop } = open();
     stop();
