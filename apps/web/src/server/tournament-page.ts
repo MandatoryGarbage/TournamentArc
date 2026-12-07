@@ -143,6 +143,8 @@ export interface TournamentPage {
   format: Format;
   status: TournamentStatus;
   published: boolean;
+  /** Registration is open: Players can register themselves (registration spec §3.1). Standalone only. */
+  registrationOpen: boolean;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
   /** The viewer's effective Staff role in this Tournament (a Tournament or Event role), or `null` (signed out, or not staff). */
@@ -335,6 +337,7 @@ export async function tournamentPage(
     format: tournament.format,
     status: tournament.status,
     published: tournament.published,
+    registrationOpen: tournament.registrationOpen,
     grandFinalsReset: tournament.grandFinalsReset,
     nameRoundsFrom: tournament.nameRoundsFrom,
     viewerRole: staff ?? null,

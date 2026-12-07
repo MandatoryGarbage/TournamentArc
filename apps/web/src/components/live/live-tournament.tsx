@@ -33,8 +33,9 @@ const maxCatchUps = 3;
  * an event already received is read again. A Match whose `version` went up between two reads
  * flashes, so a Match a correction cleared flashes too.
  *
- * `page.status` Draft isn't live: a Published Tournament in Draft publishes no events, so nothing
- * connects and no indicator shows.
+ * A Tournament in Draft is live too: Participants registering, dropping, being added or removed and
+ * renamed publish `participants.changed` (registration spec §8), so the Participants screen and the
+ * Projected Bracket follow without a reload. Setup itself still publishes nothing and isn't live.
  */
 export function LiveTournament({
   page,

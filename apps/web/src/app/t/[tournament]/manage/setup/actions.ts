@@ -1,11 +1,12 @@
 "use server";
 
-import { revalidateEventPages } from "@/server/revalidate-tournament";
+import { revalidateEventPages, revalidatePublicPages } from "@/server/revalidate-tournament";
 import type { NameRoundsFrom, RoundNames } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { setCheckInEnabled } from "@/server/check-in";
 import { getDb } from "@/server/db";
+import { setRegistrationOpen } from "@/server/self-registration";
 import {
   deleteTournament,
   editTournamentSettings,
@@ -55,6 +56,16 @@ export async function setCheckInEnabledAction(input: { tournamentId: string; ena
     const value = await setCheckInEnabled(getDb(), (await requireUser()).id, input);
     revalidateSetup();
     return value;
+  });
+}
+
+/** Opens or closes registration (registration spec §3.1). */
+export async function setRegistrationOpenAction(input: { tournamentId: string; open: boolean }) {
+  return runOperation(async () => {
+    const result = await setRegistrationOpen(getDb(), (await requireUser()).id, input);
+    revalidateSetup();
+    revalidatePublicPages();
+    return result;
   });
 }
 

@@ -187,7 +187,11 @@ export async function unpublishTournament(
 
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
-    return tx.tournament.update({ where: { id: tournamentId }, data: { published: false } });
+    // Unpublishing closes registration (registration spec §3.1).
+    return tx.tournament.update({
+      where: { id: tournamentId },
+      data: { published: false, registrationOpen: false },
+    });
   });
 }
 

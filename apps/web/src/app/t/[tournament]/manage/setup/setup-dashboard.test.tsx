@@ -4,6 +4,7 @@ import { renderWithTheme } from "@/test/render";
 import type { ReadinessChecklist, SetupPage } from "@/server/setup-page";
 import { PublishControl } from "./publish-control";
 import { ReadinessChecklistView } from "./readiness-checklist";
+import { RegistrationControl } from "./registration-control";
 import { SettingsSection } from "./settings-section";
 
 const replace = vi.fn();
@@ -39,6 +40,7 @@ const setup: SetupPage = {
   status: "DRAFT",
   published: false,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
+  registrationOpen: false,
   participants: [],
   stages: [],
   staff: [],
@@ -125,6 +127,49 @@ describe("PublishControl", () => {
     renderWithTheme(<PublishControl {...props} published draft={false} action={action()} />);
     expect(screen.getByText("Published")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Unpublish" })).not.toBeInTheDocument();
+  });
+});
+
+describe("RegistrationControl", () => {
+  const action = () =>
+    vi.fn(async (input: { open: boolean }) => ({
+      ok: true as const,
+      value: { registrationOpen: input.open },
+    }));
+  const props = { tournamentId: "t1" };
+
+  it("is closed by default, and opens once Published in Draft", async () => {
+    const act = action();
+    const { user } = renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft action={act} />,
+    );
+    expect(screen.getByText("Registration closed")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open registration" }));
+    expect(act).toHaveBeenCalledWith({ tournamentId: "t1", open: true });
+  });
+
+  it("closes again while open", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<RegistrationControl {...props} open published draft action={act} />);
+    expect(screen.getByText("Registration open")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close registration" }));
+    expect(act).toHaveBeenCalledWith({ tournamentId: "t1", open: false });
+  });
+
+  it("can't be opened while Unpublished, and says to publish first", () => {
+    renderWithTheme(
+      <RegistrationControl {...props} open={false} published={false} draft action={action()} />,
+    );
+    expect(screen.queryByRole("button", { name: "Open registration" })).not.toBeInTheDocument();
+    expect(screen.getByText("Publish the Tournament to open it.")).toBeVisible();
+  });
+
+  it("is closed for good once the Tournament has started", () => {
+    renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft={false} action={action()} />,
+    );
+    expect(screen.queryByRole("button", { name: /registration/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Closed for good: the Tournament has started.")).toBeVisible();
   });
 });
 

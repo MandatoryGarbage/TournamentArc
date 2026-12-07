@@ -2,9 +2,11 @@ import type { Prisma } from "@tournamentarc/db";
 import {
   eventStatus,
   formatDateOnly,
+  type EnteredItem,
   type EventListItem,
   type HomeEntry,
   type MyEntry,
+  type MyRegistration,
   type MyEventItem,
   type MyTournamentItem,
   type TournamentListItem,
@@ -216,4 +218,58 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
     }),
   ];
   return entries.sort(newestFirst).map((e) => e.entry);
+}
+
+/**
+ * Signed-in only. The Entered section of "My Tournaments" (registration spec §7): every Participant
+ * of the User's Player in a standalone Tournament that hasn't Completed, in the same order as the
+ * other lists. Events join in with the Event registration issue.
+ */
+export async function enteredTournaments(db: Db, userId: string): Promise<EnteredItem[]> {
+  const rows = await db.participant.findMany({
+    where: {
+      player: { userId },
+      tournament: { deletedAt: null, eventId: null, status: { not: "COMPLETED" } },
+    },
+    select: {
+      id: true,
+      entryName: true,
+      tournament: { select: { ...listSelect, published: true } },
+    },
+  });
+  return rows
+    .map((row) => ({
+      time: sortTime(row.tournament),
+      id: row.tournament.id,
+      item: {
+        ...toListItem(row.tournament, null),
+        participantId: row.id,
+        entryName: row.entryName,
+        published: row.tournament.published,
+      } satisfies EnteredItem,
+    }))
+    .sort(newestFirst)
+    .map((e) => e.item);
+}
+
+/**
+ * Signed-in only, read-only. What the Register control on a standalone Tournament's page shows for
+ * this User: the name their entry would default to, and their entry if they have one.
+ */
+export async function myRegistration(db: Db, userId: string, tournamentId: string): Promise<MyRegistration> {
+  const [user, player] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { name: true } }),
+    db.player.findUnique({
+      where: { userId },
+      select: {
+        name: true,
+        participants: { where: { tournamentId }, select: { id: true, entryName: true } },
+      },
+    }),
+  ]);
+  const entry = player?.participants[0];
+  return {
+    playerName: player?.name ?? user?.name ?? "",
+    entry: entry ? { participantId: entry.id, entryName: entry.entryName } : null,
+  };
 }

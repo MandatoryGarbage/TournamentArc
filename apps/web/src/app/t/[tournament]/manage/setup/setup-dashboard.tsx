@@ -6,6 +6,7 @@ import {
   saveSettingsAction,
   setCheckInEnabledAction,
   setPublishedAction,
+  setRegistrationOpenAction,
 } from "./actions";
 import { CheckInSection } from "./check-in-section";
 import { DeleteTournament } from "./delete-tournament";
@@ -13,6 +14,7 @@ import { ParticipantsSection } from "./participants-section";
 import { ProjectedSection } from "./projected-section";
 import { PublishControl } from "./publish-control";
 import { ReadinessChecklistView } from "./readiness-checklist";
+import { RegistrationControl } from "./registration-control";
 import { SeedsSection } from "./seeds-section";
 import { SettingsSection } from "./settings-section";
 import { StaffSection } from "./staff-section";
@@ -38,13 +40,25 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
       <Card className="sticky top-0 z-10 shadow-sm" aria-label="Readiness">
         <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <ReadinessChecklistView checklist={setup.checklist} />
-          <PublishControl
-            tournamentId={setup.tournamentId}
-            slug={setup.slug}
-            published={setup.published}
-            draft={setup.status === "DRAFT"}
-            action={setPublishedAction}
-          />
+          <div className="flex flex-col gap-2">
+            <PublishControl
+              tournamentId={setup.tournamentId}
+              slug={setup.slug}
+              published={setup.published}
+              draft={setup.status === "DRAFT"}
+              action={setPublishedAction}
+            />
+            {/* A Tournament in an Event has no switch of its own: the Event has one (registration spec §3.2). */}
+            {setup.eventSlug === null && (
+              <RegistrationControl
+                tournamentId={setup.tournamentId}
+                open={setup.registrationOpen}
+                published={setup.published}
+                draft={setup.status === "DRAFT"}
+                action={setRegistrationOpenAction}
+              />
+            )}
+          </div>
           <StartStage1 setup={setup} />
         </CardContent>
       </Card>

@@ -84,15 +84,18 @@ export async function editParticipant(
   db: Db,
   actingUserId: string,
   input: EditParticipantInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<Participant> {
   const { tournamentId, participantId, entryName } = parseInput(editParticipantInput, input);
 
-  return db.$transaction(async (tx) => {
+  const participant = await db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
     await requireParticipant(tx, tournamentId, participantId);
 
     return tx.participant.update({ where: { id: participantId }, data: { entryName } });
   });
+  await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+  return participant;
 }
 
 /**

@@ -130,7 +130,9 @@ export type Rule =
   | "CHECK_IN_STILL_OPEN"
   | "TOURNAMENT_NOT_STANDALONE"
   | "TOURNAMENT_NOT_IN_EVENT"
-  | "NOT_AN_EVENT_ADMIN";
+  | "NOT_AN_EVENT_ADMIN"
+  | "TOURNAMENT_NOT_PUBLISHED"
+  | "REGISTRATION_CLOSED";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";

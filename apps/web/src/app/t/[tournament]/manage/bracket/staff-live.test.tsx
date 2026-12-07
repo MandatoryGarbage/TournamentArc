@@ -72,6 +72,7 @@ function page(stages: PageStage[], version = 1): TournamentPage {
     format: "SINGLE_ELIMINATION",
     status: "STARTED",
     published: true,
+    registrationOpen: false,
     grandFinalsReset: true,
     nameRoundsFrom: "TOP_8",
     viewerRole: null,

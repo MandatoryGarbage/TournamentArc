@@ -56,10 +56,10 @@ function Flashing() {
   return <p data-testid="flashing">{[...flashing].join(",")}</p>;
 }
 
-function setup(page: LivePageData = pageData(1)) {
+function setup(page: LivePageData = pageData(1), liveInDraft = false) {
   const socket = new FakeSocket();
   const tree = (data: LivePageData) => (
-    <LiveTournament page={data} createSocket={() => socket}>
+    <LiveTournament page={data} createSocket={() => socket} liveInDraft={liveInDraft}>
       <LiveIndicator />
       <Flashing />
     </LiveTournament>
@@ -211,10 +211,20 @@ describe("a live page", () => {
     expect(screen.getByTestId("flashing")).toHaveTextContent(positionKey(position));
   });
 
-  it("isn't live in Draft: no connection and no indicator", () => {
+  it("isn't live in Draft unless asked: no connection and no indicator", () => {
     const { socket } = setup(pageData(1, { status: "DRAFT", matches: [] }));
     expect(socket.emitted).toEqual([]);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("is live in Draft when asked, where Participants registering and dropping refresh the page", () => {
+    const { socket } = setup(pageData(1, { status: "DRAFT", matches: [] }), true);
+    act(() => socket.connect());
+    expect(screen.getByRole("status")).toHaveTextContent("Live");
+    refresh.mockClear();
+
+    send(socket, { type: "participants.changed", tournamentId: "t1" });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

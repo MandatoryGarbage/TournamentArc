@@ -10,6 +10,7 @@ import { ordinal } from "@/lib/ordinal";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
+import { RegisterPanel } from "./register-panel";
 
 // What the Tournament page draws (ui-core spec §7.1) from the Tournament page read. Plain data in,
 // so the route (a Server Component) renders it directly and tests render it with a fixture.
@@ -67,6 +68,10 @@ function Header({ page }: { page: TournamentPage }) {
         {!page.published && <Badge variant="outline">Unpublished</Badge>}
         <LiveIndicator />
       </div>
+      {/* Registration is the Tournament's own only when it's standalone, and ends when it starts. */}
+      {page.published && page.status === "DRAFT" && page.eventSlug === null && (
+        <RegisterPanel tournamentId={page.tournamentId} registrationOpen={page.registrationOpen} />
+      )}
       {page.eventSlug && (
         <EventTournamentSwitcher
           eventSlug={page.eventSlug}
