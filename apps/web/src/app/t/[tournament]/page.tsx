@@ -8,6 +8,9 @@ import { getDb } from "@/server/db";
 import { NotFoundError } from "@/server/errors";
 import { ogMetadataFor } from "@/lib/metadata/og";
 import { tournamentPageForVisitor, type TournamentPage } from "@/server/tournament-page";
+import { takeDownTournamentAction } from "@/app/take-down-actions";
+import { TakeDown } from "@/components/take-down";
+import { isSiteAdmin } from "@/server/titles";
 import { tournamentSlugsOf, type TournamentRouteParams } from "./route-params";
 import { TournamentView } from "./tournament-view";
 
@@ -36,10 +39,20 @@ export default async function TournamentPageRoute({ params }: { params: Promise<
     if (error instanceof NotFoundError) notFound();
     throw error;
   }
+  const user = await getCurrentUser();
+  const canTakeDown = user !== null && (await isSiteAdmin(getDb(), user.id));
   return (
     <TournamentEventBranding tournamentId={page.tournamentId}>
       <LiveTournament page={livePageData(page)}>
         <TournamentView page={page} />
+        {canTakeDown && (
+          <TakeDown
+            kind="Tournament"
+            name={page.name}
+            input={{ tournamentId: page.tournamentId }}
+            action={takeDownTournamentAction}
+          />
+        )}
       </LiveTournament>
     </TournamentEventBranding>
   );
