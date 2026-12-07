@@ -111,7 +111,7 @@ describe("myRegistration", () => {
     );
     expect(await myRegistration(db, user.id, tournament.id)).toEqual({
       playerName: "Alex Kim",
-      entry: { participantId: participant.id, entryName: "AK" },
+      entry: { participantId: participant.id, entryName: "AK", checkInOpen: false, checkedIn: false },
     });
   });
 });

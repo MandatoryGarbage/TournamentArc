@@ -15,6 +15,7 @@ import {
 } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { deleteParticipants, type ParticipantStageCheck } from "./participants";
+import { lockTournamentOfPlayer, requireOwnEntry } from "./self-registration";
 
 // Check-in (docs/specs/registration.md §6): how a Tournament confirms who's actually there before it
 // starts. A Tournament has it on or off (`checkInEnabled`), and with it on an Admin opens and closes it
@@ -135,6 +136,35 @@ export async function checkInParticipant(
   const { tournamentId, participantId } = parseInput(checkInInput, input);
   await db.$transaction(async (tx) => {
     await lockForCheckIn(tx, tournamentId, actingUserId, "ORGANIZER");
+    await markCheckedIn(tx, tournamentId, participantId, actingUserId);
+  });
+  await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+}
+
+/**
+ * Any signed-in User, for their own entry (spec §6.2): a Player checks themselves in, but only while
+ * check-in is open (an Organizer can check anyone in while it's closed). Someone else's entry, and one
+ * whose Player has no User, is NotFoundError, the same as one that doesn't exist. Already checked in
+ * changes nothing. Undoing is the Organizer's alone.
+ */
+export async function checkInSelf(
+  db: Db,
+  actingUserId: string,
+  input: CheckInInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
+): Promise<void> {
+  const { tournamentId, participantId } = parseInput(checkInInput, input);
+  await db.$transaction(async (tx) => {
+    requireDraft(await lockTournamentOfPlayer(tx, tournamentId));
+    await requireOwnEntry(tx, tournamentId, participantId, actingUserId);
+    const { checkInEnabled, checkInOpen } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { checkInEnabled: true, checkInOpen: true },
+    });
+    if (!checkInEnabled) throw checkInOff();
+    if (!checkInOpen) {
+      throw new RuleViolationError("CHECK_IN_CLOSED", "Check-in isn't open for this Tournament");
+    }
     await markCheckedIn(tx, tournamentId, participantId, actingUserId);
   });
   await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));

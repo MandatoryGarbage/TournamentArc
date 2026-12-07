@@ -6,7 +6,11 @@ import { EnteredSection, type EnteredActions } from "./entered-section";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("./registration-actions", () => ({ editEntryNameAction: vi.fn(), dropEntryAction: vi.fn() }));
+vi.mock("./registration-actions", () => ({
+  editEntryNameAction: vi.fn(),
+  dropEntryAction: vi.fn(),
+  checkInAction: vi.fn(),
+}));
 
 beforeEach(() => router.refresh.mockReset());
 
@@ -24,6 +28,8 @@ function entry(overrides: Partial<EnteredItem> = {}): EnteredItem {
     participantId: "p1",
     entryName: "AK",
     published: true,
+    checkInOpen: false,
+    checkedIn: false,
     ...overrides,
   };
 }
@@ -35,6 +41,7 @@ function actions() {
       value: { entryName: input.entryName },
     })),
     drop: vi.fn(async () => ({ ok: true as const, value: { dropped: true } })),
+    checkIn: vi.fn(async () => ({ ok: true as const, value: { checkedIn: true } })),
   } satisfies EnteredActions;
 }
 
@@ -76,6 +83,32 @@ describe("EnteredSection", () => {
 
     expect(a.drop).toHaveBeenCalledWith({ tournamentId: "t1", participantId: "p1" });
     expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("checks the Player in with a Check in button while check-in is open", async () => {
+    const a = actions();
+    const { user } = renderWithTheme(<EnteredSection entries={[entry({ checkInOpen: true })]} actions={a} />);
+
+    await user.click(screen.getByRole("button", { name: "Check in to Weekly 12" }));
+
+    expect(a.checkIn).toHaveBeenCalledWith({ tournamentId: "t1", participantId: "p1" });
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("shows Checked in, with no Check in button, once the Player has checked in", () => {
+    renderWithTheme(
+      <EnteredSection entries={[entry({ checkInOpen: true, checkedIn: true })]} actions={actions()} />,
+    );
+
+    expect(screen.getByText("Checked in")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Check in/ })).toBeNull();
+  });
+
+  it("has no Check in button while check-in is closed or off", () => {
+    renderWithTheme(<EnteredSection entries={[entry()]} actions={actions()} />);
+
+    expect(screen.queryByRole("button", { name: /Check in/ })).toBeNull();
+    expect(screen.queryByText("Checked in")).toBeNull();
   });
 
   it("offers neither edit nor drop once the Tournament has started", () => {

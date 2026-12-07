@@ -234,7 +234,8 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
     select: {
       id: true,
       entryName: true,
-      tournament: { select: { ...listSelect, published: true } },
+      checkedInAt: true,
+      tournament: { select: { ...listSelect, published: true, checkInEnabled: true, checkInOpen: true } },
     },
   });
   return rows
@@ -246,6 +247,8 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
         participantId: row.id,
         entryName: row.entryName,
         published: row.tournament.published,
+        checkInOpen: row.tournament.checkInEnabled && row.tournament.checkInOpen,
+        checkedIn: row.checkedInAt !== null,
       } satisfies EnteredItem,
     }))
     .sort(newestFirst)
@@ -257,19 +260,30 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
  * this User: the name their entry would default to, and their entry if they have one.
  */
 export async function myRegistration(db: Db, userId: string, tournamentId: string): Promise<MyRegistration> {
-  const [user, player] = await Promise.all([
+  const [user, player, tournament] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { name: true } }),
     db.player.findUnique({
       where: { userId },
       select: {
         name: true,
-        participants: { where: { tournamentId }, select: { id: true, entryName: true } },
+        participants: { where: { tournamentId }, select: { id: true, entryName: true, checkedInAt: true } },
       },
+    }),
+    db.tournament.findUnique({
+      where: { id: tournamentId },
+      select: { checkInEnabled: true, checkInOpen: true },
     }),
   ]);
   const entry = player?.participants[0];
   return {
     playerName: player?.name ?? user?.name ?? "",
-    entry: entry ? { participantId: entry.id, entryName: entry.entryName } : null,
+    entry: entry
+      ? {
+          participantId: entry.id,
+          entryName: entry.entryName,
+          checkInOpen: !!tournament?.checkInEnabled && !!tournament.checkInOpen,
+          checkedIn: entry.checkedInAt !== null,
+        }
+      : null,
   };
 }

@@ -167,7 +167,7 @@ interface LockedForPlayer {
 }
 
 /** Locks the Tournament row for the transaction, like `lockTournament` but for any User. */
-async function lockTournamentOfPlayer(tx: Tx, tournamentId: string): Promise<LockedForPlayer> {
+export async function lockTournamentOfPlayer(tx: Tx, tournamentId: string): Promise<LockedForPlayer> {
   const [tournament] = await tx.$queryRaw<LockedForPlayer[]>`
     SELECT id, status, published, "eventId", "registrationOpen" FROM "Tournament"
     WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
@@ -197,7 +197,7 @@ async function playerOf(
 }
 
 /** The entry's Player, if the Participant is in this Tournament and belongs to the acting User's Player. */
-async function requireOwnEntry(
+export async function requireOwnEntry(
   tx: Tx,
   tournamentId: string,
   participantId: string,
