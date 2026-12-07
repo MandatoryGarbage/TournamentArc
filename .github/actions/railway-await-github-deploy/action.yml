@@ -1,0 +1,85 @@
+name: Wait for Railway's GitHub deploy
+description: >-
+  Waits for the deployments Railway builds itself from GitHub for one commit, on the web and realtime services of
+  one Railway environment, and fails if either one fails. Changes nothing in Railway.
+
+inputs:
+  sha:
+    description: Commit whose deployments to wait for
+    required: true
+  token:
+    description: Railway project token for the environment
+    required: true
+  environment:
+    description: Railway environment name
+    required: true
+
+outputs:
+  superseded:
+    description: Set to true when a newer deployment replaced this commit's on either service
+    value: ${{ steps.wait.outputs.superseded }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Railway CLI
+      shell: bash
+      # npm skips a package's install script unless it is allowed, and the CLI's script sets up its binary.
+      run: |
+        npm install --global --allow-scripts=@railway/cli @railway/cli@5
+        railway --version
+
+    - name: Wait for Railway to deploy the commit
+      id: wait
+      shell: bash
+      env:
+        RAILWAY_TOKEN: ${{ inputs.token }}
+        SHA: ${{ inputs.sha }}
+        # Not RAILWAY_ENV: the CLI reads that name to pick Railway's own backend, and "staging" sends every call
+        # to railway-staging.com, which fails with "error decoding response body".
+        TARGET_ENV: ${{ inputs.environment }}
+      run: |
+        set -euo pipefail
+        # Railway starts building as soon as the commit reaches main, and this job only starts once CI has passed
+        # on it, so the deployment should already exist. If it doesn't show up within 5 minutes the service is
+        # most likely not connected to the repo.
+        appear_deadline=$((SECONDS + 300))
+        deadline=$((SECONDS + 1500))
+        for svc in web realtime; do
+          while true; do
+            railway deployment list -s "$svc" -e "$TARGET_ENV" --limit 20 --json </dev/null >"$RUNNER_TEMP/deployments.json"
+            # Newest first, so this is the latest deployment of the commit (a redeploy of it counts too).
+            deployment=$(jq -c --arg sha "$SHA" 'map(select(.meta.commitHash == $sha)) | .[0] // {}' "$RUNNER_TEMP/deployments.json")
+            id=$(jq -r '.id // ""' <<<"$deployment")
+            status=$(jq -r '.status // ""' <<<"$deployment")
+            if [ -z "$id" ]; then
+              echo "$svc: no deployment of $SHA yet"
+              if [ "$SECONDS" -ge "$appear_deadline" ]; then
+                echo "::error::Railway has no $svc deployment of $SHA in $TARGET_ENV. Check that the service is connected to this repo's main branch (docs/deployment.md)."
+                echo "Latest deployments Railway reports for $svc:"
+                jq -r '.[:5][] | "\(.id) \(.status) \(.createdAt) commit=\(.meta.commitHash // "none") image=\(.meta.image // "none")"' "$RUNNER_TEMP/deployments.json"
+                exit 1
+              fi
+            else
+              echo "$svc: deployment $id is $status"
+              case "$status" in
+                SUCCESS | SLEEPING) break ;;
+                # A newer commit's deployment replaced this one; that commit's own run checks it.
+                REMOVED | REMOVING | SKIPPED)
+                  echo "::notice::The $svc deployment of $SHA ended as $status, so a newer deployment replaced it."
+                  echo "superseded=true" >>"$GITHUB_OUTPUT"
+                  break
+                  ;;
+                FAILED | CRASHED)
+                  echo "::error::$svc deployment $id ended as $status. Its build and deploy logs are in Railway."
+                  exit 1
+                  ;;
+              esac
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Timed out waiting for the $svc deployment of $SHA"
+              exit 1
+            fi
+            sleep 15
+          done
+        done

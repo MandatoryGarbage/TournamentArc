@@ -29,6 +29,15 @@ Staging deploys those images automatically. Production deploys the same images, 
 when someone runs a manual workflow. Nothing is rebuilt for production. Until that workflow exists (#140),
 staging is deployed with `railway up`, which builds the same Dockerfiles on Railway.
 
+**Staging deploys from GitHub (changed 2026-12-06).** Staging no longer deploys the GHCR images. Railway builds
+and deploys it from `main` itself, with Wait for CI on, so a commit deploys only after its checks pass, and the
+deploy workflow only waits for that deployment and smoke-checks it. A commit that reaches `main` has already
+passed CI on its pull request, so it counts as deployable, and this needs no image switching and no registry
+access on staging. Production is unchanged: it never deploys by itself, only through the manual workflow and
+the GHCR images, and its services have no repo connected. The cost is that production runs a different build
+of the commit than staging did, from the same Dockerfiles. Those only differ if something changes at build
+time, which nothing does today, since environment-specific settings are read when the app runs.
+
 For one image to serve both environments, the browser gets the realtime address when the page runs, not when
 it's built: the web app reads `REALTIME_URL` on the server and passes it down to the page. This worked on staging
 across two different hostnames.

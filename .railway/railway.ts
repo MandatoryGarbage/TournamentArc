@@ -42,8 +42,8 @@ export default defineRailway((ctx) => {
     sizeMB: 500,
   });
 
-  // No `source`: the image is chosen at deploy time (`railway up` for now, a GHCR image by SHA from the
-  // deploy workflow, #140), so applying this file never rolls a service back to an older build.
+  // No `source`: it is set per environment in Railway (staging builds from GitHub `main`, production runs a GHCR
+  // image by SHA from promote.yml; docs/deployment.md), so applying this file never changes which build runs.
   const web = service("web", {
     healthcheck: "/api/health",
     healthcheckTimeout: 120,

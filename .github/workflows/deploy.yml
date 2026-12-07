@@ -1,7 +1,8 @@
 name: Deploy
 
-# Images are built once per commit on main, deployed to staging, and later promoted to production by hand
-# (promote.yml) without rebuilding. See docs/deployment.md.
+# Railway deploys staging itself from main once CI passes; the staging job below waits for that deployment and
+# smoke-checks it. The build job pushes one image per commit to GHCR, which production is promoted from by hand
+# (promote.yml). See docs/deployment.md.
 
 on:
   workflow_run:
@@ -9,7 +10,7 @@ on:
     types: [completed]
     branches: [main]
 
-# One release at a time. A newer merge waits instead of cancelling a deploy half way through.
+# One run at a time. A newer merge waits instead of cancelling a run half way through.
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
@@ -50,8 +51,10 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,scope=${{ matrix.app }},mode=max
 
+  # Railway builds and deploys staging itself from main (Wait for CI is on, so only after CI passes). This job
+  # changes nothing in Railway: it waits for that deployment of the commit and smoke-checks it.
   staging:
-    needs: build
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -63,7 +66,7 @@ jobs:
           RAILWAY_TOKEN_STAGING: ${{ secrets.RAILWAY_TOKEN_STAGING }}
         run: |
           if [ -z "$RAILWAY_TOKEN_STAGING" ]; then
-            echo "::notice::RAILWAY_TOKEN_STAGING is not set in the staging environment, so nothing was deployed."
+            echo "::notice::RAILWAY_TOKEN_STAGING is not set in the staging environment, so the staging deploy was not checked."
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -74,11 +77,17 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - uses: ./.github/actions/railway-release
+      - uses: ./.github/actions/railway-await-github-deploy
+        id: railway
         if: steps.token.outputs.present == 'true'
         with:
           sha: ${{ github.event.workflow_run.head_sha }}
           token: ${{ secrets.RAILWAY_TOKEN_STAGING }}
           environment: staging
+
+      # Skipped when a newer commit's deployment replaced this one: its own run checks it.
+      - uses: ./.github/actions/smoke-check
+        if: steps.token.outputs.present == 'true' && steps.railway.outputs.superseded != 'true'
+        with:
           web-url: ${{ vars.STAGING_WEB_URL || 'https://staging.tournament-arc.games' }}
           realtime-url: ${{ vars.STAGING_REALTIME_URL || 'https://live.staging.tournament-arc.games' }}

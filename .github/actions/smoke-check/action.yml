@@ -1,0 +1,37 @@
+name: Smoke check
+description: >-
+  Checks that a release answers: web's /api/health, realtime's /health and web's home page must each return 200
+  within about two and a half minutes.
+
+inputs:
+  web-url:
+    description: Public address of the web service, no trailing slash
+    required: true
+  realtime-url:
+    description: Public address of the realtime service, no trailing slash
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Smoke check
+      shell: bash
+      env:
+        WEB_URL: ${{ inputs.web-url }}
+        REALTIME_URL: ${{ inputs.realtime-url }}
+      run: |
+        set -euo pipefail
+        check() {
+          local url=$1 code=000
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)
+            echo "$url -> $code (attempt $attempt)"
+            [ "$code" = 200 ] && return 0
+            sleep 5
+          done
+          echo "::error::$url did not return 200 (last: $code)"
+          return 1
+        }
+        check "$WEB_URL/api/health"
+        check "$REALTIME_URL/health"
+        check "$WEB_URL/"
