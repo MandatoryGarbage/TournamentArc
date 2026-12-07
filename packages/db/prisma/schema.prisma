@@ -251,6 +251,10 @@ model Event {
   description String?
   /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
   published   Boolean   @default(false)
+  /// Branding (spec §2.2), applied to public pages only: `#rrggbb`, lowercase, or null for the
+  /// default look.
+  mainColor   String?
+  accentColor String?
   /// Soft delete, like Tournament's: set when an Event Admin deletes an Unpublished, empty Event. The
   /// row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
   deletedAt   DateTime?

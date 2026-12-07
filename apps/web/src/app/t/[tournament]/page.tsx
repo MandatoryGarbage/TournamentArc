@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { TournamentEventBranding } from "@/components/tournament-event-branding";
 import { LiveTournament } from "@/components/live/live-tournament";
 import { livePageData } from "@/lib/live/page-data";
 import { getCurrentUser } from "@/server/auth";
@@ -30,8 +31,10 @@ export default async function TournamentPageRoute({ params }: PageProps<"/t/[tou
     throw error;
   }
   return (
-    <LiveTournament page={livePageData(page)}>
-      <TournamentView page={page} />
-    </LiveTournament>
+    <TournamentEventBranding tournamentId={page.tournamentId}>
+      <LiveTournament page={livePageData(page)}>
+        <TournamentView page={page} />
+      </LiveTournament>
+    </TournamentEventBranding>
   );
 }

@@ -31,6 +31,9 @@ export interface EventPage {
   location: string;
   description: string | null;
   published: boolean;
+  /** Branding (spec §2.2): `#rrggbb`, or `null` for the default look. */
+  mainColor: string | null;
+  accentColor: string | null;
   /** Worked out from its Tournaments, never stored (spec §2.4). */
   status: EventStatus;
   /** The viewer's Event role, or `null` (signed out, not Event staff, or only staff of a Tournament in it). */
@@ -72,6 +75,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     location: event.location,
     description: event.description,
     published: event.published,
+    mainColor: event.mainColor,
+    accentColor: event.accentColor,
     status: eventStatus(event.tournaments.map((t) => t.status)),
     viewerRole: event.roles?.[0]?.role ?? null,
     tournaments: event.tournaments

@@ -5,15 +5,21 @@ import { Badge } from "@/components/ui/badge";
 import { getDb } from "@/server/db";
 import { eventPage } from "@/server/event-page";
 import { requireEventAdminArea } from "@/server/event-staff-area";
-import { deleteEventAction, saveEventSettingsAction, setEventPublishedAction } from "./actions";
+import {
+  deleteEventAction,
+  saveEventBrandingAction,
+  saveEventSettingsAction,
+  setEventPublishedAction,
+} from "./actions";
+import { EventBrandingSection } from "./branding-section";
 import { DeleteEvent } from "./delete-event";
 import { EventPublishControl } from "./event-publish-control";
 import { EventSettingsSection } from "./settings-section";
 
 export const metadata: Metadata = { title: "Manage Event" };
 
-// `/e/{event}/manage`: the Event dashboard (events spec §6.3), for Event Admins. Only the Settings
-// section so far: Branding, Tournaments, Staff and Players come with the issues that build them. Each
+// `/e/{event}/manage`: the Event dashboard (events spec §6.3), for Event Admins. Settings and
+// Branding so far: Tournaments, Staff and Players come with the issues that build them. Each
 // section saves on its own, and nothing here is live.
 
 export default async function EventManagePage({ params }: PageProps<"/e/[event]/manage">) {
@@ -39,6 +45,7 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
         </CardContent>
       </Card>
       <EventSettingsSection event={event} action={saveEventSettingsAction} />
+      <EventBrandingSection event={event} action={saveEventBrandingAction} />
       <DeleteEvent
         eventId={event.eventId}
         name={event.name}

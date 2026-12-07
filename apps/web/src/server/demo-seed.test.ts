@@ -69,6 +69,10 @@ describe("seedDemo", () => {
       ["demo-event-published", true],
       ["demo-event-unpublished", false],
     ]);
+    expect(events.map((e) => [e.mainColor, e.accentColor])).toEqual([
+      ["#6d28d9", "#f59e0b"],
+      [null, null],
+    ]);
     expect(result.events.map((e) => e.id).sort()).toEqual(events.map((e) => e.id).sort());
     for (const event of events) {
       expect(event.roles.map((r) => [r.userId, r.role])).toEqual([[admin.id, "EVENT_ADMIN"]]);

@@ -11,6 +11,13 @@ const location = z.string().trim().min(1).max(200);
 export const EVENT_DESCRIPTION_MAX_LENGTH = 500;
 const description = z.string().trim().max(EVENT_DESCRIPTION_MAX_LENGTH);
 
+/** An Event's main or accent color (spec §2.2): `#RRGGBB`, stored lowercase. Any color goes: no contrast checks. */
+export const hexColor = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Use a color like #1d4ed8")
+  .transform((value) => value.toLowerCase());
+
 /** A date with no time (spec §2.1), as `YYYY-MM-DD`: what an `<input type="date">` gives and takes. */
 export const isoDate = z
   .string()
@@ -63,6 +70,9 @@ export const editEventInput = z
     endDate: isoDate.nullable().optional(),
     location: location.optional(),
     description: description.nullable().optional(),
+    /** The Branding (spec §2.2). `null` goes back to the default look. */
+    mainColor: hexColor.nullable().optional(),
+    accentColor: hexColor.nullable().optional(),
   })
   .refine(endNotBeforeStart, endNotBeforeStartMessage);
 export type EditEventInput = z.input<typeof editEventInput>;

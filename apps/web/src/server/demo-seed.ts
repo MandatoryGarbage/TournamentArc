@@ -7,7 +7,7 @@ import { setSeeds } from "./seeds";
 import { addStaff } from "./staff";
 import { defineStages } from "./stages";
 import { startStage } from "./start-stage";
-import { createEvent, publishEvent } from "./events";
+import { createEvent, editEvent, publishEvent } from "./events";
 import { createTournament, publishTournament } from "./tournaments";
 
 // Demo data for looking at the app by hand (`pnpm db:seed:demo`, issue #86). Development only.
@@ -101,6 +101,9 @@ interface DemoEvent {
   endDate?: string;
   location: string;
   description?: string;
+  /** Branding (events spec §2.2), `#rrggbb`. */
+  mainColor?: string;
+  accentColor?: string;
   published: boolean;
 }
 
@@ -116,6 +119,8 @@ export const DEMO_EVENTS: readonly DemoEvent[] = [
     endDate: "2027-03-14",
     location: "Community Hall, Main Street",
     description: "A weekend of brackets across a few Titles. Bring a setup if you have one.",
+    mainColor: "#6d28d9",
+    accentColor: "#f59e0b",
     published: true,
   },
   {
@@ -187,8 +192,9 @@ function placeholderUser(db: Db, email: string, name: string): Promise<User> {
 }
 
 async function createDemoEvent(db: Db, adminId: string, demo: DemoEvent) {
-  const { published, ...fields } = demo;
+  const { published, mainColor, accentColor, ...fields } = demo;
   const event = await createEvent(db, adminId, fields);
+  if (mainColor || accentColor) await editEvent(db, adminId, { eventId: event.id, mainColor, accentColor });
   if (published) await publishEvent(db, adminId, { eventId: event.id });
   return { id: event.id, slug: event.slug, name: event.name };
 }

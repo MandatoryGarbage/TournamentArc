@@ -40,6 +40,26 @@ export async function saveEventSettingsAction({ currentSlug, ...input }: SaveEve
   });
 }
 
+export interface SaveEventBrandingInput {
+  eventId: string;
+  /** The slug the page is at, to revalidate it. */
+  currentSlug: string;
+  /** `null` goes back to the default look. */
+  mainColor?: string | null;
+  accentColor?: string | null;
+}
+
+/** Saves the colors given (events spec §2.2). Revalidates the public page, and Tournament pages in the Event. */
+export async function saveEventBrandingAction({ currentSlug, ...input }: SaveEventBrandingInput) {
+  return runOperation(async () => {
+    const event = await editEvent(getDb(), (await requireUser()).id, input);
+    revalidateEvent(currentSlug);
+    // A Tournament's public pages wear its Event's colors, so they change too.
+    revalidatePath("/t/[tournament]", "layout");
+    return { slug: event.slug };
+  });
+}
+
 export async function setEventPublishedAction(input: { eventId: string; slug: string; published: boolean }) {
   return runOperation(async () => {
     const { eventId, slug, published } = input;

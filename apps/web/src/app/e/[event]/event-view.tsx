@@ -38,7 +38,7 @@ export function EventView({ page }: { page: EventPage }) {
       </header>
 
       <section aria-labelledby="event-tournaments-heading" className="flex flex-col gap-3">
-        <h2 id="event-tournaments-heading" className="text-lg font-semibold">
+        <h2 id="event-tournaments-heading" className="text-lg font-semibold text-event-accent">
           Tournaments
         </h2>
         {page.tournaments.length === 0 ? (
