@@ -30,10 +30,11 @@ when someone runs a manual workflow. Nothing is rebuilt for production. Until th
 staging is deployed with `railway up`, which builds the same Dockerfiles on Railway.
 
 **Staging deploys from GitHub (changed 2026-12-06).** Staging no longer deploys the GHCR images. Railway builds
-and deploys it from `main` itself, with Wait for CI on, so a commit deploys only after its checks pass, and the
-deploy workflow only waits for that deployment and smoke-checks it. A commit that reaches `main` has already
-passed CI on its pull request, so it counts as deployable, and this needs no image switching and no registry
-access on staging. Production is unchanged: it never deploys by itself, only through the manual workflow and
+and deploys it from `main` itself, with Wait for CI on, so a commit deploys only after its checks pass. No
+workflow waits for that deployment: Wait for CI counts every check on the commit, so such a job and Railway would
+wait for each other. Railway's health checks gate the switch, and its commit statuses report the result. A
+commit that reaches `main` has already passed CI on its pull request, so it counts as deployable, and this needs
+no image switching and no registry access on staging. Production is unchanged: it never deploys by itself, only through the manual workflow and
 the GHCR images, and its services have no repo connected. The cost is that production runs a different build
 of the commit than staging did, from the same Dockerfiles. Those only differ if something changes at build
 time, which nothing does today, since environment-specific settings are read when the app runs.
