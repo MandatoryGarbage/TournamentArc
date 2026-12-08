@@ -239,6 +239,15 @@ describe("SettingsSection", () => {
     expect(screen.getByLabelText("Name")).toBeEnabled();
   });
 
+  it("says why the slug is locked once an Unpublished Tournament has started", () => {
+    renderWithTheme(
+      <SettingsSection setup={{ ...setup, status: "STARTED", published: false }} action={saved()} />,
+    );
+    expect(screen.getByLabelText("Slug")).toBeDisabled();
+    expect(screen.getByText(/It's locked now the Tournament has started\./)).toBeInTheDocument();
+    expect(screen.queryByText(/until you publish/)).not.toBeInTheDocument();
+  });
+
   it("is locked once the Tournament has started", () => {
     renderWithTheme(
       <SettingsSection setup={{ ...setup, status: "STARTED", published: true }} action={saved()} />,
