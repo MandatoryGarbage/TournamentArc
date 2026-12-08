@@ -4,7 +4,7 @@ import { previewBracket, type BracketPreview } from "./preview";
 import { setSeeds } from "./seeds";
 import { defineStages } from "./stages";
 import { db } from "./testing/db";
-import { enterParticipants, setTournamentStatus, setUpTournament } from "./testing/fixtures";
+import { enterParticipants, removeStages, setTournamentStatus, setUpTournament } from "./testing/fixtures";
 
 type OkPreview = Extract<BracketPreview, { status: "ok" }>;
 
@@ -144,6 +144,7 @@ describe("previewBracket", () => {
 
   it("returns the blocked problems instead of a layout", async () => {
     const { tournament, admin } = await setUpTournament();
+    await removeStages(tournament.id);
     await enterParticipants(tournament.id, 3);
 
     const noStages = await previewBracket(db, admin.id, { tournamentId: tournament.id });

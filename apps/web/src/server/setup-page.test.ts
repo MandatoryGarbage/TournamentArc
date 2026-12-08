@@ -8,6 +8,7 @@ import {
   enterParticipants,
   setTournamentStatus,
   setUpSeeded,
+  removeStages,
   setUpTournament,
 } from "./testing/fixtures";
 
@@ -22,8 +23,9 @@ vi.mock("./db", async () => {
 });
 
 describe("setupPage", () => {
-  it("a new Tournament has no Stages or Participants, so it isn't ready", async () => {
+  it("a Tournament with no Stages or Participants isn't ready", async () => {
     const { tournament, admin, organizer, title } = await setUpTournament();
+    await removeStages(tournament.id);
 
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
 

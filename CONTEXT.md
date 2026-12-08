@@ -25,7 +25,7 @@ A User who is an Organizer of every Tournament in an Event, such as a floating b
 _Avoid_: Floater, event staff
 
 **Title**:
-The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused).
+The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused). Each Title has a default First To (2 unless a migration sets another), which the Tournament's default Stage starts with.
 _Avoid_: Game (a Game is one game inside a Match), videogame
 
 **Format**:
@@ -41,7 +41,7 @@ The Bracket as it would resolve if the higher Seed won every Match, laid out fro
 _Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
-One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete.
+One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete. A new Tournament starts with one Stage named "Bracket" (one Pool, no Cut, so it runs the whole Bracket), with First To taken from its Title's default. An Admin can rename, edit or delete it and add Stages around it. If the Admin changes the Title in Draft, its First To follows the new Title's default, unless the Admin has already changed it by hand.
 _Avoid_: Phase, round, bracket
 
 **Pool**:

@@ -11,6 +11,7 @@ import {
   playStage,
   setUpSeeded,
   setUpStartedStage,
+  removeStages,
   setUpTournament,
   type StageInput,
 } from "./testing/fixtures";
@@ -158,6 +159,7 @@ describe("tournamentPage", () => {
 
   it("returns no Bracket, and why, when the Stages can't be laid out yet", async () => {
     const { tournament, admin } = await setUpTournament();
+    await removeStages(tournament.id);
     await enterParticipants(tournament.id, 3);
 
     const page = await tournamentPage(db, admin.id, { slug: tournament.slug });

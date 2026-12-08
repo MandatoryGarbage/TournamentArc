@@ -256,6 +256,9 @@ describe("defineStages", () => {
       defineStages(db, admin.id, { tournamentId: tournament.id, stages: poolsThenTop16 }),
       "TOURNAMENT_NOT_DRAFT",
     );
-    expect(await db.stage.count({ where: { tournamentId: tournament.id } })).toBe(0);
+    // Still only the default Stage.
+    expect(await db.stage.findMany({ where: { tournamentId: tournament.id } })).toEqual([
+      expect.objectContaining({ name: "Bracket" }),
+    ]);
   });
 });

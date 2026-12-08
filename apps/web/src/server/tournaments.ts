@@ -21,6 +21,7 @@ import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./l
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
 import { checkFormatChange } from "./stage-checks";
+import { DEFAULT_STAGE_NAME, DEFAULT_STAGE_SLUG } from "./stages";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -49,7 +50,7 @@ export async function createTournament(
       if (!user) throw new NotFoundError("User", actingUserId);
       await requireUnderCreationLimit(tx, actingUserId, limit);
       if (eventId) await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
-      await requireTitle(tx, titleId);
+      const title = await requireTitle(tx, titleId);
       if (slug) await requireFreeSlug(tx, slug, eventId ?? null);
 
       return tx.tournament.create({
@@ -60,6 +61,18 @@ export async function createTournament(
           format,
           grandFinalsReset,
           createdById: actingUserId,
+          // The default Stage runs the whole Bracket: one Pool, no Cut.
+          stages: {
+            create: {
+              position: 1,
+              name: DEFAULT_STAGE_NAME,
+              slug: DEFAULT_STAGE_SLUG,
+              cut: null,
+              poolCount: 1,
+              defaultFirstTo: title.defaultFirstTo,
+              pools: { create: { number: 1 } },
+            },
+          },
           ...(eventId ? { eventId } : { roles: { create: { userId: actingUserId, role: "ADMIN" } } }),
         },
       });
@@ -101,11 +114,11 @@ export async function editTournamentSettings(
     db.$transaction(async (tx) => {
       const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
       if (draftOnly) requireDraft(locked);
-      if (settings.titleId) await requireTitle(tx, settings.titleId);
+      const newTitle = settings.titleId ? await requireTitle(tx, settings.titleId) : null;
 
       const current = await tx.tournament.findUniqueOrThrow({
         where: { id: tournamentId },
-        select: { format: true, slug: true, published: true, eventId: true },
+        select: { format: true, slug: true, published: true, eventId: true, titleId: true },
       });
       const { format } = current;
       if (settings.slug !== undefined && settings.slug !== current.slug) {
@@ -140,6 +153,9 @@ export async function editTournamentSettings(
               };
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
+      if (newTitle && newTitle.id !== current.titleId) {
+        await followTitleDefaultFirstTo(tx, tournamentId, current.titleId, newTitle);
+      }
       return { tournament, stageCheck };
     }),
   );
@@ -288,7 +304,32 @@ function isSlugConflict(error: unknown): boolean {
   );
 }
 
-async function requireTitle(tx: Tx, titleId: string): Promise<void> {
-  const title = await tx.title.findUnique({ where: { id: titleId }, select: { id: true } });
+async function requireTitle(tx: Tx, titleId: string): Promise<{ id: string; defaultFirstTo: number }> {
+  const title = await tx.title.findUnique({
+    where: { id: titleId },
+    select: { id: true, defaultFirstTo: true },
+  });
   if (!title) throw new NotFoundError("Title", titleId);
+  return title;
+}
+
+/**
+ * Changing the Title in Draft moves the default Stage's First To to the new Title's default, but only
+ * while the Admin hasn't set it by hand. A Stage counts as untouched when it's the only Stage and its
+ * First To still equals the old Title's default. Only Draft reaches here (the Title is a Draft-only
+ * setting), so a started Tournament is never changed.
+ */
+async function followTitleDefaultFirstTo(
+  tx: Tx,
+  tournamentId: string,
+  oldTitleId: string,
+  newTitle: { defaultFirstTo: number },
+): Promise<void> {
+  const [old, stages] = await Promise.all([
+    tx.title.findUniqueOrThrow({ where: { id: oldTitleId }, select: { defaultFirstTo: true } }),
+    tx.stage.findMany({ where: { tournamentId }, select: { id: true, defaultFirstTo: true, status: true } }),
+  ]);
+  const [only] = stages;
+  if (stages.length !== 1 || only!.status !== "DRAFT" || only!.defaultFirstTo !== old.defaultFirstTo) return;
+  await tx.stage.update({ where: { id: only!.id }, data: { defaultFirstTo: newTitle.defaultFirstTo } });
 }

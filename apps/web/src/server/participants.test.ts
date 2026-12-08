@@ -9,6 +9,7 @@ import {
   createStages,
   enterParticipants,
   setTournamentStatus,
+  removeStages,
   setUpTournament,
 } from "./testing/fixtures";
 
@@ -232,6 +233,7 @@ describe("Stage checks after a Participant change", () => {
 
   it("are skipped while no Stages are defined", async () => {
     const { tournament, admin } = await setUpTournament();
+    await removeStages(tournament.id);
 
     const { stageCheck } = await addParticipant(db, admin.id, {
       tournamentId: tournament.id,
