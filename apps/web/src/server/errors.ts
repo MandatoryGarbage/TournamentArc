@@ -99,6 +99,7 @@ export class StaleMatchVersionError extends OperationError {
 export type Rule =
   | "TOURNAMENT_NOT_DRAFT"
   | "TOURNAMENT_NOT_STARTED"
+  | "RESULTS_PAUSED"
   | "LAST_ADMIN"
   | "LAST_EVENT_ADMIN"
   | "ALREADY_STAFF"
@@ -124,8 +125,6 @@ export type Rule =
   | "TITLE_EXISTS"
   | "TOURNAMENT_PUBLISHED"
   | "EVENT_PUBLISHED"
-  | "EVENT_HAS_PUBLISHED_TOURNAMENT"
-  | "EVENT_NOT_EMPTY"
   | "EVENT_NOT_PUBLISHED"
   | "CHECK_IN_OFF"
   | "CHECK_IN_CLOSED"

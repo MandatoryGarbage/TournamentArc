@@ -199,9 +199,10 @@ describe("Deleting a Tournament", () => {
 describe("The Event page's Players", () => {
   async function eventWithTwoTournaments() {
     const { event, admin } = await setUpEvent();
+    await publishEvent(db, admin.id, { eventId: event.id });
+    // Created in a Published Event, so they stay Unpublished.
     const sf6 = await createInEvent(event.id, admin.id, "SF6");
     const tekken = await createInEvent(event.id, admin.id, "Tekken");
-    await publishEvent(db, admin.id, { eventId: event.id });
     const alex = await createPlayer("Alex");
     await enter(admin.id, sf6.id, { playerId: alex.id });
     await enter(admin.id, tekken.id, { playerId: alex.id });

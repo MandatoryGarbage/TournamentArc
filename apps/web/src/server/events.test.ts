@@ -4,8 +4,17 @@ import { EventForbiddenError, InvalidInputError, NotFoundError, SlugTakenError }
 import { createEvent, deleteEvent, editEvent, publishEvent, unpublishEvent } from "./events";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
-import { createUser, setUpEvent, setUpTournament } from "./testing/fixtures";
-import { publishTournament } from "./tournaments";
+import {
+  createTitle,
+  createUser,
+  giveEventRole,
+  setTournamentStatus,
+  setUpEvent,
+  setUpTournament,
+} from "./testing/fixtures";
+import { moveTournamentIntoEvent } from "./event-tournaments";
+import type { Db } from "./operation";
+import { createTournament, publishTournament } from "./tournaments";
 
 // docs/specs/events.md §2.5: Create, Edit, Publish / Unpublish and Delete Event.
 
@@ -13,6 +22,36 @@ const missing = "00000000-0000-4000-8000-000000000000";
 const slugOf = () => `event-${randomUUID()}`;
 
 const stored = (eventId: string) => db.event.findUniqueOrThrow({ where: { id: eventId } });
+const tournamentRow = (tournamentId: string) =>
+  db.tournament.findUniqueOrThrow({ where: { id: tournamentId } });
+
+/**
+ * A Db whose transactions work as usual, except that updating an Event throws. The Event update comes
+ * after the Tournaments' in Publish, Unpublish and Delete, so it shows that what came before is rolled back.
+ */
+function failingEventUpdate(): Db {
+  const guard = <T extends object>(target: T, replace: (prop: string | symbol) => unknown): T =>
+    new Proxy(target, {
+      get(t, prop) {
+        const replaced = replace(prop);
+        if (replaced !== undefined) return replaced;
+        const value = Reflect.get(t, prop, t) as unknown;
+        return typeof value === "function" ? value.bind(t) : value;
+      },
+    });
+  return guard(db, (prop) =>
+    prop === "$transaction"
+      ? (run: (tx: unknown) => Promise<unknown>) =>
+          db.$transaction((tx) =>
+            run(
+              guard(tx, (p) =>
+                p === "event" ? { update: () => Promise.reject(new Error("boom")) } : undefined,
+              ),
+            ),
+          )
+      : undefined,
+  );
+}
 
 /** Puts a Tournament into the Event. Moving Tournaments in is a later operation: write the link directly. */
 async function addTournament(eventId: string, options: { published?: boolean } = {}) {
@@ -289,68 +328,215 @@ describe("editEvent", () => {
   });
 });
 
-describe("publishEvent and unpublishEvent", () => {
-  it("lets an Event Admin publish and unpublish an Event", async () => {
+describe("publishEvent", () => {
+  it("lets an Event Admin publish an Event, and changes nothing when it's already Published", async () => {
     const { event, admin } = await setUpEvent();
 
     expect((await publishEvent(db, admin.id, { eventId: event.id })).published).toBe(true);
     expect((await stored(event.id)).published).toBe(true);
-    expect((await unpublishEvent(db, admin.id, { eventId: event.id })).published).toBe(false);
-    expect((await stored(event.id)).published).toBe(false);
-  });
-
-  it("changes nothing when it's already in that state", async () => {
-    const { event, admin } = await setUpEvent();
-
-    expect((await unpublishEvent(db, admin.id, { eventId: event.id })).published).toBe(false);
-    await publishEvent(db, admin.id, { eventId: event.id });
     expect((await publishEvent(db, admin.id, { eventId: event.id })).published).toBe(true);
   });
 
-  it("refuses anyone who isn't an Event Admin, for both", async () => {
-    const { event, admin, outsider } = await setUpEvent();
-    await publishEvent(db, admin.id, { eventId: event.id });
+  it("refuses anyone who isn't an Event Admin, and changes nothing", async () => {
+    const { event, outsider } = await setUpEvent();
+    const { tournament } = await addTournament(event.id);
 
     expect(await rejectionOf(publishEvent(db, outsider.id, { eventId: event.id }))).toBeInstanceOf(
       EventForbiddenError,
     );
+    expect((await stored(event.id)).published).toBe(false);
+    expect(await tournamentRow(tournament.id)).toMatchObject({ published: false });
+  });
+
+  it("publishes every Tournament in the Event with it, leaving one that's already Published as it is", async () => {
+    const { event, admin } = await setUpEvent();
+    const [a, b, c] = [
+      await addTournament(event.id),
+      await addTournament(event.id),
+      await addTournament(event.id),
+    ];
+    await publishTournament(db, c.admin.id, { tournamentId: c.tournament.id });
+    await db.event.update({ where: { id: event.id }, data: { published: false } });
+
+    await publishEvent(db, admin.id, { eventId: event.id });
+
+    expect((await stored(event.id)).published).toBe(true);
+    for (const { tournament } of [a, b, c]) {
+      expect(await tournamentRow(tournament.id)).toMatchObject({ published: true });
+    }
+  });
+
+  it("acts as the Event Admin, who needs no role in each Tournament", async () => {
+    const { event, admin } = await setUpEvent();
+    const { tournament, admin: ownAdmin } = await addTournament(event.id);
+    expect(admin.id).not.toBe(ownAdmin.id);
+    expect(await db.tournamentRole.count({ where: { tournamentId: tournament.id, userId: admin.id } })).toBe(
+      0,
+    );
+
+    await publishEvent(db, admin.id, { eventId: event.id });
+
+    expect(await tournamentRow(tournament.id)).toMatchObject({ published: true });
+  });
+
+  it("leaves a deleted Tournament and a taken-down one untouched", async () => {
+    const { event, admin } = await setUpEvent();
+    const live = await addTournament(event.id);
+    const deleted = await addTournament(event.id);
+    const takenDown = await addTournament(event.id);
+    const deletedAt = new Date("2027-01-01T00:00:00Z");
+    await db.tournament.update({ where: { id: deleted.tournament.id }, data: { deletedAt } });
+    await db.tournament.update({
+      where: { id: takenDown.tournament.id },
+      data: { deletedAt, takenDownById: admin.id },
+    });
+
+    await publishEvent(db, admin.id, { eventId: event.id });
+
+    expect(await tournamentRow(live.tournament.id)).toMatchObject({ published: true });
+    expect(await tournamentRow(deleted.tournament.id)).toMatchObject({ published: false, deletedAt });
+    expect(await tournamentRow(takenDown.tournament.id)).toMatchObject({
+      published: false,
+      deletedAt,
+      takenDownById: admin.id,
+    });
+  });
+
+  it("leaves a Tournament created in an already-Published Event Unpublished, and publishing again doesn't change that", async () => {
+    const { event, admin } = await setUpEvent();
+    await publishEvent(db, admin.id, { eventId: event.id });
+    const title = await createTitle();
+
+    const created = await createTournament(db, admin.id, {
+      name: "Added later",
+      titleId: title.id,
+      format: "SINGLE_ELIMINATION",
+      eventId: event.id,
+    });
+    await publishEvent(db, admin.id, { eventId: event.id });
+
+    expect(created.published).toBe(false);
+    expect(await tournamentRow(created.id)).toMatchObject({ published: false });
+  });
+
+  it("leaves a Tournament moved into an already-Published Event Unpublished", async () => {
+    const { event, admin } = await setUpEvent();
+    await publishEvent(db, admin.id, { eventId: event.id });
+    const standalone = await setUpTournament();
+    await giveEventRole(event.id, standalone.admin.id, "EVENT_ADMIN");
+
+    await moveTournamentIntoEvent(db, standalone.admin.id, {
+      eventId: event.id,
+      tournamentId: standalone.tournament.id,
+    });
+
+    expect(await tournamentRow(standalone.tournament.id)).toMatchObject({
+      eventId: event.id,
+      published: false,
+    });
+  });
+
+  it("changes nothing when the transaction fails part way", async () => {
+    const { event, admin } = await setUpEvent();
+    const { tournament } = await addTournament(event.id);
+
+    await expect(publishEvent(failingEventUpdate(), admin.id, { eventId: event.id })).rejects.toThrow("boom");
+
+    expect((await stored(event.id)).published).toBe(false);
+    expect(await tournamentRow(tournament.id)).toMatchObject({ published: false });
+  });
+});
+
+describe("unpublishEvent", () => {
+  it("lets an Event Admin unpublish an Event, closing its registration, and changes nothing when it's already Unpublished", async () => {
+    const { event, admin } = await setUpEvent();
+
+    expect((await unpublishEvent(db, admin.id, { eventId: event.id })).published).toBe(false);
+    await publishEvent(db, admin.id, { eventId: event.id });
+    await db.event.update({ where: { id: event.id }, data: { registrationOpen: true } });
+    const unpublished = await unpublishEvent(db, admin.id, { eventId: event.id });
+
+    expect(unpublished).toMatchObject({ published: false, registrationOpen: false });
+    expect(await stored(event.id)).toMatchObject({ published: false, registrationOpen: false });
+  });
+
+  it("refuses anyone who isn't an Event Admin, and changes nothing", async () => {
+    const { event, admin, outsider } = await setUpEvent();
+    const { tournament } = await addTournament(event.id);
+    await publishEvent(db, admin.id, { eventId: event.id });
+
     expect(await rejectionOf(unpublishEvent(db, outsider.id, { eventId: event.id }))).toBeInstanceOf(
       EventForbiddenError,
     );
     expect((await stored(event.id)).published).toBe(true);
+    expect(await tournamentRow(tournament.id)).toMatchObject({ published: true });
   });
 
-  it("refuses to unpublish while one of its Tournaments is Published", async () => {
+  it("unpublishes all its Draft Tournaments with it, and closes their registration", async () => {
     const { event, admin } = await setUpEvent();
+    const [a, b] = [await addTournament(event.id), await addTournament(event.id)];
     await publishEvent(db, admin.id, { eventId: event.id });
-    const { tournament } = await addTournament(event.id, { published: true });
+    await db.tournament.updateMany({ where: { eventId: event.id }, data: { registrationOpen: true } });
 
-    await expectRuleViolation(
-      unpublishEvent(db, admin.id, { eventId: event.id }),
-      "EVENT_HAS_PUBLISHED_TOURNAMENT",
-    );
+    await unpublishEvent(db, admin.id, { eventId: event.id });
+
+    expect((await stored(event.id)).published).toBe(false);
+    for (const { tournament } of [a, b]) {
+      expect(await tournamentRow(tournament.id)).toMatchObject({ published: false, registrationOpen: false });
+    }
+  });
+
+  it("unpublishes in-progress and Completed Tournaments too, and publishing again restores them", async () => {
+    const { event, admin } = await setUpEvent();
+    const draft = await addTournament(event.id);
+    const started = await addTournament(event.id);
+    const completed = await addTournament(event.id);
+    await publishEvent(db, admin.id, { eventId: event.id });
+    await setTournamentStatus(started.tournament.id, "STARTED");
+    await setTournamentStatus(completed.tournament.id, "COMPLETED");
+
+    await unpublishEvent(db, admin.id, { eventId: event.id });
+
+    expect(await tournamentRow(draft.tournament.id)).toMatchObject({ published: false, status: "DRAFT" });
+    expect(await tournamentRow(started.tournament.id)).toMatchObject({ published: false, status: "STARTED" });
+    expect(await tournamentRow(completed.tournament.id)).toMatchObject({
+      published: false,
+      status: "COMPLETED",
+    });
+
+    await publishEvent(db, admin.id, { eventId: event.id });
+
     expect((await stored(event.id)).published).toBe(true);
-
-    // Once the Tournament is Unpublished again, so can the Event be.
-    await db.tournament.update({ where: { id: tournament.id }, data: { published: false } });
-    expect((await unpublishEvent(db, admin.id, { eventId: event.id })).published).toBe(false);
+    expect(await tournamentRow(draft.tournament.id)).toMatchObject({ published: true, status: "DRAFT" });
+    expect(await tournamentRow(started.tournament.id)).toMatchObject({ published: true, status: "STARTED" });
+    expect(await tournamentRow(completed.tournament.id)).toMatchObject({
+      published: true,
+      status: "COMPLETED",
+    });
   });
 
-  it("lets a Published Event with only Unpublished Tournaments go back to Unpublished", async () => {
+  it("leaves a deleted Tournament alone", async () => {
     const { event, admin } = await setUpEvent();
-    await publishEvent(db, admin.id, { eventId: event.id });
-    await addTournament(event.id);
-
-    expect((await unpublishEvent(db, admin.id, { eventId: event.id })).published).toBe(false);
-  });
-
-  it("doesn't count a deleted Published Tournament", async () => {
-    const { event, admin } = await setUpEvent();
-    await publishEvent(db, admin.id, { eventId: event.id });
     const { tournament } = await addTournament(event.id, { published: true });
     await db.tournament.update({ where: { id: tournament.id }, data: { deletedAt: new Date() } });
+    const before = await tournamentRow(tournament.id);
 
-    expect((await unpublishEvent(db, admin.id, { eventId: event.id })).published).toBe(false);
+    await unpublishEvent(db, admin.id, { eventId: event.id });
+
+    expect(await tournamentRow(tournament.id)).toEqual(before);
+  });
+
+  it("is atomic: when it fails part way, the Event and every Tournament keep their state", async () => {
+    const { event, admin } = await setUpEvent();
+    const { tournament } = await addTournament(event.id);
+    await publishEvent(db, admin.id, { eventId: event.id });
+
+    await expect(unpublishEvent(failingEventUpdate(), admin.id, { eventId: event.id })).rejects.toThrow(
+      "boom",
+    );
+
+    expect((await stored(event.id)).published).toBe(true);
+    expect(await tournamentRow(tournament.id)).toMatchObject({ published: true });
   });
 });
 
@@ -374,34 +560,81 @@ describe("deleteEvent", () => {
     expect((await stored(event.id)).deletedAt).toBeNull();
   });
 
-  it("refuses a Published Event, until it's unpublished", async () => {
+  it("deletes a Published Event without unpublishing it first", async () => {
     const { event, admin } = await setUpEvent();
     await publishEvent(db, admin.id, { eventId: event.id });
 
-    await expectRuleViolation(deleteEvent(db, admin.id, { eventId: event.id }), "EVENT_PUBLISHED");
-    expect((await stored(event.id)).deletedAt).toBeNull();
-
-    await unpublishEvent(db, admin.id, { eventId: event.id });
     await deleteEvent(db, admin.id, { eventId: event.id });
+
     expect((await stored(event.id)).deletedAt).toBeInstanceOf(Date);
   });
 
-  it("refuses an Event that still has a Tournament, even an Unpublished one", async () => {
+  it("deletes a non-empty Event, in any state, and all its Tournaments with it", async () => {
     const { event, admin } = await setUpEvent();
-    await addTournament(event.id);
+    const draft = await addTournament(event.id);
+    const started = await addTournament(event.id);
+    const completed = await addTournament(event.id);
+    await publishEvent(db, admin.id, { eventId: event.id });
+    await setTournamentStatus(started.tournament.id, "STARTED");
+    await setTournamentStatus(completed.tournament.id, "COMPLETED");
 
-    await expectRuleViolation(deleteEvent(db, admin.id, { eventId: event.id }), "EVENT_NOT_EMPTY");
-    expect((await stored(event.id)).deletedAt).toBeNull();
+    await deleteEvent(db, admin.id, { eventId: event.id });
+
+    const eventDeletedAt = (await stored(event.id)).deletedAt;
+    expect(eventDeletedAt).toBeInstanceOf(Date);
+    for (const { tournament } of [draft, started, completed]) {
+      const row = await tournamentRow(tournament.id);
+      expect(row.deletedAt).toEqual(eventDeletedAt);
+      expect(row.takenDownById).toBeNull();
+    }
   });
 
-  it("lets an Event whose only Tournament was deleted be deleted", async () => {
+  it("keeps the first deletion time of a Tournament that was already deleted, or taken down", async () => {
+    const { event, admin } = await setUpEvent();
+    const deleted = await addTournament(event.id);
+    const takenDown = await addTournament(event.id);
+    const earlier = new Date("2027-01-01T00:00:00Z");
+    await db.tournament.update({ where: { id: deleted.tournament.id }, data: { deletedAt: earlier } });
+    await db.tournament.update({
+      where: { id: takenDown.tournament.id },
+      data: { deletedAt: earlier, takenDownById: admin.id },
+    });
+
+    await deleteEvent(db, admin.id, { eventId: event.id });
+
+    expect(await tournamentRow(deleted.tournament.id)).toMatchObject({ deletedAt: earlier });
+    expect(await tournamentRow(takenDown.tournament.id)).toMatchObject({
+      deletedAt: earlier,
+      takenDownById: admin.id,
+    });
+  });
+
+  it("is atomic: when it fails part way, the Event and every Tournament are still there", async () => {
     const { event, admin } = await setUpEvent();
     const { tournament } = await addTournament(event.id);
-    await db.tournament.update({ where: { id: tournament.id }, data: { deletedAt: new Date() } });
 
+    await expect(deleteEvent(failingEventUpdate(), admin.id, { eventId: event.id })).rejects.toThrow("boom");
+
+    expect((await stored(event.id)).deletedAt).toBeNull();
+    expect((await tournamentRow(tournament.id)).deletedAt).toBeNull();
+  });
+
+  it("keeps the slugs of the Event and its Tournaments reserved", async () => {
+    const { event, admin } = await setUpEvent();
+    const { tournament } = await addTournament(event.id);
     await deleteEvent(db, admin.id, { eventId: event.id });
 
-    expect((await stored(event.id)).deletedAt).toBeInstanceOf(Date);
+    const slugTaken = await rejectionOf(
+      createEvent(db, admin.id, {
+        name: "Again",
+        slug: event.slug,
+        startDate: "2027-03-13",
+        location: "Hall",
+      }),
+    );
+
+    expect(slugTaken).toBeInstanceOf(SlugTakenError);
+    expect((await tournamentRow(tournament.id)).slug).toBe(tournament.slug);
   });
 
   it("refuses to delete an Event twice", async () => {

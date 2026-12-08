@@ -308,7 +308,7 @@ describe("Delete a Tournament in the Event", () => {
     ).toBeInstanceOf(NotFoundError);
   });
 
-  it("refuses a Published one, and anyone who isn't an Event Admin or its own Admin", async () => {
+  it("refuses anyone who isn't an Event Admin or its own Admin, and deletes a Published one for an Event Admin", async () => {
     const { event, admin, outsider } = await setUpEvent();
     const tournament = await createInEvent(event.id, admin.id);
 
@@ -316,10 +316,10 @@ describe("Delete a Tournament in the Event", () => {
       await rejectionOf(deleteTournament(db, outsider.id, { tournamentId: tournament.id })),
     ).toBeInstanceOf(ForbiddenError);
     await publishTournament(db, admin.id, { tournamentId: tournament.id });
-    await expectRuleViolation(
-      deleteTournament(db, admin.id, { tournamentId: tournament.id }),
-      "TOURNAMENT_PUBLISHED",
-    );
+    await deleteTournament(db, admin.id, { tournamentId: tournament.id });
+    expect(
+      (await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).deletedAt,
+    ).not.toBeNull();
   });
 
   it("lets an Admin of the Tournament delete it too", async () => {
@@ -345,14 +345,13 @@ describe("Publishing a Tournament publishes its Event", () => {
     await publishTournament(db, admin.id, { tournamentId: tournament.id });
     expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(true);
 
-    // The Event can't go back while a Tournament in it is Published.
-    await expectRuleViolation(
-      unpublishEvent(db, admin.id, { eventId: event.id }),
-      "EVENT_HAS_PUBLISHED_TOURNAMENT",
-    );
+    // Unpublishing the Tournament leaves the Event as it is; unpublishing the Event takes its Tournaments too.
     await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+    expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(true);
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
     await unpublishEvent(db, admin.id, { eventId: event.id });
     expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(false);
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).published).toBe(false);
 
     const seeded = await setUpSeeded({
       format: "SINGLE_ELIMINATION",
@@ -405,8 +404,9 @@ describe("An Unpublished Event hides its Tournaments", () => {
 
   it("shows them again once the Event is Published, but an Unpublished one stays hidden", async () => {
     const { event, admin, outsider, tournament } = await publishedInUnpublishedEvent();
-    const hidden = await createInEvent(event.id, admin.id);
     await publishEvent(db, admin.id, { eventId: event.id });
+    // Added once the Event is Published: it stays Unpublished until its own Admin Publishes it.
+    const hidden = await createInEvent(event.id, admin.id);
 
     expect((await tournamentPage(db, null, { slug: tournament.slug, eventSlug: event.slug })).name).toBe(
       tournament.name,

@@ -154,8 +154,8 @@ export async function editTournamentSettings(
 
 /**
  * Admin only (ui-core spec §5.3). Makes the Tournament visible to everyone. Publishing a Tournament
- * that's already Published changes nothing. Allowed at any time, though once Stage 1 has started
- * the Tournament is always Published already.
+ * that's already Published changes nothing. Allowed from any state, and it's how an Unpublished
+ * Tournament in progress gets its results going again.
  */
 export async function publishTournament(
   db: Db,
@@ -174,9 +174,14 @@ export async function publishTournament(
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft (ui-core spec §5.3): once Stage 1 has
- * started it stays Published. Hides it from everyone but its staff again. Unpublishing a
- * Tournament that's already Unpublished changes nothing.
+ * Admin only, from any state: Draft, Started or Completed (ui-core spec §5.3). Hides it from everyone
+ * but its staff again (public pages, the homepage, its Event's page) and closes registration. Nothing
+ * else changes: Publishing it again restores it with all its data intact. Unpublishing one that's
+ * already Unpublished changes nothing.
+ *
+ * A Started Tournament that's Unpublished has its results paused: reporting and correcting Match
+ * results is refused with RESULTS_PAUSED (requireResultsOpen) until it's Published again, while
+ * seating and everything else staff do carries on. Unpublishing a Tournament doesn't touch its Event.
  */
 export async function unpublishTournament(
   db: Db,
@@ -186,7 +191,7 @@ export async function unpublishTournament(
   const { tournamentId } = parseInput(unpublishTournamentInput, input);
 
   return db.$transaction(async (tx) => {
-    requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
+    await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
     // Unpublishing closes registration (registration spec §3.1).
     return tx.tournament.update({
       where: { id: tournamentId },
@@ -196,12 +201,12 @@ export async function unpublishTournament(
 }
 
 /**
- * Admin only, and only while the Tournament is Unpublished, whatever its status (ui-core spec §5.2).
- * A soft delete: sets `deletedAt`, and from then on every read and operation treats the Tournament
- * as not existing, even for its staff. Its slug stays reserved (requireFreeSlug still sees it), so
- * restoring it by hand never collides. A Published Tournament is refused with RuleViolationError
- * (TOURNAMENT_PUBLISHED): unpublish it first, so shared links never break without that step. One
- * that's already deleted is ForbiddenError, like a Tournament that doesn't exist.
+ * Admin only, from any state: Published or not, Draft, Started or Completed (ui-core spec §5.2), with
+ * no need to Unpublish first. A soft delete: sets `deletedAt`, and from then on every read and
+ * operation treats the Tournament as not existing, even for its staff. Its Matches, results and
+ * Participants stay in the database but can't be reached from the app. Its slug stays reserved
+ * (requireFreeSlug still sees it), so restoring it by hand never collides; the app can't undo it.
+ * One that's already deleted is ForbiddenError, like a Tournament that doesn't exist.
  */
 export async function deleteTournament(
   db: Db,
@@ -212,16 +217,10 @@ export async function deleteTournament(
 
   await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
-    const { published, eventId } = await tx.tournament.findUniqueOrThrow({
+    const { eventId } = await tx.tournament.findUniqueOrThrow({
       where: { id: tournamentId },
-      select: { published: true, eventId: true },
+      select: { eventId: true },
     });
-    if (published) {
-      throw new RuleViolationError(
-        "TOURNAMENT_PUBLISHED",
-        "Only an Unpublished Tournament can be deleted. Unpublish it first, so shared links don't break",
-      );
-    }
     await tx.tournament.update({ where: { id: tournamentId }, data: { deletedAt: new Date() } });
     // Like moving it out of its Event: it leaves every Registration, which is removed if left empty.
     if (eventId !== null) await syncRegistrationsOfTournament(tx, eventId, tournamentId);
