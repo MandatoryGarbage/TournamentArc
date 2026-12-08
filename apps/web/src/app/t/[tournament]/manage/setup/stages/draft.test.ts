@@ -7,6 +7,8 @@ import {
   groupProblems,
   liveCheck,
   move,
+  newKey,
+  newStage,
   normalize,
   qualifiersPerPool,
   qualifiersText,
@@ -108,6 +110,38 @@ describe("coverageText", () => {
 
   it("names Single Elimination Rounds without a side", () => {
     expect(coverageText("singleElimination", 8, 3, 8)).toBe("Top 3: Semis, Finals");
+  });
+});
+
+describe("draft keys", () => {
+  const stages: Saved[] = [
+    {
+      name: "A",
+      cut: 8,
+      poolCount: 2,
+      defaultFirstTo: 2,
+      overrides: [
+        [3, 5],
+        [2, 4],
+      ],
+    },
+    { name: "B", cut: null, poolCount: 1, defaultFirstTo: 3, overrides: [[2, 5]] },
+  ];
+  const keys = (draft: ReturnType<typeof saved>) =>
+    draft.flatMap((s) => [s.key, ...s.overrides.map((o) => `${s.key}/${o.key}`)]);
+
+  // Keys go into DOM ids, so the server and the client must derive the same ones for saved Stages.
+  it("gives saved Stages the same keys every time, however many were made before", () => {
+    const first = keys(saved(stages));
+    newStage("Added");
+    expect(keys(saved(stages))).toEqual(first);
+  });
+
+  it("keeps keys unique between saved and added Stages", () => {
+    const all = [...saved(stages), newStage("X"), newStage("Y")].map((s) => s.key);
+    expect(new Set(all).size).toBe(all.length);
+    const overrideKeys = saved(stages)[0]!.overrides.map((o) => o.key);
+    expect(overrideKeys).not.toContain(newKey());
   });
 });
 
