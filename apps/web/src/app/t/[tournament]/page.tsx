@@ -10,6 +10,7 @@ import { ogMetadataFor } from "@/lib/metadata/og";
 import { tournamentPageForVisitor, type TournamentPage } from "@/server/tournament-page";
 import { takeDownTournamentAction } from "@/app/take-down-actions";
 import { TakeDown } from "@/components/take-down";
+import { effectiveRoleOf } from "@/server/effective-role";
 import { isSiteAdmin } from "@/server/titles";
 import { tournamentSlugsOf, type TournamentRouteParams } from "./route-params";
 import { TournamentView } from "./tournament-view";
@@ -40,12 +41,15 @@ export default async function TournamentPageRoute({ params }: { params: Promise<
     throw error;
   }
   const user = await getCurrentUser();
+  // A Published page is read without the session, so its `viewerRole` is empty: ask for the staff bar.
+  const viewerRole =
+    user === null ? null : ((await effectiveRoleOf(getDb(), page.tournamentId, user.id)) ?? null);
   const canTakeDown = user !== null && (await isSiteAdmin(getDb(), user.id));
   return (
     <TournamentEventBranding tournamentId={page.tournamentId}>
       {/* Live in Draft too: Players registering and dropping show up in the Participants list. */}
       <LiveTournament page={livePageData(page)} liveInDraft>
-        <TournamentView page={page} />
+        <TournamentView page={{ ...page, viewerRole }} />
         {canTakeDown && (
           <TakeDown
             kind="Tournament"

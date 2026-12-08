@@ -23,7 +23,7 @@ that reads it stays, as a kill switch: setting it again closes sign-up to new Us
 - A site admin can **Take down** any Tournament or Event, in any state. It's a soft delete that works like an
   Admin deleting a Tournament: treated as not existing everywhere, slug kept reserved. Taking down
   an Event takes down its Tournaments. It's undone only in the database, and the Users involved aren't told.
-- Each User can create **10 Tournaments and Events combined in any rolling 24 hours**. Site admins are exempt.
+- Each User can create **100 Tournaments and Events combined in any rolling 24 hours**. Site admins are exempt.
   Hitting the limit says when they can create again.
 - Banning Users is left until it's needed.
 

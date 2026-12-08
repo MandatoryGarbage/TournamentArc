@@ -176,3 +176,16 @@ export async function eventPageForVisitor(
     return eventPage(db, viewerId, input);
   }
 }
+
+/** The User's role in the Event, or `null` if they aren't its Admin or Organizer (or it doesn't exist). */
+export async function eventViewerRole(
+  db: Db,
+  eventId: string,
+  userId: string,
+): Promise<EventStaffRole | null> {
+  const event = await db.event.findFirst({
+    where: { id: eventId, deletedAt: null },
+    select: { roles: { where: { userId }, select: { role: true } } },
+  });
+  return event?.roles[0]?.role ?? null;
+}

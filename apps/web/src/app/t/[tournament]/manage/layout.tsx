@@ -4,6 +4,7 @@ import { QueueChip } from "@/components/offline/queue-chip";
 import { OfflineReporting } from "@/components/offline/offline-reporting";
 import { ResultsPausedNotice } from "@/components/results-paused-notice";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { eventHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
 import { requireStaffArea } from "@/server/staff-area";
@@ -54,6 +55,13 @@ export default async function ManageLayout({
             {area.name}
           </Link>
           <Badge variant="secondary">{area.role === "ADMIN" ? "Admin" : "Organizer"}</Badge>
+          <Link
+            href={tournamentHref(area)}
+            className={buttonVariants({ size: "sm", variant: "outline", className: "min-h-10 sm:min-h-8" })}
+          >
+            View
+            <span className="sr-only"> public page</span>
+          </Link>
           {/* One place on every manage screen, so it never moves between sections (spec §6.9). */}
           <QueueChip className="ml-auto" />
         </div>
