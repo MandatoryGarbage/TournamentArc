@@ -4,12 +4,12 @@ import type { Tx } from "./operation";
 import { isSiteAdmin } from "./titles";
 
 /** How many Tournaments and Events a User can create in any rolling 24 hours (ADR-0005, Moderation). */
-export const DEFAULT_CREATION_LIMIT = 10;
+export const DEFAULT_CREATION_LIMIT = 100;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
- * `CREATION_LIMIT_PER_DAY`, or 10 when it's unset or not a whole number of 0 or more. It exists so
- * tests and a browser check can lower the limit without creating ten of everything.
+ * `CREATION_LIMIT_PER_DAY`, or 100 when it's unset or not a whole number of 0 or more. It exists so
+ * tests and a browser check can lower the limit without creating a hundred of everything.
  */
 export function creationLimit(env: Record<string, string | undefined> = process.env): number {
   const raw = env.CREATION_LIMIT_PER_DAY?.trim();

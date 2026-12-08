@@ -34,7 +34,9 @@ function newEvent(userId: string, limit?: number) {
 }
 
 describe("the daily creation limit", () => {
-  it("refuses the 11th Tournament or Event in 24 hours, with the default limit", async () => {
+  it("refuses a Tournament or Event past the limit in 24 hours, from CREATION_LIMIT_PER_DAY", async () => {
+    // The default is 100, too many to create in a test, so the env var sets a lower limit.
+    vi.stubEnv("CREATION_LIMIT_PER_DAY", "10");
     const user = await createUser();
     for (let i = 0; i < 5; i++) await newTournament(user.id);
     for (let i = 0; i < 5; i++) await newEvent(user.id);
@@ -141,12 +143,12 @@ describe("the daily creation limit", () => {
 });
 
 describe("creationLimit", () => {
-  it("is 10 unless CREATION_LIMIT_PER_DAY is a whole number", () => {
+  it("is 100 unless CREATION_LIMIT_PER_DAY is a whole number", () => {
     expect(creationLimit({})).toBe(DEFAULT_CREATION_LIMIT);
-    expect(DEFAULT_CREATION_LIMIT).toBe(10);
-    expect(creationLimit({ CREATION_LIMIT_PER_DAY: "" })).toBe(10);
-    expect(creationLimit({ CREATION_LIMIT_PER_DAY: "abc" })).toBe(10);
-    expect(creationLimit({ CREATION_LIMIT_PER_DAY: "-1" })).toBe(10);
+    expect(DEFAULT_CREATION_LIMIT).toBe(100);
+    expect(creationLimit({ CREATION_LIMIT_PER_DAY: "" })).toBe(100);
+    expect(creationLimit({ CREATION_LIMIT_PER_DAY: "abc" })).toBe(100);
+    expect(creationLimit({ CREATION_LIMIT_PER_DAY: "-1" })).toBe(100);
     expect(creationLimit({ CREATION_LIMIT_PER_DAY: " 3 " })).toBe(3);
   });
 });
