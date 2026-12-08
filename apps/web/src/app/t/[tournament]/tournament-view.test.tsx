@@ -57,6 +57,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
+    description: null,
     eventSlug: null,
     eventName: null,
     eventTournaments: [],
@@ -131,6 +132,30 @@ describe("TournamentView", () => {
     expect(screen.getByText("Double Elimination")).toBeInTheDocument();
     expect(screen.getByText("Status:").parentElement).toHaveTextContent("Started");
     expect(screen.queryByText("Unpublished")).not.toBeInTheDocument();
+  });
+
+  it("shows the description as formatted Markdown, never as HTML", () => {
+    renderWithTheme(
+      <TournamentView
+        page={{ ...poolsThenTop4(), description: "**Bring** a setup.\n\n<script>alert(1)</script>" }}
+      />,
+    );
+    expect(screen.getByText("Bring").tagName).toBe("STRONG");
+    expect(document.querySelector("script")).toBeNull();
+  });
+
+  it("has no description section when there is none", () => {
+    const header = (description: string | null) => {
+      const { container, unmount } = renderWithTheme(
+        <TournamentView page={{ ...poolsThenTop4(), description }} />,
+      );
+      const count = container.querySelector("header")!.children.length;
+      unmount();
+      return count;
+    };
+    // The description is one more block in the header, and only when there is one.
+    expect(header("Rules")).toBe(header(null) + 1);
+    expect(header("")).toBe(header(null));
   });
 
   it("marks an Unpublished Tournament (only its staff see it)", () => {

@@ -117,6 +117,37 @@ describe("createTournament", () => {
     expect(tournament.grandFinalsReset).toBe(false);
   });
 
+  describe("description", () => {
+    it("is stored trimmed, and is null when it isn't given or is blank", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      const make = (extra: { description?: string }) =>
+        createTournament(db, user.id, {
+          name: "Weekly",
+          titleId: title.id,
+          format: "DOUBLE_ELIMINATION",
+          ...extra,
+        });
+
+      expect((await make({ description: "  **Bring** a setup.  " })).description).toBe("**Bring** a setup.");
+      expect((await make({})).description).toBeNull();
+      expect((await make({ description: "   " })).description).toBeNull();
+    });
+
+    it("can be as long as an Event's, and no longer", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      const make = (description: string) =>
+        createTournament(db, user.id, {
+          name: "Weekly",
+          titleId: title.id,
+          format: "DOUBLE_ELIMINATION",
+          description,
+        });
+
+      expect((await make("a".repeat(5000))).description).toHaveLength(5000);
+      await expect(make("a".repeat(5001))).rejects.toThrow(InvalidInputError);
+    });
+  });
+
   it("rejects an unknown Title or User", async () => {
     const [user, title] = await Promise.all([createUser(), createTitle()]);
     const input = { name: "Weekly", titleId: title.id, format: "SINGLE_ELIMINATION" } as const;
@@ -290,6 +321,62 @@ describe("editTournamentSettings", () => {
       editTournamentSettings(db, admin.id, { tournamentId: tournament.id, format: "SINGLE_ELIMINATION" }),
       "TOURNAMENT_NOT_DRAFT",
     );
+  });
+
+  describe("description", () => {
+    const edit = (userId: string, tournamentId: string, description: string | null) =>
+      editTournamentSettings(db, userId, { tournamentId, description });
+
+    it("is added, edited and cleared, trimmed, leaving the other settings alone", async () => {
+      const { tournament, admin } = await setUpTournament();
+
+      const added = await edit(admin.id, tournament.id, "  # Rules\n\nFirst to 2.  ");
+      expect(added.tournament).toMatchObject({
+        description: "# Rules\n\nFirst to 2.",
+        name: tournament.name,
+      });
+      expect((await edit(admin.id, tournament.id, "Updated")).tournament.description).toBe("Updated");
+      expect((await edit(admin.id, tournament.id, "")).tournament.description).toBeNull();
+
+      await edit(admin.id, tournament.id, "Again");
+      expect((await edit(admin.id, tournament.id, null)).tournament.description).toBeNull();
+    });
+
+    it("is left alone when not given", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await edit(admin.id, tournament.id, "Keep me");
+      const { tournament: edited } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        name: "Renamed",
+      });
+      expect(edited.description).toBe("Keep me");
+    });
+
+    it("can be changed once the Tournament has started and is Published, unlike the other settings", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await publishTournament(db, admin.id, { tournamentId: tournament.id });
+      await setTournamentStatus(tournament.id, "STARTED");
+
+      expect((await edit(admin.id, tournament.id, "Stream: twitch.tv/x")).tournament.description).toBe(
+        "Stream: twitch.tv/x",
+      );
+      await expectRuleViolation(
+        editTournamentSettings(db, admin.id, { tournamentId: tournament.id, name: "Nope", description: "x" }),
+        "TOURNAMENT_NOT_DRAFT",
+      );
+    });
+
+    it("is for Admins only", async () => {
+      const { tournament, organizer, outsider } = await setUpTournament();
+      for (const user of [organizer, outsider]) {
+        await expect(edit(user.id, tournament.id, "Hijacked")).rejects.toThrow(ForbiddenError);
+      }
+    });
+
+    it("is refused past the maximum length", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await expect(edit(admin.id, tournament.id, "a".repeat(5001))).rejects.toThrow(InvalidInputError);
+    });
   });
 
   describe("custom Round names", () => {

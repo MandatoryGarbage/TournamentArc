@@ -102,6 +102,8 @@ export interface SetupPage {
   tournamentId: string;
   name: string;
   slug: string;
+  /** Markdown, or `null` when there is none. */
+  description: string | null;
   /** The Event it's in, or `null` for a standalone Tournament. */
   eventSlug: string | null;
   title: { titleId: string; name: string };
@@ -207,6 +209,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       tournamentId,
       name: tournament.name,
       slug: tournament.slug,
+      description: tournament.description,
       eventSlug: tournament.event?.slug ?? null,
       title: { titleId: tournament.title.id, name: tournament.title.name },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),

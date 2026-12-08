@@ -13,6 +13,7 @@ const setup: SetupPage = {
   tournamentId: "t1",
   name: "Weekly",
   slug: "weekly",
+  description: null,
   eventSlug: null,
   title: { titleId: "x", name: "Tekken 8" },
   titles: [],

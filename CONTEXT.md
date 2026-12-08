@@ -8,7 +8,7 @@ A platform where organizers run elimination tournaments, split into stages, whil
 
 **Tournament**:
 A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can **unpublish** it from any state: it's hidden from the public and registration closes, and publishing it again restores it as it was. A Tournament that's in progress and Unpublished is **paused**: its results can't be reported or corrected until it's Published again, while staff can still see everything and keep seating. An Admin can also **delete** a Tournament from any state, without unpublishing it first: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
-A Tournament either stands alone or is one of the Tournaments in an Event.
+A Tournament either stands alone or is one of the Tournaments in an Event. It can have an optional Markdown **description** (format notes, rules, venue and stream info), shown on its page and editable by an Admin at any status; it is shown formatted, never as HTML.
 _Avoid_: Event (an Event holds Tournaments), competition, public/private (say Published/Unpublished), bracket (the scene often says "bracket" for a Tournament, but here Bracket means its structure)
 
 **Event**:
