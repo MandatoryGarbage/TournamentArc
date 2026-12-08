@@ -8,7 +8,8 @@ const id = z.string().min(1);
 const name = z.string().trim().min(1).max(100);
 const location = z.string().trim().min(1).max(200);
 
-export const EVENT_DESCRIPTION_MAX_LENGTH = 500;
+/** Descriptions are Markdown, so tables and links need room. Tournament descriptions can reuse this. */
+export const EVENT_DESCRIPTION_MAX_LENGTH = 5000;
 const description = z.string().trim().max(EVENT_DESCRIPTION_MAX_LENGTH);
 
 /** An Event's main or accent color (spec §2.2): `#RRGGBB`, stored lowercase. Any color goes: no contrast checks. */

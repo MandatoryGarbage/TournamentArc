@@ -1,6 +1,7 @@
 "use client";
 
 import { EVENT_DESCRIPTION_MAX_LENGTH, SLUG_MAX_LENGTH } from "@tournamentarc/shared";
+import { MarkdownField } from "@/components/markdown/markdown-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,8 +39,6 @@ export function EventFields({
   onUseSuggestion?: (slug: string) => void;
 }) {
   const set = (patch: Partial<EventDraft>) => onChange({ ...draft, ...patch });
-  const textarea =
-    "min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm dark:bg-input/30";
 
   return (
     <>
@@ -116,12 +115,11 @@ export function EventFields({
 
       <div className="flex flex-col gap-1.5 md:col-span-2">
         <Label htmlFor={`${idPrefix}-description`}>Description (optional)</Label>
-        <textarea
+        <MarkdownField
           id={`${idPrefix}-description`}
-          className={textarea}
           value={draft.description}
           maxLength={EVENT_DESCRIPTION_MAX_LENGTH}
-          onChange={(e) => set({ description: e.target.value })}
+          onChange={(description) => set({ description })}
         />
       </div>
     </>

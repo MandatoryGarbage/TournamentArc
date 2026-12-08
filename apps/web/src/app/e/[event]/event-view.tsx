@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { LiveIndicator } from "@/components/live/live-indicator";
@@ -46,7 +47,7 @@ export function EventView({ page }: { page: EventPage }) {
           <span aria-hidden> · </span>
           {page.location}
         </p>
-        {page.description && <p className="max-w-prose whitespace-pre-line">{page.description}</p>}
+        {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
       </header>
 
       <section aria-labelledby="event-tournaments-heading" className="flex flex-col gap-3">
