@@ -56,8 +56,8 @@ describe("the staff switcher's Tournaments", () => {
 
     // Not B: no role in it.
     expect(area?.eventTournaments).toEqual([
-      { slug: a.tournament.slug, name: "A", role: "ADMIN" },
-      { slug: c.tournament.slug, name: "C", role: "ORGANIZER" },
+      { slug: a.tournament.slug, name: "A", status: "DRAFT", published: false, role: "ADMIN" },
+      { slug: c.tournament.slug, name: "C", status: "DRAFT", published: false, role: "ORGANIZER" },
     ]);
     expect(b.tournament.slug).not.toBe(a.tournament.slug);
   });
@@ -73,8 +73,8 @@ describe("the staff switcher's Tournaments", () => {
     const area = await findStaffArea(db, user.id, b.tournament.slug, event.slug);
 
     expect(area?.eventTournaments).toEqual([
-      { slug: a.tournament.slug, name: "A", role: "ADMIN" },
-      { slug: b.tournament.slug, name: "B", role: "ORGANIZER" },
+      { slug: a.tournament.slug, name: "A", status: "DRAFT", published: false, role: "ADMIN" },
+      { slug: b.tournament.slug, name: "B", status: "DRAFT", published: false, role: "ORGANIZER" },
     ]);
   });
 
@@ -85,7 +85,7 @@ describe("the staff switcher's Tournaments", () => {
     await db.tournament.update({ where: { id: gone.tournament.id }, data: { deletedAt: new Date() } });
 
     expect((await findStaffArea(db, admin.id, a.tournament.slug, event.slug))?.eventTournaments).toEqual([
-      { slug: a.tournament.slug, name: "A", role: "ADMIN" },
+      { slug: a.tournament.slug, name: "A", status: "DRAFT", published: false, role: "ADMIN" },
     ]);
 
     const alone = await setUpTournament();

@@ -37,6 +37,8 @@ export interface StaffArea {
 export interface StaffAreaTournament {
   slug: string;
   name: string;
+  status: TournamentStatus;
+  published: boolean;
   role: Role;
 }
 
@@ -75,7 +77,7 @@ export async function findStaffArea(
   const siblings = event
     ? await tx.tournament.findMany({
         where: { eventId: event.id, deletedAt: null, ...staffedBy(userId) },
-        select: { slug: true, name: true, ...effectiveRoleSelect(userId) },
+        select: { slug: true, name: true, status: true, published: true, ...effectiveRoleSelect(userId) },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       })
     : [];
@@ -90,7 +92,9 @@ export async function findStaffArea(
     role,
     eventTournaments: siblings.flatMap((t) => {
       const siblingRole = effectiveRoleOfRow(t);
-      return siblingRole ? [{ slug: t.slug, name: t.name, role: siblingRole }] : [];
+      return siblingRole
+        ? [{ slug: t.slug, name: t.name, status: t.status, published: t.published, role: siblingRole }]
+        : [];
     }),
   };
 }
