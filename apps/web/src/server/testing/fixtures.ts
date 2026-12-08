@@ -165,9 +165,16 @@ export async function createStages(
     "stage",
     RESERVED_STAGE_SLUGS,
   );
+  // Replaces the default "Bracket" Stage a new Tournament starts with.
+  await db.stage.deleteMany({ where: { tournamentId } });
   await db.stage.createMany({
     data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1, slug: slugs[i]! })),
   });
+}
+
+/** Removes every Stage, including the default "Bracket" one, for tests of a Tournament with none. */
+export async function removeStages(tournamentId: string): Promise<void> {
+  await db.stage.deleteMany({ where: { tournamentId } });
 }
 
 /**

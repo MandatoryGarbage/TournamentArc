@@ -9,6 +9,7 @@ import {
   createTitle,
   createUser,
   enterParticipants,
+  removeStages,
   setTournamentStatus,
   setUpTournament,
 } from "./testing/fixtures";
@@ -38,6 +39,71 @@ describe("createTournament", () => {
     });
     const roles = await db.tournamentRole.findMany({ where: { tournamentId: tournament.id } });
     expect(roles).toEqual([expect.objectContaining({ userId: user.id, role: "ADMIN" })]);
+  });
+
+  describe("default Stage", () => {
+    async function stagesOf(tournamentId: string) {
+      return db.stage.findMany({ where: { tournamentId }, include: { pools: true } });
+    }
+
+    it("starts a Tournament with one Draft Stage named Bracket, one Pool, no Cut, First To 2", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      const tournament = await createTournament(db, user.id, {
+        name: "Weekly",
+        titleId: title.id,
+        format: "DOUBLE_ELIMINATION",
+      });
+
+      expect(await stagesOf(tournament.id)).toEqual([
+        expect.objectContaining({
+          position: 1,
+          name: "Bracket",
+          slug: "bracket",
+          cut: null,
+          poolCount: 1,
+          defaultFirstTo: 2,
+          status: "DRAFT",
+          pools: [expect.objectContaining({ number: 1 })],
+        }),
+      ]);
+    });
+
+    it("takes First To from the Title's default", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      await db.title.update({ where: { id: title.id }, data: { defaultFirstTo: 3 } });
+      const tournament = await createTournament(db, user.id, {
+        name: "Weekly",
+        titleId: title.id,
+        format: "DOUBLE_ELIMINATION",
+      });
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 3 });
+    });
+
+    it("follows a Title change in Draft until the Admin changes First To by hand", async () => {
+      const { tournament, admin } = await setUpTournament();
+      const three = await createTitle();
+      await db.title.update({ where: { id: three.id }, data: { defaultFirstTo: 3 } });
+
+      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: three.id });
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 3 });
+
+      await db.stage.updateMany({ where: { tournamentId: tournament.id }, data: { defaultFirstTo: 4 } });
+      const two = await createTitle();
+      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: two.id });
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 4 });
+    });
+
+    it("never changes once the Tournament has started", async () => {
+      const { tournament, admin } = await setUpTournament();
+      const three = await createTitle();
+      await db.title.update({ where: { id: three.id }, data: { defaultFirstTo: 3 } });
+      await setTournamentStatus(tournament.id, "STARTED");
+
+      await expect(
+        editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: three.id }),
+      ).rejects.toThrow();
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 2 });
+    });
   });
 
   it("can turn Grand Finals Reset off", async () => {
@@ -194,6 +260,7 @@ describe("editTournamentSettings", () => {
 
     it("doesn't run them before any Stages are defined", async () => {
       const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await removeStages(tournament.id);
       const { stageCheck } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
         format: "SINGLE_ELIMINATION",
