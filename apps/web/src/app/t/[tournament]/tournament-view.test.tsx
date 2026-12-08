@@ -11,9 +11,10 @@ import type {
 import { renderWithTheme } from "@/test/render";
 import { ordinal, TournamentView } from "./tournament-view";
 
-// The Register control (register-panel.test.tsx) asks the server who's looking.
+const push = vi.hoisted(() => vi.fn());
+// The Register control (register-panel.test.tsx) asks the server who's looking; the switcher navigates.
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push }),
   usePathname: () => "/t/weekly",
 }));
 vi.mock("../../registration-actions", () => ({
@@ -170,29 +171,45 @@ describe("TournamentView", () => {
       eventSlug: "fgc-monthly",
       eventName: "FGC Monthly",
       eventTournaments: [
-        { slug: "friday-weekly", name: "Friday Weekly" },
-        { slug: "tekken", name: "Tekken" },
+        { slug: "friday-weekly", name: "Friday Weekly", status: "STARTED" },
+        { slug: "tekken", name: "Tekken", status: "DRAFT" },
       ],
     });
 
-    it("links back to the Event in the header, and switches to the Event's other Tournaments", () => {
-      renderWithTheme(<TournamentView page={inEvent()} />);
+    it("links back to the Event in the header, and switches to the Event's other Tournaments", async () => {
+      const { user } = renderWithTheme(<TournamentView page={inEvent()} />);
 
       const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
       expect(breadcrumb.getByRole("link", { name: "FGC Monthly" })).toHaveAttribute("href", "/e/fgc-monthly");
       expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
         "FGC Monthly›Friday Weekly",
       );
-      const switcher = within(screen.getByRole("navigation", { name: "Tournaments in this Event" }));
-      expect(switcher.getByRole("link", { name: "Tekken" })).toHaveAttribute("href", "/e/fgc-monthly/tekken");
-      expect(switcher.getByRole("link", { name: "Friday Weekly" })).toHaveAttribute("aria-current", "page");
+      // The shared dropdown switcher, not a scrolling strip of links.
+      const trigger = screen.getByRole("button", { name: /^Switch Tournament, current:\s*Friday Weekly/ });
+      await user.click(trigger);
+      const options = screen.getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual([
+        "Friday WeeklyStatus: In Progress",
+        "TekkenStatus: Draft",
+      ]);
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+      await user.click(screen.getByRole("option", { name: /Tekken/ }));
+      expect(push).toHaveBeenCalledWith("/e/fgc-monthly/tekken");
     });
 
     it("has no breadcrumb or switcher for a standalone Tournament", () => {
       renderWithTheme(<TournamentView page={poolsThenTop4()} />);
 
       expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
-      expect(screen.queryByRole("navigation", { name: "Tournaments in this Event" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Switch Tournament/ })).toBeNull();
+    });
+
+    it("has no switcher when the Event has no other Published Tournament", () => {
+      renderWithTheme(
+        <TournamentView page={{ ...inEvent(), eventTournaments: [inEvent().eventTournaments[0]!] }} />,
+      );
+
+      expect(screen.queryByRole("button", { name: /Switch Tournament/ })).toBeNull();
     });
   });
 

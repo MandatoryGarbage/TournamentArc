@@ -140,7 +140,7 @@ export interface TournamentPage {
    * The Event's Published Tournaments (this one too, if it is), oldest first, for the switcher on
    * a Tournament page inside an Event (events spec §6.4). Empty for a standalone Tournament.
    */
-  eventTournaments: { slug: string; name: string }[];
+  eventTournaments: { slug: string; name: string; status: TournamentStatus }[];
   title: { titleId: string; name: string };
   format: Format;
   status: TournamentStatus;
@@ -203,7 +203,7 @@ export async function tournamentPage(
             name: true,
             tournaments: {
               where: { deletedAt: null, published: true },
-              select: { slug: true, name: true },
+              select: { slug: true, name: true, status: true },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             },
           },

@@ -51,10 +51,25 @@ describe("ManageNav", () => {
 
     // jsdom has no layout, so check the classes that make it so: hidden from md up, the sidebar below md.
     expect(tabBar()).toHaveClass("fixed", "bottom-0", "inset-x-0", "md:hidden");
-    expect(sidebar()).toHaveClass("hidden", "md:block");
+    expect(sidebar().parentElement?.parentElement).toHaveClass("hidden", "md:block");
     for (const link of within(tabBar()).getAllByRole("link")) {
       expect(link.parentElement).toHaveClass("flex-1");
       expect(link).toHaveClass("min-h-14");
     }
+  });
+
+  it("puts the Event links at the top of the sticky sidebar, above the sections", () => {
+    renderWithTheme(
+      <ManageNav
+        tournament={{ slug: "weekly", eventSlug: null }}
+        role="ADMIN"
+        eventLinks={<span>December Monthly</span>}
+      />,
+    );
+
+    const sticky = sidebar().parentElement!;
+    expect(sticky).toHaveClass("sticky", "top-20");
+    expect(sticky.firstElementChild).toHaveTextContent("December Monthly");
+    expect(within(tabBar()).queryByText("December Monthly")).toBeNull();
   });
 });
