@@ -29,8 +29,8 @@ describe("the public switcher's Tournaments", () => {
     const page = await tournamentPage(db, null, { slug: tekken.tournament.slug, eventSlug: event.slug });
 
     expect(page.eventTournaments).toEqual([
-      { slug: sf6.tournament.slug, name: "SF6" },
-      { slug: tekken.tournament.slug, name: "Tekken" },
+      { slug: sf6.tournament.slug, name: "SF6", status: "DRAFT" },
+      { slug: tekken.tournament.slug, name: "Tekken", status: "DRAFT" },
     ]);
   });
 

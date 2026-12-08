@@ -5,12 +5,12 @@ import { OfflineReporting } from "@/components/offline/offline-reporting";
 import { ResultsPausedNotice } from "@/components/results-paused-notice";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { eventHref, eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
+import { cn } from "@/lib/utils";
 import { requireStaffArea } from "@/server/staff-area";
 import { tournamentSlugsOf, type TournamentRouteParams } from "../route-params";
 import { ManageNav } from "./manage-nav";
-import { ManageTournamentSwitcher } from "./manage-tournament-switcher";
+import { ManageEventLinks } from "./manage-event-links";
 
 // The staff area shell (ui-core spec §3, §4). requireStaffArea sends signed-out visitors to sign-in
 // and gives non-staff a 404 before anything renders. Each section page calls it again (it's cached
@@ -25,6 +25,7 @@ export default async function ManageLayout({
 }) {
   const { slug, eventSlug } = await tournamentSlugsOf(params);
   const area = await requireStaffArea(slug, eventSlug);
+  const eventArea = area.eventSlug ? { ...area, eventSlug: area.eventSlug } : null;
 
   // The provider sits above every page, so Queued reports and the snapshot survive a page's own refreshes.
   return (
@@ -36,22 +37,17 @@ export default async function ManageLayout({
       status={area.status}
       owner={{ id: area.user.id, name: area.user.name }}
     >
-      <div className="mx-auto max-w-5xl px-4 pt-4 pb-24 md:pb-8">
+      <div
+        className={cn(
+          "mx-auto max-w-5xl px-4 pt-4 pb-24 md:pb-8",
+          // Where a page's own sticky content starts: below the site header (h-14), and below the
+          // phone Event bar too when there is one (its height is fixed in manage-event-links.tsx).
+          "[--staff-sticky-top:3.5rem]",
+          eventArea && "max-md:[--staff-sticky-top:6.875rem]",
+        )}
+      >
+        {eventArea && <ManageEventLinks area={eventArea} variant="bar" />}
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          {area.eventSlug && (
-            <>
-              <Link
-                // Event staff land on the Event's dashboard; a Tournament-only member would get a 404 there.
-                href={area.eventStaff ? eventManageHref(area.eventSlug) : eventHref(area.eventSlug)}
-                className="text-sm text-muted-foreground hover:underline"
-              >
-                {area.eventName}
-              </Link>
-              <span aria-hidden className="text-muted-foreground">
-                ›
-              </span>
-            </>
-          )}
           <Link href={tournamentHref(area)} className="text-lg font-semibold tracking-tight hover:underline">
             {area.name}
           </Link>
@@ -67,30 +63,12 @@ export default async function ManageLayout({
           <QueueChip className="ml-auto" />
         </div>
         {area.status === "STARTED" && !area.published && <ResultsPausedNotice className="mb-4" />}
-        {area.eventSlug && (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <ManageTournamentSwitcher
-              eventSlug={area.eventSlug}
-              currentSlug={area.slug}
-              tournaments={area.eventTournaments}
-            />
-            {area.eventStaff && (
-              <Link
-                href={eventManageHref(area.eventSlug)}
-                className={buttonVariants({
-                  size: "sm",
-                  variant: "outline",
-                  className: "min-h-10 sm:min-h-8",
-                })}
-              >
-                Event setup
-                <span className="sr-only"> for {area.eventName}</span>
-              </Link>
-            )}
-          </div>
-        )}
         <div className="flex gap-8">
-          <ManageNav tournament={area} role={area.role} />
+          <ManageNav
+            tournament={area}
+            role={area.role}
+            eventLinks={eventArea && <ManageEventLinks area={eventArea} variant="sidebar" />}
+          />
           <main className="min-w-0 flex-1">{children}</main>
         </div>
       </div>

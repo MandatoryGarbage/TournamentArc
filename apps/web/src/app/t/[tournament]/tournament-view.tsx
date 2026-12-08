@@ -1,7 +1,7 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
-import { EventTournamentSwitcher } from "@/components/event-tournament-switcher";
+import { TournamentSwitcher } from "@/components/tournament-switcher";
 import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { StaffBar } from "@/components/staff/staff-bar";
@@ -9,6 +9,7 @@ import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
 import { eventHref } from "@/lib/manage/event-sections";
 import { ordinal } from "@/lib/ordinal";
+import { tournamentHref } from "@/lib/tournament-paths";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
@@ -79,10 +80,14 @@ function Header({ page }: { page: TournamentPage }) {
         <RegisterPanel tournamentId={page.tournamentId} registrationOpen={page.registrationOpen} />
       )}
       {page.eventSlug && (
-        <EventTournamentSwitcher
-          eventSlug={page.eventSlug}
-          tournaments={page.eventTournaments}
+        <TournamentSwitcher
           currentSlug={page.slug}
+          // Only the Event's Published Tournaments are listed here.
+          tournaments={page.eventTournaments.map((t) => ({
+            ...t,
+            published: true,
+            href: tournamentHref({ slug: t.slug, eventSlug: page.eventSlug }),
+          }))}
         />
       )}
     </header>

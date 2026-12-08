@@ -37,7 +37,8 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
-      <Card className="sticky top-0 z-10 shadow-sm" aria-label="Readiness">
+      {/* Sticks below the site header, and the phone Event bar when there is one (manage/layout.tsx). */}
+      <Card className="sticky top-[var(--staff-sticky-top,0px)] z-10 shadow-sm" aria-label="Readiness">
         <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <ReadinessChecklistView checklist={setup.checklist} />
           <div className="flex flex-col gap-2">

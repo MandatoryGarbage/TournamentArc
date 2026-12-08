@@ -145,3 +145,10 @@
     animation: none;
   }
 }
+
+/* On a phone, a Tournament's staff pages in an Event keep a bar under the site header (manage-event-links.tsx): anchors land below both. */
+@media (width < 48rem) {
+  html:has([data-sticky-event-bar]) {
+    scroll-padding-top: 7rem;
+  }
+}
