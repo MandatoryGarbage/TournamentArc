@@ -49,7 +49,7 @@ export function CreateTournamentForm({
   // Once the slug has been typed in, it stops following the name. Emptying it and typing a name follows again.
   const [slugEdited, setSlugEdited] = useState(false);
   const [titleId, setTitleId] = useState("");
-  const [format, setFormat] = useState<Format>("SINGLE_ELIMINATION");
+  const [format, setFormat] = useState<Format>("DOUBLE_ELIMINATION");
   const [grandFinalsReset, setGrandFinalsReset] = useState(true);
 
   const { state, run, retry, saving } = useOperation(action, {
@@ -146,8 +146,8 @@ export function CreateTournamentForm({
           value={format}
           onChange={(e) => setFormat(e.target.value as Format)}
         >
-          <option value="SINGLE_ELIMINATION">Single Elimination</option>
           <option value="DOUBLE_ELIMINATION">Double Elimination</option>
+          <option value="SINGLE_ELIMINATION">Single Elimination</option>
         </select>
       </div>
 
