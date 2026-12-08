@@ -35,18 +35,21 @@ export interface StageDraft {
 export const engineFormat = (format: SetupPage["format"]): Format =>
   format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
 
+// Keys end up in DOM ids, so what the server renders must equal what the client hydrates: saved
+// Stages and overrides get keys from their position, and only ones added in the browser afterwards
+// draw from this counter (its "n" prefix can't clash with the saved "s" keys).
 let counter = 0;
-export const newKey = () => `k${++counter}`;
+export const newKey = () => `n${++counter}`;
 
 export function draftFromSaved(stages: SetupPage["stages"]): StageDraft[] {
-  return stages.map((s) => ({
-    key: newKey(),
+  return stages.map((s, i) => ({
+    key: `s${i}`,
     name: s.name,
     cut: s.cut === null ? "" : String(s.cut),
     pools: String(s.poolCount),
     firstTo: String(s.defaultFirstTo),
-    overrides: s.firstToOverrides.map((o) => ({
-      key: newKey(),
+    overrides: s.firstToOverrides.map((o, j) => ({
+      key: `s${i}o${j}`,
       top: String(o.top),
       firstTo: String(o.firstTo),
     })),
