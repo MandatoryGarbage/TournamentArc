@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckIcon, ChevronsUpDownIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +45,7 @@ export function ManageTournamentSwitcher({
   const [query, setQuery] = useState("");
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const listId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   if (tournaments.length < 2) return null;
 
   const section = sectionFromPath(pathname, { slug: currentSlug, eventSlug });
@@ -75,7 +76,11 @@ export function ManageTournamentSwitcher({
     else if (e.key === "ArrowUp") move(index - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(shown.length - 1);
-    else if (e.key === "Enter") {
+    else if (e.key === "Escape") {
+      setOpen(false);
+      triggerRef.current?.focus();
+      e.stopPropagation();
+    } else if (e.key === "Enter") {
       if (active) select(active);
     } else return;
     e.preventDefault();
@@ -93,6 +98,7 @@ export function ManageTournamentSwitcher({
       }}
     >
       <PopoverTrigger
+        ref={triggerRef}
         title={current?.name}
         aria-haspopup="listbox"
         className="inline-flex min-h-10 w-full max-w-sm items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-left text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden sm:min-h-8"

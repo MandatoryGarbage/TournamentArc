@@ -91,6 +91,16 @@ describe("ManageTournamentSwitcher", () => {
     expect(trigger()).toHaveFocus();
   });
 
+  it("closes on the first Escape after arrow navigation, with focus back on the button", async () => {
+    const { user } = renderWithTheme(ui());
+    await user.click(trigger());
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(trigger()).toHaveFocus();
+  });
+
   it("keeps Setup only where the User is an Admin, and opens Queue where they're an Organizer", async () => {
     nav.pathname = "/e/fgc/sf6/manage";
     const { user } = renderWithTheme(
