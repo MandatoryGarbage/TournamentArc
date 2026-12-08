@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DESCRIPTION_MAX_LENGTH } from "./events";
 import { slug } from "./slugs";
 
 // Inputs to the setup operations (docs/specs/tournament-core.md §3.1). Shared so forms can validate
@@ -6,6 +7,8 @@ import { slug } from "./slugs";
 
 const id = z.string().min(1);
 const name = z.string().trim().min(1).max(100);
+/** Markdown. Empty after trimming means no description. */
+const description = z.string().trim().max(DESCRIPTION_MAX_LENGTH);
 
 export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
 export const role = z.enum(["ADMIN", "ORGANIZER"]);
@@ -34,6 +37,7 @@ export const createTournamentInput = z.object({
   titleId: id,
   format,
   grandFinalsReset: z.boolean().default(true),
+  description: description.optional(),
   /**
    * Create it in this Event (docs/specs/events.md §2.5): Event Admin only. Left out, it's a standalone
    * Tournament and the creator becomes its Admin.
@@ -51,6 +55,8 @@ export const editTournamentSettingsInput = z.object({
   titleId: id.optional(),
   format: format.optional(),
   grandFinalsReset: z.boolean().optional(),
+  /** Markdown, display only, so it can be changed at any time. `null` or empty clears it. */
+  description: description.nullable().optional(),
   /** Display only, so it can be changed at any time, unlike the rest. */
   nameRoundsFrom: nameRoundsFrom.optional(),
   /** Replaces every custom Round name. Display only, so also changeable at any time. */

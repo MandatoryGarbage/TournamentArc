@@ -2,7 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { SLUG_MAX_LENGTH, slugify, type CreateTitleInput } from "@tournamentarc/shared";
+import {
+  DESCRIPTION_MAX_LENGTH,
+  SLUG_MAX_LENGTH,
+  slugify,
+  type CreateTitleInput,
+} from "@tournamentarc/shared";
+import { MarkdownField } from "@/components/markdown/markdown-field";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +26,8 @@ export interface CreateTournamentFormInput {
   titleId: string;
   format: Format;
   grandFinalsReset: boolean;
+  /** Markdown. Left out when empty. */
+  description?: string;
   /** Set when creating it in an Event. */
   eventId?: string;
 }
@@ -51,6 +59,7 @@ export function CreateTournamentForm({
   const [titleId, setTitleId] = useState("");
   const [format, setFormat] = useState<Format>("DOUBLE_ELIMINATION");
   const [grandFinalsReset, setGrandFinalsReset] = useState(true);
+  const [description, setDescription] = useState("");
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => router.push(tournamentManageHref({ slug, eventSlug: event?.slug ?? null })),
@@ -70,6 +79,7 @@ export function CreateTournamentForm({
       format,
       // The Reset only applies to Double Elimination, and is on by default.
       grandFinalsReset: format === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
+      ...(description.trim() !== "" && { description }),
       ...(event && { eventId: event.eventId }),
     });
   }
@@ -168,6 +178,16 @@ export function CreateTournamentForm({
           </div>
         </div>
       )}
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="tournament-description">Description (optional)</Label>
+        <MarkdownField
+          id="tournament-description"
+          value={description}
+          maxLength={DESCRIPTION_MAX_LENGTH}
+          onChange={setDescription}
+        />
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!ready || saving}>

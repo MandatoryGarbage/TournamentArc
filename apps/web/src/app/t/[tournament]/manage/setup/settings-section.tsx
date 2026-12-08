@@ -2,7 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ROUND_NAME_MAX_LENGTH, SLUG_MAX_LENGTH, withoutBlankNames } from "@tournamentarc/shared";
+import {
+  DESCRIPTION_MAX_LENGTH,
+  ROUND_NAME_MAX_LENGTH,
+  SLUG_MAX_LENGTH,
+  withoutBlankNames,
+} from "@tournamentarc/shared";
+import { MarkdownField } from "@/components/markdown/markdown-field";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +31,8 @@ type Settings = Pick<
   "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"
 > & {
   titleId: string;
+  /** `""` when there is none. */
+  description: string;
 };
 
 function savedSettings(setup: SetupPage): Settings {
@@ -36,12 +44,13 @@ function savedSettings(setup: SetupPage): Settings {
     nameRoundsFrom: setup.nameRoundsFrom,
     roundNames: setup.roundNames,
     titleId: setup.title.titleId,
+    description: setup.description ?? "",
   };
 }
 
 /**
- * Settings (spec §5.2): name, slug while Unpublished, Title, Format, Name Rounds from, Round names and Grand
- * Finals Reset. Name Rounds from and Round names are display only, so it stays editable after the Tournament starts.
+ * Settings (spec §5.2): name, slug while Unpublished, Title, Format, Name Rounds from, Round names, description and Grand
+ * Finals Reset. The description, Name Rounds from and Round names are display only, so it stays editable after the Tournament starts.
  */
 export function SettingsSection({ setup, action }: SetupSectionProps & { action: SaveSettings }) {
   const saved = savedSettings(setup);
@@ -68,6 +77,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     ...(editable && draft.format !== saved.format && { format: draft.format }),
     ...(editable &&
       draft.grandFinalsReset !== saved.grandFinalsReset && { grandFinalsReset: draft.grandFinalsReset }),
+    ...(draft.description.trim() !== saved.description.trim() && { description: draft.description }),
     ...(draft.nameRoundsFrom !== saved.nameRoundsFrom && { nameRoundsFrom: draft.nameRoundsFrom }),
     ...(JSON.stringify(withoutBlankNames(draft.roundNames)) !== JSON.stringify(saved.roundNames) && {
       roundNames: draft.roundNames,
@@ -89,7 +99,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
       description={
         editable
           ? undefined
-          : "The settings are locked once the Tournament has started, except Name Rounds from and Round names."
+          : "The settings are locked once the Tournament has started, except the description, Name Rounds from and Round names."
       }
     >
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
@@ -193,6 +203,16 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
                 ? "Later Rounds are named, such as Quarters and Semis. Earlier ones are numbered."
                 : "Later Rounds are named, such as Winners Semis and Losers Top 8. Earlier ones are numbered."}
           </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5 md:col-span-2">
+          <Label htmlFor="settings-description">Description (optional)</Label>
+          <MarkdownField
+            id="settings-description"
+            value={draft.description}
+            maxLength={DESCRIPTION_MAX_LENGTH}
+            onChange={(description) => setDraft({ ...draft, description })}
+          />
         </div>
 
         <fieldset className="flex flex-col gap-2 md:col-span-2">

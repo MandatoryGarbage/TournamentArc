@@ -25,6 +25,8 @@ export interface SaveSettingsInput {
   titleId?: string;
   format?: "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
   grandFinalsReset?: boolean;
+  /** Markdown. Empty clears it. */
+  description?: string;
   nameRoundsFrom?: NameRoundsFrom;
   roundNames?: RoundNames;
 }
@@ -34,6 +36,8 @@ export async function saveSettingsAction(input: SaveSettingsInput) {
   return runOperation(async () => {
     const { tournament } = await editTournamentSettings(getDb(), (await requireUser()).id, input);
     revalidateSetup();
+    // The description shows on the public page.
+    if (input.description !== undefined) revalidatePublicPages();
     return { slug: tournament.slug };
   });
 }

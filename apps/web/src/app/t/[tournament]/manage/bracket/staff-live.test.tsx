@@ -65,6 +65,7 @@ function page(stages: PageStage[], version = 1): TournamentPage {
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
+    description: null,
     eventSlug: null,
     eventName: null,
     eventTournaments: [],

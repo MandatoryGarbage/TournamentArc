@@ -212,6 +212,8 @@ model Tournament {
   /// migration `20261208000500_tournaments_in_events` (Prisma's schema can't express it). Editable
   /// only while Unpublished, so shared links never break.
   slug             String
+  /// Markdown, shown on the Tournament's page and editable at any status. Null when there is none.
+  description      String?
   titleId          String
   format           Format
   /// Only applies to Double Elimination.

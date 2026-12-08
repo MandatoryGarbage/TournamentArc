@@ -131,6 +131,8 @@ export interface TournamentPage {
   tournamentId: string;
   name: string;
   slug: string;
+  /** Markdown, or `null` when there is none. */
+  description: string | null;
   /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
   eventSlug: string | null;
   eventName: string | null;
@@ -332,6 +334,7 @@ export async function tournamentPage(
     tournamentId: tournament.id,
     name: tournament.name,
     slug: tournament.slug,
+    description: tournament.description,
     eventSlug: tournament.event?.slug ?? null,
     eventName: tournament.event?.name ?? null,
     eventTournaments: tournament.event?.tournaments ?? [],

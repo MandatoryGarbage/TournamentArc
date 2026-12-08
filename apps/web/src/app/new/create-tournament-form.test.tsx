@@ -71,6 +71,22 @@ describe("CreateTournamentForm", () => {
     });
   });
 
+  it("sends the description from the Markdown field, and leaves it out when empty", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Weekly 12");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenLastCalledWith(expect.not.objectContaining({ description: expect.anything() }));
+
+    await user.type(screen.getByLabelText("Description (optional)"), "Bring a setup.");
+    expect(screen.getByRole("tab", { name: "Preview" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ description: "Bring a setup." }));
+  });
+
   it("creates the Tournament and opens its staff area", async () => {
     const action = ok();
     const { user } = renderWithTheme(

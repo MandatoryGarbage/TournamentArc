@@ -2,6 +2,7 @@ import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { EventTournamentSwitcher } from "@/components/event-tournament-switcher";
+import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { StaffBar } from "@/components/staff/staff-bar";
 import { MatchBracket } from "@/components/staff/match-bracket";
@@ -63,6 +64,7 @@ function Header({ page }: { page: TournamentPage }) {
         <span aria-hidden> · </span>
         <span>{formatNames[page.format]}</span>
       </p>
+      {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
       <div className="flex flex-wrap gap-2">
         <Badge variant={page.status === "STARTED" ? "default" : "secondary"}>
           <span className="sr-only">Status: </span>

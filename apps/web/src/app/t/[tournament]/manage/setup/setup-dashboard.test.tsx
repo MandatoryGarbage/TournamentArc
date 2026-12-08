@@ -26,6 +26,7 @@ const setup: SetupPage = {
   tournamentId: "t1",
   name: "Weekly 12",
   slug: "weekly-12",
+  description: null,
   eventSlug: null,
   title: { titleId: "title2", name: "Tekken 8" },
   titles: [
@@ -222,6 +223,37 @@ describe("SettingsSection", () => {
       format: "SINGLE_ELIMINATION",
     });
     expect(screen.getByRole("status")).toHaveTextContent("Settings saved");
+  });
+
+  it("saves a description alone", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />);
+    await user.type(screen.getByLabelText("Description (optional)"), "Rules: **first to 2**");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "Rules: **first to 2**" });
+  });
+
+  it("clears the description by emptying the field", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(
+      <SettingsSection setup={{ ...setup, description: "Old text" }} action={action} />,
+    );
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Old text");
+    await user.clear(screen.getByLabelText("Description (optional)"));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "" });
+  });
+
+  it("keeps the description editable once the Tournament has started and is Published", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(
+      <SettingsSection setup={{ ...setup, status: "STARTED", published: true }} action={action} />,
+    );
+    const field = screen.getByLabelText("Description (optional)");
+    expect(field).toBeEnabled();
+    await user.type(field, "Stream info");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "Stream info" });
   });
 
   it("moves to the new address after the slug changes", async () => {

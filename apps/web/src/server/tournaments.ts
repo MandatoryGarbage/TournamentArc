@@ -41,7 +41,10 @@ export async function createTournament(
   input: CreateTournamentInput,
   limit?: number,
 ): Promise<Tournament> {
-  const { name, slug, titleId, format, grandFinalsReset, eventId } = parseInput(createTournamentInput, input);
+  const { name, slug, titleId, format, grandFinalsReset, description, eventId } = parseInput(
+    createTournamentInput,
+    input,
+  );
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
   return retryOnSlugConflict(db, slug, eventId ?? null, async () =>
@@ -60,6 +63,7 @@ export async function createTournament(
           titleId,
           format,
           grandFinalsReset,
+          description: description || null,
           createdById: actingUserId,
           // The default Stage runs the whole Bracket: one Pool, no Cut.
           stages: {
@@ -91,8 +95,8 @@ export interface EditTournamentSettingsResult {
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft, except for "Name Rounds from" and custom Round
- * names: they're display only, so they can be changed at any time, and a change to them alone is
+ * Admin only, and only while the Tournament is in Draft, except for the description, "Name Rounds from" and
+ * custom Round names: they're display only, so they can be changed at any time, and a change to them alone is
  * allowed once the Tournament has started. Out of Draft, a change to them publishes `tournament.updated` after commit, so live pages
  * show the new Round names. The slug can only change while the Tournament
  * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
@@ -106,7 +110,10 @@ export async function editTournamentSettings(
   input: EditTournamentSettingsInput,
   publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
-  const { tournamentId, roundNames, ...settings } = parseInput(editTournamentSettingsInput, input);
+  const { tournamentId, roundNames, description, ...settings } = parseInput(
+    editTournamentSettingsInput,
+    input,
+  );
   const displayOnly = (key: string) => key === "nameRoundsFrom";
   const draftOnly = Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
 
@@ -136,6 +143,7 @@ export async function editTournamentSettings(
           : null;
 
       const data: Prisma.TournamentUpdateInput = { ...settings };
+      if (description !== undefined) data.description = description || null;
       if (roundNames !== undefined) {
         // Tied to the Format and Bracket size they were written for: see activeRoundNames.
         const names = withoutBlankNames(roundNames);
