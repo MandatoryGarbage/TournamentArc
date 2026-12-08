@@ -67,7 +67,8 @@ export default async function ManageLayout({
         </div>
         {area.status === "STARTED" && !area.published && <ResultsPausedNotice className="mb-4" />}
         {area.eventSlug && (
-          <div className="mb-4">
+          // A wrapping row, so the Event setup link (#215) can sit beside the switcher.
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <ManageTournamentSwitcher
               eventSlug={area.eventSlug}
               currentSlug={area.slug}
