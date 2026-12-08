@@ -325,10 +325,14 @@ async function followTitleDefaultFirstTo(
   oldTitleId: string,
   newTitle: { defaultFirstTo: number },
 ): Promise<void> {
-  const [old, stages] = await Promise.all([
-    tx.title.findUniqueOrThrow({ where: { id: oldTitleId }, select: { defaultFirstTo: true } }),
-    tx.stage.findMany({ where: { tournamentId }, select: { id: true, defaultFirstTo: true, status: true } }),
-  ]);
+  const old = await tx.title.findUniqueOrThrow({
+    where: { id: oldTitleId },
+    select: { defaultFirstTo: true },
+  });
+  const stages = await tx.stage.findMany({
+    where: { tournamentId },
+    select: { id: true, defaultFirstTo: true, status: true },
+  });
   const [only] = stages;
   if (stages.length !== 1 || only!.status !== "DRAFT" || only!.defaultFirstTo !== old.defaultFirstTo) return;
   await tx.stage.update({ where: { id: only!.id }, data: { defaultFirstTo: newTitle.defaultFirstTo } });
