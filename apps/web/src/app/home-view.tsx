@@ -37,6 +37,12 @@ const eventRoleNames: Record<EventStaffRole, string> = {
 const rowLink =
   "flex flex-col gap-1.5 px-3 py-3 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:gap-4";
 
+// Each top-level entry (Event or standalone Tournament) is its own card; the list spaces them apart.
+// The cards don't clip (no overflow-hidden), so the links carry matching corners for their hover
+// background instead.
+const entryList = "flex flex-col gap-3";
+const entryCard = "rounded-lg border";
+
 export function HomeView({ tournaments, mine, entered }: HomePageData) {
   const enteredEntries = entered ?? [];
   return (
@@ -92,14 +98,14 @@ export function HomeView({ tournaments, mine, entered }: HomePageData) {
 
 function PublicList({ entries }: { entries: HomeEntry[] }) {
   return (
-    <ul className="divide-y rounded-lg border">
+    <ul className={entryList}>
       {entries.map((entry) =>
         entry.kind === "tournament" ? (
-          <li key={entry.tournamentId}>
-            <TournamentRow tournament={entry} href={tournamentHref(entry)} />
+          <li key={entry.tournamentId} className={entryCard}>
+            <TournamentRow rounded tournament={entry} href={tournamentHref(entry)} />
           </li>
         ) : (
-          <li key={entry.eventId}>
+          <li key={entry.eventId} className={entryCard}>
             <EventCard
               name={entry.name}
               href={eventHref(entry.slug)}
@@ -122,11 +128,12 @@ function PublicList({ entries }: { entries: HomeEntry[] }) {
 
 function MyList({ entries }: { entries: MyEntry[] }) {
   return (
-    <ul className="divide-y rounded-lg border">
+    <ul className={entryList}>
       {entries.map((entry) =>
         entry.kind === "tournament" ? (
-          <li key={entry.tournamentId}>
+          <li key={entry.tournamentId} className={entryCard}>
             <TournamentRow
+              rounded
               tournament={entry}
               href={tournamentManageHref(entry)}
               eventName={entry.eventName}
@@ -142,7 +149,7 @@ function MyList({ entries }: { entries: MyEntry[] }) {
             />
           </li>
         ) : (
-          <li key={entry.eventId}>
+          <li key={entry.eventId} className={entryCard}>
             <EventCard
               name={entry.name}
               href={eventManageHref(entry.slug)}
@@ -195,7 +202,7 @@ function EventCard({
 }) {
   return (
     <div>
-      <Link href={href} className={rowLink}>
+      <Link href={href} className={`${rowLink} rounded-t-lg`}>
         <span className="min-w-0">
           <span className="block font-medium break-words">{name}</span>
           <span className="block text-sm text-muted-foreground">
@@ -230,15 +237,18 @@ function TournamentRow({
   href,
   eventName,
   badges,
+  rounded,
 }: {
   tournament: TournamentListItem;
   href: string;
   /** For a Tournament on its own in "My Tournaments": the Event it's in. */
   eventName?: string | null;
   badges?: React.ReactNode;
+  /** A Tournament that is a card of its own (not nested in an Event): round the link to match. */
+  rounded?: boolean;
 }) {
   return (
-    <Link href={href} className={rowLink}>
+    <Link href={href} className={rounded ? `${rowLink} rounded-lg` : rowLink}>
       <span className="min-w-0">
         <span className="block font-medium break-words">{t.name}</span>
         <span className="block text-sm text-muted-foreground">
