@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { eventHref } from "@/lib/manage/event-sections";
 import { requireEventStaffArea } from "@/server/event-staff-area";
 
@@ -20,6 +21,13 @@ export default async function EventManageLayout({ children, params }: LayoutProp
         </Link>
         <Badge variant="secondary">{area.role === "EVENT_ADMIN" ? "Event Admin" : "Event Organizer"}</Badge>
         {area.role === "EVENT_ORGANIZER" && <span className="text-sm text-muted-foreground">Read only</span>}
+        <Link
+          href={eventHref(area.slug)}
+          className={buttonVariants({ size: "sm", variant: "outline", className: "min-h-10 sm:min-h-8" })}
+        >
+          View
+          <span className="sr-only"> public page</span>
+        </Link>
       </div>
       <main className="min-w-0">{children}</main>
     </div>

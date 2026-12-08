@@ -373,6 +373,48 @@ describe("TournamentView", () => {
 });
 
 describe("ordinal", () => {
+  describe("staff bar", () => {
+    const links = () =>
+      within(screen.getByRole("navigation", { name: "Staff" }))
+        .getAllByRole("link")
+        .map((a) => [a.textContent, a.getAttribute("href")]);
+
+    it("gives an Admin every section of the staff area", () => {
+      renderWithTheme(<TournamentView page={{ ...poolsThenTop4(), viewerRole: "ADMIN" }} />);
+      expect(links()).toEqual([
+        ["Queue", "/t/friday-weekly/manage/queue"],
+        ["Bracket", "/t/friday-weekly/manage/bracket"],
+        ["Participants", "/t/friday-weekly/manage/participants"],
+        ["Setup", "/t/friday-weekly/manage?setup"],
+      ]);
+    });
+
+    it("leaves the Admin-only Setup out for an Organizer", () => {
+      renderWithTheme(<TournamentView page={{ ...poolsThenTop4(), viewerRole: "ORGANIZER" }} />);
+      expect(links().map(([label]) => label)).toEqual(["Queue", "Bracket", "Participants"]);
+    });
+
+    it("links a Tournament in an Event to its /e/ staff area", () => {
+      renderWithTheme(
+        <TournamentView
+          page={{
+            ...poolsThenTop4(),
+            eventSlug: "fgc-monthly",
+            eventName: "FGC Monthly",
+            viewerRole: "ORGANIZER",
+          }}
+        />,
+      );
+      expect(links()[0]).toEqual(["Queue", "/e/fgc-monthly/friday-weekly/manage/queue"]);
+    });
+
+    it("shows nothing, and no hint of the staff area, to everyone else", () => {
+      const { container } = renderWithTheme(<TournamentView page={poolsThenTop4()} />);
+      expect(screen.queryByRole("navigation", { name: "Staff" })).not.toBeInTheDocument();
+      expect(container.innerHTML).not.toContain("/manage");
+    });
+  });
+
   it.each([
     [1, "1st"],
     [2, "2nd"],
