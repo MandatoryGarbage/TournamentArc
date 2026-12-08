@@ -23,6 +23,12 @@ export interface StaffArea {
   /** The slug of the Event it's in, or `null` for a standalone Tournament. */
   eventSlug: string | null;
   eventName: string | null;
+  /**
+   * Whether the viewer is also an Event Admin or Event Organizer of that Event, so can open its
+   * dashboard (`/e/{event}/manage`, see findEventStaffArea). `false` for a standalone Tournament and for
+   * Tournament-only staff.
+   */
+  eventStaff: boolean;
   status: TournamentStatus;
   published: boolean;
   role: Role;
@@ -87,6 +93,8 @@ export async function findStaffArea(
     slug: tournament.slug,
     eventSlug: event?.slug ?? null,
     eventName: event?.name ?? null,
+    // Same rule as findEventStaffArea: a role on a live Event.
+    eventStaff: !!event && !event.deletedAt && event.roles.length > 0,
     status,
     published,
     role,
