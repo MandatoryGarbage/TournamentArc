@@ -1,3 +1,4 @@
+import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { formatEventDates } from "@/lib/events/format";
 import type { EventPage } from "@/server/event-page";
 import { EventSection } from "./event-section";
@@ -16,7 +17,14 @@ export function EventReadOnlySettings({ event }: { event: EventPage }) {
         <Detail label="Dates" value={formatEventDates(event.startDate, event.endDate)} />
         <Detail label="Location" value={event.location} />
         <Detail label="Status" value={event.published ? "Published" : "Unpublished"} />
-        {event.description && <Detail label="Description" value={event.description} />}
+        {event.description && (
+          <div className="flex flex-col gap-0.5 md:col-span-2">
+            <dt className="text-muted-foreground">Description</dt>
+            <dd>
+              <MarkdownContent>{event.description}</MarkdownContent>
+            </dd>
+          </div>
+        )}
       </dl>
     </EventSection>
   );
@@ -26,7 +34,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="break-words whitespace-pre-line">{value}</dd>
+      <dd className="break-words">{value}</dd>
     </div>
   );
 }
