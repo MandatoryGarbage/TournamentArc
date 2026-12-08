@@ -43,7 +43,7 @@ export async function moveTournamentOutAction(input: MoveOutInput) {
   });
 }
 
-/** Deletes an Unpublished Tournament in the Event (a soft delete, as for a standalone one). */
+/** Deletes a Tournament in the Event, from any state (a soft delete, as for a standalone one). */
 export async function deleteEventTournamentAction(input: { tournamentId: string }) {
   return runOperation(async () => {
     await deleteTournament(getDb(), (await requireUser()).id, input);

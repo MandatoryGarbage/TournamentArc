@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { QueueChip } from "@/components/offline/queue-chip";
 import { OfflineReporting } from "@/components/offline/offline-reporting";
+import { ResultsPausedNotice } from "@/components/results-paused-notice";
 import { Badge } from "@/components/ui/badge";
 import { eventHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
@@ -56,6 +57,7 @@ export default async function ManageLayout({
           {/* One place on every manage screen, so it never moves between sections (spec §6.9). */}
           <QueueChip className="ml-auto" />
         </div>
+        {area.status === "STARTED" && !area.published && <ResultsPausedNotice className="mb-4" />}
         {area.eventSlug && (
           <div className="mb-4">
             <ManageTournamentSwitcher

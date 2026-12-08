@@ -60,6 +60,8 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
   }
 
   const tournaments = await eventTournamentsSection(getDb(), area.user.id, { eventId: event.eventId });
+  const inProgress = tournaments.tournaments.filter((t) => t.status === "STARTED").length;
+  const completed = tournaments.tournaments.filter((t) => t.status === "COMPLETED").length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -70,6 +72,8 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
             eventId={event.eventId}
             slug={event.slug}
             published={event.published}
+            tournamentCount={tournaments.tournaments.length}
+            inProgressCount={inProgress}
             action={setEventPublishedAction}
           />
           <Badge variant="outline">
@@ -106,7 +110,9 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
       <DeleteEvent
         eventId={event.eventId}
         name={event.name}
-        published={event.published}
+        tournamentCount={tournaments.tournaments.length}
+        inProgressCount={inProgress}
+        completedCount={completed}
         action={deleteEventAction}
       />
     </div>

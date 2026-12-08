@@ -111,22 +111,53 @@ describe("PublishControl", () => {
 
   it("publishes an Unpublished Tournament", async () => {
     const act = action();
-    const { user } = renderWithTheme(<PublishControl {...props} published={false} draft action={act} />);
+    const { user } = renderWithTheme(
+      <PublishControl {...props} published={false} status="DRAFT" action={act} />,
+    );
     await user.click(screen.getByRole("button", { name: "Publish" }));
     expect(act).toHaveBeenCalledWith({ ...props, published: true });
   });
 
-  it("offers Unpublish while Published in Draft", async () => {
+  it("publishes an Unpublished Tournament in progress without a dialog", async () => {
     const act = action();
-    const { user } = renderWithTheme(<PublishControl {...props} published draft action={act} />);
+    const { user } = renderWithTheme(
+      <PublishControl {...props} published={false} status="STARTED" action={act} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: true });
+  });
+
+  it("unpublishes a Draft Tournament at once", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published status="DRAFT" action={act} />);
     await user.click(screen.getByRole("button", { name: "Unpublish" }));
     expect(act).toHaveBeenCalledWith({ ...props, published: false });
   });
 
-  it("has no Unpublish once the Tournament has started", () => {
-    renderWithTheme(<PublishControl {...props} published draft={false} action={action()} />);
-    expect(screen.getByText("Published")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Unpublish" })).not.toBeInTheDocument();
+  it("warns before unpublishing a Tournament in progress, and only then does it", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published status="STARTED" action={act} />);
+
+    await user.click(screen.getByRole("button", { name: "Unpublish" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Unpublish a Tournament in progress?" });
+    expect(dialog).toHaveTextContent(/hide|disappears from the public/i);
+    expect(dialog).toHaveTextContent(/Results are paused until you Publish it again/);
+    expect(act).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Unpublish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: false });
+  });
+
+  it("warns before unpublishing a Completed Tournament, and can be cancelled", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published status="COMPLETED" action={act} />);
+
+    await user.click(screen.getByRole("button", { name: "Unpublish" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unpublish this Tournament?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(act).not.toHaveBeenCalled();
   });
 });
 

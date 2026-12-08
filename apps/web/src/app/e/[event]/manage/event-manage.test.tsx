@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { EventPage } from "@/server/event-page";
 import { renderWithTheme } from "@/test/render";
@@ -82,61 +82,98 @@ describe("EventSettingsSection", () => {
 });
 
 describe("EventPublishControl", () => {
-  it("publishes an Unpublished Event, and unpublishes a Published one", async () => {
-    const action = vi.fn(async ({ published }: { published: boolean }) => ({
+  const props = { eventId: "e1", slug: "fgc-monthly", tournamentCount: 3, inProgressCount: 0 };
+  const okAction = () =>
+    vi.fn(async ({ published }: { published: boolean }) => ({
       ok: true as const,
       value: { published },
     }));
-    const { user, rerender } = renderWithTheme(
-      <EventPublishControl eventId="e1" slug="fgc-monthly" published={false} action={action} />,
-    );
+
+  it("says Publishing publishes its Tournaments too, and only publishes once confirmed", async () => {
+    const action = okAction();
+    const { user } = renderWithTheme(<EventPublishControl {...props} published={false} action={action} />);
     expect(screen.getByText("Unpublished")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Publish" }));
-    expect(action).toHaveBeenLastCalledWith({ eventId: "e1", slug: "fgc-monthly", published: true });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this Event?" });
+    expect(dialog).toHaveTextContent("Its 3 Tournaments will be Published too");
+    expect(action).not.toHaveBeenCalled();
 
-    rerender(<EventPublishControl eventId="e1" slug="fgc-monthly" published action={action} />);
-    await user.click(screen.getByRole("button", { name: "Unpublish" }));
-    expect(action).toHaveBeenLastCalledWith({ eventId: "e1", slug: "fgc-monthly", published: false });
+    await user.click(within(dialog).getByRole("button", { name: "Publish Event" }));
+    expect(action).toHaveBeenLastCalledWith({ eventId: "e1", slug: "fgc-monthly", published: true });
   });
 
-  it("says why when a Tournament is still Published", async () => {
-    const message = "The Event can only be Unpublished while none of its Tournaments is Published, and 1 is";
-    const action = vi.fn(async () => ({
-      ok: false as const,
-      error: {
-        kind: "RuleViolationError" as const,
-        rule: "EVENT_HAS_PUBLISHED_TOURNAMENT" as const,
-        message,
-      },
-    }));
+  it("says how many Tournaments are in progress in one combined Unpublish confirm", async () => {
+    const action = okAction();
     const { user } = renderWithTheme(
-      <EventPublishControl eventId="e1" slug="fgc-monthly" published action={action} />,
+      <EventPublishControl {...props} inProgressCount={2} published action={action} />,
     );
 
     await user.click(screen.getByRole("button", { name: "Unpublish" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unpublish this Event?" });
+    expect(dialog).toHaveTextContent("Its 3 Tournaments are Unpublished too");
+    expect(dialog).toHaveTextContent("2 Tournaments are in progress");
+    expect(dialog).toHaveTextContent(/results are\s+paused until you Publish the Event again/);
+    expect(action).not.toHaveBeenCalled();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    await user.click(within(dialog).getByRole("button", { name: "Unpublish Event" }));
+    expect(action).toHaveBeenLastCalledWith({ eventId: "e1", slug: "fgc-monthly", published: false });
+  });
+
+  it("doesn't mention in-progress Tournaments when there are none, and can be cancelled", async () => {
+    const action = okAction();
+    const { user } = renderWithTheme(<EventPublishControl {...props} published action={action} />);
+
+    await user.click(screen.getByRole("button", { name: "Unpublish" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unpublish this Event?" });
+    expect(dialog).not.toHaveTextContent(/in progress/);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(action).not.toHaveBeenCalled();
   });
 });
 
 describe("DeleteEvent", () => {
   const ok = () => vi.fn(async () => ({ ok: true as const, value: undefined }));
+  const props = { eventId: "e1", name: "FGC Monthly" };
 
-  it("is disabled for a Published Event, with a note to unpublish first", () => {
-    renderWithTheme(<DeleteEvent eventId="e1" name="FGC Monthly" published action={ok()} />);
+  it("is available for a Published Event with Tournaments: there's no need to Unpublish or empty it first", () => {
+    renderWithTheme(
+      <DeleteEvent {...props} tournamentCount={4} inProgressCount={1} completedCount={1} action={ok()} />,
+    );
 
-    expect(screen.getByRole("button", { name: "Delete Event" })).toBeDisabled();
-    expect(screen.getByText(/Unpublish the Event first/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete Event" })).toBeEnabled();
   });
 
-  it("only deletes once the Event's name is typed, then goes to /", async () => {
+  it("asks only for a simple confirm when none of its Tournaments has started, then goes to /", async () => {
     const action = ok();
+    push.mockClear();
     const { user } = renderWithTheme(
-      <DeleteEvent eventId="e1" name="FGC Monthly" published={false} action={action} />,
+      <DeleteEvent {...props} tournamentCount={2} inProgressCount={0} completedCount={0} action={action} />,
     );
 
     await user.click(screen.getByRole("button", { name: "Delete Event" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Its 2 Tournaments will be deleted with it");
+    expect(screen.queryByLabelText(/Type the Event/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete Event", hidden: false }));
+
+    expect(action).toHaveBeenCalledWith({ eventId: "e1" });
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("needs the Event's name typed once a Tournament is in progress or Completed, and says how many are", async () => {
+    const action = ok();
+    push.mockClear();
+    const { user } = renderWithTheme(
+      <DeleteEvent {...props} tournamentCount={4} inProgressCount={2} completedCount={1} action={action} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Delete Event" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("2 in progress and 1 Completed");
+    expect(dialog).toHaveTextContent(/Matches, results and Participants/);
+    expect(dialog).toHaveTextContent(/no way to undo\s+this from the app/);
     const confirm = screen.getByRole("button", { name: "Delete Event", hidden: false });
     expect(confirm).toBeDisabled();
 
