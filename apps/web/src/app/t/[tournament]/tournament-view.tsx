@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { EventTournamentSwitcher } from "@/components/event-tournament-switcher";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { StaffBar } from "@/components/staff/staff-bar";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
 import { eventHref } from "@/lib/manage/event-sections";
@@ -31,6 +32,9 @@ export { ordinal };
 export function TournamentView({ page }: { page: TournamentPage }) {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:py-8">
+      {page.viewerRole !== null && (
+        <StaffBar tournament={{ slug: page.slug, eventSlug: page.eventSlug }} role={page.viewerRole} />
+      )}
       <Header page={page} />
       {page.projected ? <Draft page={page} /> : <Stages page={page} />}
       {!page.projected && <Placements page={page} />}

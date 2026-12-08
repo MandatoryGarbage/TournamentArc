@@ -47,6 +47,22 @@ describe("EventView", () => {
     );
   });
 
+  it("gives an Event Organizer the dashboard link", () => {
+    renderWithTheme(<EventView page={{ ...page, viewerRole: "EVENT_ORGANIZER" }} />);
+
+    expect(screen.getByRole("link", { name: "Event dashboard" })).toHaveAttribute(
+      "href",
+      "/e/fgc-monthly-12/manage",
+    );
+  });
+
+  it("shows no link to the dashboard, or hint of it, to everyone else", () => {
+    const { container } = renderWithTheme(<EventView page={page} />);
+
+    expect(screen.queryByRole("link", { name: /Manage Event|Event dashboard/ })).toBeNull();
+    expect(container.innerHTML).not.toContain("/manage");
+  });
+
   it("lists the Published Tournaments, and shows the status badge", () => {
     renderWithTheme(
       <EventView
