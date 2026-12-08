@@ -438,18 +438,39 @@ describe("publishTournament and unpublishTournament", () => {
     expect(await publishedOf(tournament.id)).toBe(true);
   });
 
-  it("rejects unpublishing a Tournament that has left Draft", async () => {
-    for (const status of ["STARTED", "COMPLETED"] as const) {
+  it.each(["DRAFT", "STARTED", "COMPLETED"] as const)(
+    "unpublishes a %s Tournament, closes its registration, and Publishing again restores it",
+    async (status) => {
       const { tournament, admin } = await setUpTournament();
       await publishTournament(db, admin.id, { tournamentId: tournament.id });
       await setTournamentStatus(tournament.id, status);
+      await db.tournament.update({ where: { id: tournament.id }, data: { registrationOpen: true } });
 
-      await expectRuleViolation(
-        unpublishTournament(db, admin.id, { tournamentId: tournament.id }),
-        "TOURNAMENT_NOT_DRAFT",
-      );
-      expect(await publishedOf(tournament.id)).toBe(true);
-    }
+      await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        published: false,
+        registrationOpen: false,
+        status,
+      });
+
+      await publishTournament(db, admin.id, { tournamentId: tournament.id });
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        published: true,
+        status,
+      });
+    },
+  );
+
+  it("still refuses an Organizer, whatever the status", async () => {
+    const { tournament, admin, organizer } = await setUpTournament();
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await setTournamentStatus(tournament.id, "STARTED");
+
+    await expect(unpublishTournament(db, organizer.id, { tournamentId: tournament.id })).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(await publishedOf(tournament.id)).toBe(true);
   });
 
   it("rejects an unknown Tournament like one the User isn't Admin of", async () => {

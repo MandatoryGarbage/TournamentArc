@@ -172,7 +172,7 @@ describe("saveSettingsAction", () => {
 });
 
 describe("setPublishedAction", () => {
-  it("publishes and unpublishes in Draft, and Unpublish is refused once Started", async () => {
+  it("publishes and unpublishes in Draft, and Unpublish also works once Started", async () => {
     const { tournament, admin } = await setUpTournament();
     session.userId = admin.id;
     const set = (published: boolean) =>
@@ -186,10 +186,7 @@ describe("setPublishedAction", () => {
 
     await set(true);
     await setTournamentStatus(tournament.id, "STARTED");
-    expect(await set(false)).toMatchObject({
-      ok: false,
-      error: { kind: "RuleViolationError", rule: "TOURNAMENT_NOT_DRAFT" },
-    });
-    expect(await state()).toBe(true);
+    expect(await set(false)).toMatchObject({ ok: true });
+    expect(await state()).toBe(false);
   });
 });

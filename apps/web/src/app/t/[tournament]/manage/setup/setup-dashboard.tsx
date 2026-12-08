@@ -45,7 +45,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
               tournamentId={setup.tournamentId}
               slug={setup.slug}
               published={setup.published}
-              draft={setup.status === "DRAFT"}
+              status={setup.status}
               action={setPublishedAction}
             />
             {/* A Tournament in an Event has no switch of its own: the Event has one (registration spec §3.2). */}
@@ -72,7 +72,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
       <DeleteTournament
         tournamentId={setup.tournamentId}
         name={setup.name}
-        published={setup.published}
+        status={setup.status}
         action={deleteTournamentAction}
       />
     </div>

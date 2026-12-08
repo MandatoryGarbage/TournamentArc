@@ -6,6 +6,7 @@ import { eventHref, eventManageHref } from "@/lib/manage/event-sections";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { deleteEvent, editEvent, publishEvent, unpublishEvent } from "@/server/events";
+import { revalidatePublicPages } from "@/server/revalidate-tournament";
 import { setEventRegistrationOpen } from "@/server/self-registration";
 
 // Server Actions for the Event dashboard: Settings and Publish. Other sections get their own actions files.
@@ -68,6 +69,8 @@ export async function setEventPublishedAction(input: { eventId: string; slug: st
     await (published ? publishEvent : unpublishEvent)(getDb(), userId, { eventId });
     revalidateEvent(slug);
     revalidatePath("/");
+    // Its Tournaments are Published or Unpublished with it.
+    revalidatePublicPages();
     return { published };
   });
 }
@@ -94,5 +97,7 @@ export async function deleteEventAction(input: { eventId: string }) {
   return runOperation(async () => {
     await deleteEvent(getDb(), (await requireUser()).id, input);
     revalidatePath("/");
+    // Its Tournaments are deleted with it.
+    revalidatePublicPages();
   });
 }

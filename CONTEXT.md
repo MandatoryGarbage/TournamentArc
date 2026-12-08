@@ -7,13 +7,13 @@ A platform where organizers run elimination tournaments, split into stages, whil
 ### Structure
 
 **Tournament**:
-A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can also **delete** an Unpublished Tournament: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
+A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can **unpublish** it from any state: it's hidden from the public and registration closes, and publishing it again restores it as it was. A Tournament that's in progress and Unpublished is **paused**: its results can't be reported or corrected until it's Published again, while staff can still see everything and keep seating. An Admin can also **delete** a Tournament from any state, without unpublishing it first: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
 A Tournament either stands alone or is one of the Tournaments in an Event.
 _Avoid_: Event (an Event holds Tournaments), competition, public/private (say Published/Unpublished), bracket (the scene often says "bracket" for a Tournament, but here Bracket means its structure)
 
 **Event**:
 A collection of Tournaments run together, such as a monthly Event with five or six Tournaments across different Titles (two can share a Title). A Tournament belongs to at most one Event, and many are standalone. A Tournament can be moved into or out of an Event only while it's Unpublished. Players register for the Event once and choose which of its Tournaments to enter, becoming one Participant in each. An Event has its own Event Admins and Event Organizers. Each Tournament can still have staff of its own, who only run that Tournament.
-An Event is **Unpublished** while it's being set up and **Published** once it's announced. Its Tournaments can't be seen until it's Published, and Publishing one of its Tournaments, or starting one, publishes the Event too. Its status is never set, only worked out from its Tournaments: **Upcoming** until one of them starts, **In Progress** after that, and **Completed** once all of them are Completed.
+An Event is **Unpublished** while it's being set up and **Published** once it's announced. Its Tournaments can't be seen until it's Published, and Publishing one of its Tournaments, or starting one, publishes the Event too. Publishing the Event publishes all its Tournaments with it, and Unpublishing or deleting it applies to all of them too, whatever their state. A Tournament added to a Published Event later stays Unpublished until its own Admin publishes it. An Event can be deleted from any state, with Tournaments in it. Its status is never set, only worked out from its Tournaments: **Upcoming** until one of them starts, **In Progress** after that, and **Completed** once all of them are Completed.
 _Avoid_: Series, weekly, monthly, meet, Event champion (nothing is combined across an Event's Tournaments)
 
 **Event Admin**:
@@ -161,8 +161,8 @@ A User who runs the site itself, not any one Tournament: the Discord users named
 _Avoid_: Admin (an Admin runs one Tournament), superuser, moderator
 
 **Take down**:
-A site admin removing a Tournament or Event, in any state, that breaks the site's rules. It works like deleting an Unpublished Tournament: treated as not existing everywhere, its staff included, with its slug kept reserved. Taking down an Event takes down its Tournaments too. It's undone only in the database.
-_Avoid_: Ban, moderate, delete (an Admin deletes their own Unpublished Tournament)
+A site admin removing a Tournament or Event, in any state, that breaks the site's rules. It works like an Admin deleting a Tournament: treated as not existing everywhere, its staff included, with its slug kept reserved. Taking down an Event takes down its Tournaments too. It's undone only in the database.
+_Avoid_: Ban, moderate, delete (an Admin deletes their own Tournament)
 
 **Organizer**:
 A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.

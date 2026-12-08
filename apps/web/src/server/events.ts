@@ -14,7 +14,7 @@ import {
   type UnpublishEventInput,
 } from "@tournamentarc/shared";
 import { requireUnderCreationLimit } from "./creation-limit";
-import { lockEvent } from "./event-operation";
+import { lockEvent, lockEventWithTournaments } from "./event-operation";
 import { suggestEventSlug } from "./event-slugs";
 import { InvalidInputError, NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
 import { parseInput, type Db, type Tx } from "./operation";
@@ -108,22 +108,32 @@ export async function editEvent(db: Db, actingUserId: string, input: EditEventIn
 }
 
 /**
- * Event Admin only (spec §2.3). Announces the Event: from then on anyone can see it. Publishing an
- * Event that's already Published changes nothing.
+ * Event Admin only (spec §2.3). Announces the Event: from then on anyone can see it. In the same
+ * transaction it Publishes every Tournament in the Event that still exists (deleted and taken-down
+ * ones aren't touched; one that's already Published stays as it is). The Event Admin is the actor for
+ * all of them, with no need for a role in each Tournament. Publishing an Event that's already
+ * Published changes nothing: Tournaments created in, or moved into, a Published Event later stay
+ * Unpublished until their own Admin Publishes them.
  */
 export async function publishEvent(db: Db, actingUserId: string, input: PublishEventInput): Promise<Event> {
   const { eventId } = parseInput(publishEventInput, input);
 
   return db.$transaction(async (tx) => {
-    await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+    const { published } = await lockEventWithTournaments(tx, eventId, actingUserId, "EVENT_ADMIN");
+    if (!published) {
+      await tx.tournament.updateMany({ where: { eventId, deletedAt: null }, data: { published: true } });
+    }
     return tx.event.update({ where: { id: eventId }, data: { published: true } });
   });
 }
 
 /**
- * Event Admin only, and only while none of the Event's Tournaments is Published (spec §2.3):
- * RuleViolationError EVENT_HAS_PUBLISHED_TOURNAMENT otherwise. Hides the Event from everyone but its
- * staff again, and closes its registration. Unpublishing an Event that's already Unpublished changes nothing.
+ * Event Admin only, from any state of its Tournaments (spec §2.3). Hides the Event from everyone but
+ * its staff again, and closes its registration. It cascades: in the same transaction every
+ * Tournament in the Event that still exists is Unpublished too, in progress or Completed ones
+ * included, and its registration closed (as unpublishTournament does). A Started Tournament's results
+ * are then paused until it's Published again (requireResultsOpen). Publishing the Event again restores
+ * everything intact. Unpublishing an Event that's already Unpublished changes nothing.
  */
 export async function unpublishEvent(
   db: Db,
@@ -133,46 +143,32 @@ export async function unpublishEvent(
   const { eventId } = parseInput(unpublishEventInput, input);
 
   return db.$transaction(async (tx) => {
-    await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
-    const published = await tx.tournament.count({ where: { eventId, deletedAt: null, published: true } });
-    if (published > 0) {
-      throw new RuleViolationError(
-        "EVENT_HAS_PUBLISHED_TOURNAMENT",
-        `The Event can only be Unpublished while none of its Tournaments is Published, and ${published} ` +
-          `${published === 1 ? "is" : "are"}`,
-      );
-    }
+    await lockEventWithTournaments(tx, eventId, actingUserId, "EVENT_ADMIN");
+    await tx.tournament.updateMany({
+      where: { eventId, deletedAt: null },
+      data: { published: false, registrationOpen: false },
+    });
     return tx.event.update({ where: { id: eventId }, data: { published: false, registrationOpen: false } });
   });
 }
 
 /**
- * Event Admin only, and only while the Event is Unpublished and empty (spec §2.5). A soft delete, like
- * a Tournament's: sets `deletedAt`, and from then on every read and operation treats the Event as not
- * existing, its staff included. Its slug stays reserved. A Published Event is refused with
- * RuleViolationError EVENT_PUBLISHED, and one that still has Tournaments with EVENT_NOT_EMPTY (move
- * them out, or delete them, first). One that's already deleted is EventForbiddenError, like an Event
- * that doesn't exist.
+ * Event Admin only, from any state: Published or not, with or without Tournaments, whatever their
+ * status (spec §2.5). A soft delete, like a Tournament's: sets `deletedAt`, and from then on every
+ * read and operation treats the Event as not existing, its staff included. It cascades: in the same
+ * transaction every Tournament in it that still exists is soft deleted too (one an Admin already
+ * deleted, or a site admin took down, keeps its own `deletedAt`). The Event's and the Tournaments'
+ * slugs stay reserved; the app can't undo it. One that's already deleted is EventForbiddenError, like
+ * an Event that doesn't exist.
  */
 export async function deleteEvent(db: Db, actingUserId: string, input: DeleteEventInput): Promise<void> {
   const { eventId } = parseInput(deleteEventInput, input);
 
   await db.$transaction(async (tx) => {
-    const { published } = await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
-    if (published) {
-      throw new RuleViolationError(
-        "EVENT_PUBLISHED",
-        "Only an Unpublished Event can be deleted. Unpublish it first, so shared links don't break",
-      );
-    }
-    const tournaments = await tx.tournament.count({ where: { eventId, deletedAt: null } });
-    if (tournaments > 0) {
-      throw new RuleViolationError(
-        "EVENT_NOT_EMPTY",
-        "Only an Event with no Tournaments can be deleted. Move its Tournaments out first",
-      );
-    }
-    await tx.event.update({ where: { id: eventId }, data: { deletedAt: new Date() } });
+    await lockEventWithTournaments(tx, eventId, actingUserId, "EVENT_ADMIN");
+    const deletedAt = new Date();
+    await tx.tournament.updateMany({ where: { eventId, deletedAt: null }, data: { deletedAt } });
+    await tx.event.update({ where: { id: eventId }, data: { deletedAt } });
   });
 }
 

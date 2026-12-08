@@ -121,7 +121,11 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           <p className="text-sm text-muted-foreground">
             {setup.published
               ? "Locked while Published, so shared links keep working."
-              : `Its address is ${tournamentHref({ slug: draft.slug || "…", eventSlug: setup.eventSlug })}. You can change it until you publish.`}
+              : `Its address is ${tournamentHref({ slug: draft.slug || "…", eventSlug: setup.eventSlug })}. ${
+                  editable
+                    ? "You can change it until you publish."
+                    : "It's locked now the Tournament has started."
+                }`}
           </p>
           {taken && (
             <Button

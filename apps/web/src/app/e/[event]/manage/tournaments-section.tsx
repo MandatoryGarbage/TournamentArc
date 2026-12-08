@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -44,7 +45,7 @@ export function TournamentsSection({
     <EventSection
       id="tournaments"
       title="Tournaments"
-      description="Create Tournaments here, or move in a standalone Unpublished one. Tournaments move and delete only while Unpublished."
+      description="Create Tournaments here, or move in a standalone Unpublished one. Tournaments move out only while Unpublished, and can be deleted from any state."
     >
       <div className="flex flex-col gap-5">
         {section.tournaments.length === 0 ? (
@@ -102,16 +103,14 @@ function TournamentRow({
           {t.title} · {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
         </span>
       </div>
-      {t.published ? (
-        <p className="text-sm text-muted-foreground">
-          Published Tournaments can&rsquo;t be moved or deleted.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3">
+        {t.published ? (
+          <p className="text-sm text-muted-foreground">Published Tournaments can&rsquo;t be moved out.</p>
+        ) : (
           <MoveOut t={t} section={section} action={actions.moveOut} />
-          <DeleteTournament t={t} action={actions.remove} />
-        </div>
-      )}
+        )}
+        <DeleteTournament t={t} action={actions.remove} />
+      </div>
     </li>
   );
 }
@@ -294,44 +293,56 @@ function DeleteTournament({
 }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
-  const { state, run, retry, saving } = useOperation(action, { onSaved: () => router.refresh() });
+  const { state, run, retry, saving } = useOperation(action, {
+    onSaved: () => {
+      setConfirming(false);
+      router.refresh();
+    },
+  });
+  // Draft is a simple confirm. Started or Completed needs the name typed, and says what's lost.
+  const strong = t.status !== "DRAFT";
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {confirming ? (
-        <>
-          <span className="text-sm">Delete {t.name}? Its slug stays reserved in this Event.</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            disabled={saving}
-            onClick={() => void run({ tournamentId: t.tournamentId })}
-          >
-            Confirm delete
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={saving}
-            onClick={() => setConfirming(false)}
-          >
-            Cancel
-          </Button>
-        </>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label={`Delete ${t.name}`}
-          onClick={() => setConfirming(true)}
-        >
-          Delete
-        </Button>
-      )}
-      <SaveStatus state={state} onRetry={retry} savedLabel="Deleted" />
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-label={`Delete ${t.name}`}
+        onClick={() => setConfirming(true)}
+      >
+        Delete
+      </Button>
+      <SaveStatus state={confirming ? { status: "idle" } : state} onRetry={retry} savedLabel="Deleted" />
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Delete ${t.name}?`}
+        description={
+          strong ? (
+            <>
+              <p>
+                {t.status === "STARTED"
+                  ? "This Tournament is in progress. "
+                  : "This Tournament is Completed. "}
+                Deleting it removes its Matches, results and Participants from the app for everyone, staff
+                included.
+              </p>
+              <p>
+                Its slug stays reserved in this Event, and there&rsquo;s no way to undo this from the app.
+              </p>
+            </>
+          ) : (
+            <p>Its slug stays reserved in this Event, and there&rsquo;s no way to undo this here.</p>
+          )
+        }
+        confirmLabel="Delete Tournament"
+        destructive
+        typeToConfirm={strong ? { value: t.name, label: "Type the Tournament’s name to confirm" } : undefined}
+        busy={saving}
+        status={<SaveStatus state={state} onRetry={retry} savedLabel="Deleted" />}
+        onConfirm={() => void run({ tournamentId: t.tournamentId })}
+      />
     </div>
   );
 }

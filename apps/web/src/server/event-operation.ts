@@ -42,7 +42,7 @@ export interface LockedEvent {
  * there's no such Event (see requireEventRole).
  *
  * The lock serialises every operation on one Event, so rules that read before they write ("still
- * Unpublished", "none of its Tournaments is Published") can't race each other.
+ * Unpublished", "not the last Event Admin") can't race each other.
  */
 export async function lockEvent(
   tx: Tx,
@@ -59,13 +59,33 @@ export async function lockEvent(
 }
 
 /**
+ * `lockEvent` for an operation that also changes the Event's Tournaments (Publish, Unpublish and
+ * Delete of an Event, docs/specs/events.md §2.3, §2.5): the Event Admin acts on all of them, whatever
+ * their own roles. Operations that touch both lock the Tournament first, then the Event (see
+ * publishEventOfTournament), so this locks the Event's Tournaments (in id order) before the Event
+ * itself, after checking the role, so two of them can't wait on each other. A role check that fails
+ * locks nothing.
+ */
+export async function lockEventWithTournaments(
+  tx: Tx,
+  eventId: string,
+  actingUserId: string,
+  required: EventStaffRole,
+): Promise<LockedEvent> {
+  requireEventRole(await eventRoleOf(tx, eventId, actingUserId), required);
+  await tx.$queryRaw`
+    SELECT id FROM "Tournament" WHERE "eventId" = ${eventId} AND "deletedAt" IS NULL ORDER BY id FOR UPDATE`;
+  return lockEvent(tx, eventId, actingUserId, required);
+}
+
+/**
  * Publishes the Event the Tournament is in, if it's in one (docs/specs/events.md §2.3): publishing a
  * Tournament, or starting its Stage 1, announces its Event too. An Event that's already Published is
  * left as it is.
  *
  * Call it after `lockTournament`: operations that touch both lock the Tournament first, then the
- * Event, so two of them can't wait on each other. The Event lock also keeps "Unpublish Event, only
- * while none of its Tournaments is Published" from racing this.
+ * Event, so two of them can't wait on each other. The Event lock also keeps Publish, Unpublish and
+ * Delete of the Event from racing this.
  */
 export async function publishEventOfTournament(tx: Tx, tournamentId: string): Promise<void> {
   const [event] = await tx.$queryRaw<{ id: string }[]>`

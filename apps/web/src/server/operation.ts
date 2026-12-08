@@ -31,6 +31,7 @@ export function requireStaffRole(staffRole: Role | undefined, required: Role): v
 export interface LockedTournament {
   id: string;
   status: TournamentStatus;
+  published: boolean;
 }
 
 /**
@@ -48,7 +49,7 @@ export async function lockTournament(
   required: Role,
 ): Promise<LockedTournament> {
   const [tournament] = await tx.$queryRaw<LockedTournament[]>`
-    SELECT id, status FROM "Tournament" WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
+    SELECT id, status, published FROM "Tournament" WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
   // A missing or deleted Tournament is refused like a User who isn't Staff of it.
   requireStaffRole(tournament && (await effectiveRoleOf(tx, tournamentId, actingUserId)), required);
 
@@ -60,6 +61,22 @@ export function requireStarted(tournament: LockedTournament): void {
     throw new RuleViolationError(
       "TOURNAMENT_NOT_STARTED",
       "This can only be done while the Tournament is Started",
+    );
+  }
+}
+
+/**
+ * Results are paused while a Started Tournament is Unpublished (ui-core spec §5.3): reporting a
+ * Match, a DQ or a correction is refused with RESULTS_PAUSED until it's Published again. Seating (call
+ * and uncall) and everything else staff do is unaffected. A Draft or Completed Tournament isn't paused.
+ * The offline queue treats this refusal as "hold and retry", not a Conflict (lib/offline/replay.ts).
+ */
+export function requireResultsOpen(tournament: LockedTournament): void {
+  if (tournament.status === "STARTED" && !tournament.published) {
+    throw new RuleViolationError(
+      "RESULTS_PAUSED",
+      "Unpublished, results paused: this Tournament is in progress but Unpublished, so Match results " +
+        "can't be reported or corrected until it's Published again",
     );
   }
 }
