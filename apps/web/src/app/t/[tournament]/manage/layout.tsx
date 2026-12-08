@@ -5,7 +5,7 @@ import { OfflineReporting } from "@/components/offline/offline-reporting";
 import { ResultsPausedNotice } from "@/components/results-paused-notice";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { eventHref } from "@/lib/manage/event-sections";
+import { eventHref, eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
 import { requireStaffArea } from "@/server/staff-area";
 import { tournamentSlugsOf, type TournamentRouteParams } from "../route-params";
@@ -41,7 +41,8 @@ export default async function ManageLayout({
           {area.eventSlug && (
             <>
               <Link
-                href={eventHref(area.eventSlug)}
+                // Event staff land on the Event's dashboard; a Tournament-only member would get a 404 there.
+                href={area.eventStaff ? eventManageHref(area.eventSlug) : eventHref(area.eventSlug)}
                 className="text-sm text-muted-foreground hover:underline"
               >
                 {area.eventName}
@@ -67,13 +68,25 @@ export default async function ManageLayout({
         </div>
         {area.status === "STARTED" && !area.published && <ResultsPausedNotice className="mb-4" />}
         {area.eventSlug && (
-          // A wrapping row, so the Event setup link (#215) can sit beside the switcher.
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <ManageTournamentSwitcher
               eventSlug={area.eventSlug}
               currentSlug={area.slug}
               tournaments={area.eventTournaments}
             />
+            {area.eventStaff && (
+              <Link
+                href={eventManageHref(area.eventSlug)}
+                className={buttonVariants({
+                  size: "sm",
+                  variant: "outline",
+                  className: "min-h-10 sm:min-h-8",
+                })}
+              >
+                Event setup
+                <span className="sr-only"> for {area.eventName}</span>
+              </Link>
+            )}
           </div>
         )}
         <div className="flex gap-8">

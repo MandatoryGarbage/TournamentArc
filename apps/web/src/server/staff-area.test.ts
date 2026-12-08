@@ -61,6 +61,7 @@ describe("findStaffArea", () => {
       slug: tournament.slug,
       eventSlug: null,
       eventName: null,
+      eventStaff: false,
       status: "DRAFT",
       published: false,
       role: "ADMIN",

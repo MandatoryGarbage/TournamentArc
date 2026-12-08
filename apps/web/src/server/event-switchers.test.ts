@@ -92,3 +92,29 @@ describe("the staff switcher's Tournaments", () => {
     expect((await findStaffArea(db, alone.admin.id, alone.tournament.slug))?.eventTournaments).toEqual([]);
   });
 });
+
+describe("whether the staff area links to the Event's dashboard", () => {
+  it("is true for an Event Admin or Organizer and false for Tournament-only staff or a standalone Tournament", async () => {
+    const { event } = await setUpEvent();
+    const a = await inEvent(event.id, "A");
+    const eventAdmin = await createUser("Event Admin");
+    const eventOrganizer = await createUser("Event Organizer");
+    const tournamentOnly = await createUser("Tournament Only");
+    await giveEventRole(event.id, eventAdmin.id, "EVENT_ADMIN");
+    await giveEventRole(event.id, eventOrganizer.id, "EVENT_ORGANIZER");
+    await addStaff(db, a.admin.id, {
+      tournamentId: a.tournament.id,
+      userId: tournamentOnly.id,
+      role: "ADMIN",
+    });
+    const eventStaffOf = async (userId: string) =>
+      (await findStaffArea(db, userId, a.tournament.slug, event.slug))?.eventStaff;
+
+    expect(await eventStaffOf(eventAdmin.id)).toBe(true);
+    expect(await eventStaffOf(eventOrganizer.id)).toBe(true);
+    expect(await eventStaffOf(tournamentOnly.id)).toBe(false);
+
+    const alone = await setUpTournament();
+    expect((await findStaffArea(db, alone.admin.id, alone.tournament.slug))?.eventStaff).toBe(false);
+  });
+});
