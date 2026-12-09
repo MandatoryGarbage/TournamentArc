@@ -74,7 +74,7 @@ describe("HomeView", () => {
     renderWithTheme(<HomeView tournaments={[entry(1)]} mine={null} entered={null} />);
 
     expect(screen.getByRole("note")).toHaveTextContent(
-      "TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.",
+      "TournamentArc runs brackets for local tournaments, live from your phone. Open beta: sign in with Discord to run your own.",
     );
     expect(screen.queryByRole("link", { name: /request access/i })).toBeNull();
     expect(screen.queryByRole("heading", { name: "My Tournaments" })).toBeNull();
@@ -86,6 +86,15 @@ describe("HomeView", () => {
     expect(link).toHaveTextContent("Double Elimination");
     expect(link).toHaveTextContent("Started");
     expect(link).toHaveTextContent("12 Participants");
+  });
+
+  it("says the beta is invite only while sign-up is closed", () => {
+    renderWithTheme(<HomeView tournaments={[]} mine={null} entered={null} signUpClosed />);
+
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.",
+    );
+    expect(screen.getByRole("note")).not.toHaveTextContent("Open beta");
   });
 
   it("shows where a running Tournament is", () => {

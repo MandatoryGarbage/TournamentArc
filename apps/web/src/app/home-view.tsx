@@ -43,7 +43,12 @@ const rowLink =
 const entryList = "flex flex-col gap-3";
 const entryCard = "rounded-lg border";
 
-export function HomeView({ tournaments, mine, entered }: HomePageData) {
+export interface HomeViewProps extends HomePageData {
+  /** BETA_ALLOWED_DISCORD_IDS is set, so only listed Discord accounts can become Users (ADR-0005). */
+  signUpClosed?: boolean;
+}
+
+export function HomeView({ tournaments, mine, entered, signUpClosed = false }: HomeViewProps) {
   const enteredEntries = entered ?? [];
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:py-8">
@@ -53,7 +58,8 @@ export function HomeView({ tournaments, mine, entered }: HomePageData) {
           className="flex flex-col gap-1 rounded-lg border bg-muted px-3 py-2 text-sm text-muted-foreground"
         >
           <p>
-            TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.
+            TournamentArc runs brackets for local tournaments, live from your phone.{" "}
+            {signUpClosed ? "Closed beta: invite only." : "Open beta: sign in with Discord to run your own."}
           </p>
           <SignInAgreement />
         </div>
