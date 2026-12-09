@@ -9,7 +9,8 @@ import { MANAGE_PATH_HEADER } from "@/lib/manage/sections";
 // - During the closed beta (BETA_NOINDEX, ADR-0004), sends X-Robots-Tag: noindex. It's a header, read
 //   per request, so pages stay static and the setting changes without a rebuild.
 
-const MANAGE_PATH = /^\/t\/[^/]+\/manage(\/|$)/;
+// `/t/{tournament}/manage`, `/e/{event}/manage` and `/e/{event}/{tournament}/manage`.
+const MANAGE_PATH = /^\/(?:t\/[^/]+|e\/[^/]+(?:\/[^/]+)?)\/manage(\/|$)/;
 
 export function proxy(request: NextRequest): NextResponse {
   const url = request.nextUrl;

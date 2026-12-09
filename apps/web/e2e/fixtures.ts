@@ -34,7 +34,7 @@ export interface StageSpec {
 }
 
 export interface StartedTournamentOptions {
-  /** Default SINGLE_ELIMINATION. */
+  /** Default SINGLE_ELIMINATION (this fixture's own default, not the create-Tournament form's). */
   format?: Format;
   /** Participants in the Tournament, seeded in order ("Player 1" is Seed 1). Default 8. */
   participants?: number;

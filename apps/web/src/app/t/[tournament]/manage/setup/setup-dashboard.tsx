@@ -1,16 +1,31 @@
 import { Card, CardContent } from "@/components/ui/card";
 import type { SetupPage } from "@/server/setup-page";
-import { deleteTournamentAction, saveSettingsAction, setPublishedAction } from "./actions";
+import { closeCheckInAction, openCheckInAction } from "../participants/check-in-actions";
+import {
+  deleteTournamentAction,
+  saveSettingsAction,
+  setCheckInEnabledAction,
+  setPublishedAction,
+  setRegistrationOpenAction,
+} from "./actions";
+import { CheckInSection } from "./check-in-section";
 import { DeleteTournament } from "./delete-tournament";
 import { ParticipantsSection } from "./participants-section";
 import { ProjectedSection } from "./projected-section";
 import { PublishControl } from "./publish-control";
 import { ReadinessChecklistView } from "./readiness-checklist";
+import { RegistrationControl } from "./registration-control";
 import { SeedsSection } from "./seeds-section";
 import { SettingsSection } from "./settings-section";
 import { StaffSection } from "./staff-section";
 import { StagesSection } from "./stages-section";
 import { StartStage1 } from "./start-stage-1";
+
+const checkInActions = {
+  setEnabled: setCheckInEnabledAction,
+  open: openCheckInAction,
+  close: closeCheckInAction,
+};
 
 /**
  * The setup dashboard (ui-core spec §5.2): one page, not a wizard. The readiness checklist stays at
@@ -22,21 +37,37 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
-      <Card className="sticky top-0 z-10 shadow-sm" aria-label="Readiness">
+      {/* Sticks below the site header, and the phone Event bar when there is one (manage/layout.tsx). */}
+      <Card className="sticky top-[var(--staff-sticky-top,0px)] z-10 shadow-sm" aria-label="Readiness">
         <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <ReadinessChecklistView checklist={setup.checklist} />
-          <PublishControl
-            tournamentId={setup.tournamentId}
-            slug={setup.slug}
-            published={setup.published}
-            draft={setup.status === "DRAFT"}
-            action={setPublishedAction}
-          />
+          <div className="flex flex-col gap-2">
+            <PublishControl
+              tournamentId={setup.tournamentId}
+              slug={setup.slug}
+              published={setup.published}
+              status={setup.status}
+              event={setup.event}
+              action={setPublishedAction}
+            />
+            {/* A Tournament in an Event has no switch of its own: the Event has one (registration spec §3.2). */}
+            {setup.eventSlug === null && (
+              <RegistrationControl
+                tournamentId={setup.tournamentId}
+                open={setup.registrationOpen}
+                published={setup.published}
+                draft={setup.status === "DRAFT"}
+                checkInOpen={setup.checkIn.enabled && setup.checkIn.open}
+                action={setRegistrationOpenAction}
+              />
+            )}
+          </div>
           <StartStage1 setup={setup} />
         </CardContent>
       </Card>
       <SettingsSection setup={setup} action={saveSettingsAction} />
       <ParticipantsSection setup={setup} />
+      <CheckInSection setup={setup} actions={checkInActions} />
       <StagesSection setup={setup} />
       <SeedsSection setup={setup} />
       <StaffSection setup={setup} />
@@ -44,7 +75,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
       <DeleteTournament
         tournamentId={setup.tournamentId}
         name={setup.name}
-        published={setup.published}
+        status={setup.status}
         action={deleteTournamentAction}
       />
     </div>

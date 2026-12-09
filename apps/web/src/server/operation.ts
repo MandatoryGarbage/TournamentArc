@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, Role, TournamentStatus } from "@tournamentarc/db";
 import type { z } from "zod";
+import { effectiveRoleOf } from "./effective-role";
 import { ForbiddenError, InvalidInputError, RuleViolationError } from "./errors";
 
 // The shared pieces every operation is built from. An operation:
@@ -18,7 +19,8 @@ export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.ou
 
 /**
  * The one place the staff-only rule lives (docs/specs/tournament-core.md §3): `staffRole` is the
- * acting User's role in the Tournament, or `undefined` if they have none or there's no such
+ * acting User's effective role in the Tournament (effective-role.ts: the higher of their Tournament
+ * role and their role in its Event), or `undefined` if they have none or there's no such
  * Tournament. Either way it's ForbiddenError, so a User can't tell which Tournament ids exist.
  * An Organizer where an Admin is required is ForbiddenError too. An Admin also counts as an Organizer.
  */
@@ -26,23 +28,10 @@ export function requireStaffRole(staffRole: Role | undefined, required: Role): v
   if (!staffRole || (required === "ADMIN" && staffRole !== "ADMIN")) throw new ForbiddenError(required);
 }
 
-/** The acting User's role in the Tournament, or `undefined` if they have none or it doesn't exist. */
-export async function staffRoleOf(
-  db: Pick<Tx, "tournamentRole">,
-  tournamentId: string,
-  actingUserId: string,
-): Promise<Role | undefined> {
-  // A deleted Tournament doesn't exist (ui-core spec §5.2), so it has no staff either.
-  const staff = await db.tournamentRole.findFirst({
-    where: { tournamentId, userId: actingUserId, tournament: { deletedAt: null } },
-    select: { role: true },
-  });
-  return staff?.role;
-}
-
 export interface LockedTournament {
   id: string;
   status: TournamentStatus;
+  published: boolean;
 }
 
 /**
@@ -60,9 +49,9 @@ export async function lockTournament(
   required: Role,
 ): Promise<LockedTournament> {
   const [tournament] = await tx.$queryRaw<LockedTournament[]>`
-    SELECT id, status FROM "Tournament" WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
+    SELECT id, status, published FROM "Tournament" WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
   // A missing or deleted Tournament is refused like a User who isn't Staff of it.
-  requireStaffRole(tournament && (await staffRoleOf(tx, tournamentId, actingUserId)), required);
+  requireStaffRole(tournament && (await effectiveRoleOf(tx, tournamentId, actingUserId)), required);
 
   return tournament!;
 }
@@ -72,6 +61,22 @@ export function requireStarted(tournament: LockedTournament): void {
     throw new RuleViolationError(
       "TOURNAMENT_NOT_STARTED",
       "This can only be done while the Tournament is Started",
+    );
+  }
+}
+
+/**
+ * Results are paused while a Started Tournament is Unpublished (ui-core spec §5.3): reporting a
+ * Match, a DQ or a correction is refused with RESULTS_PAUSED until it's Published again. Seating (call
+ * and uncall) and everything else staff do is unaffected. A Draft or Completed Tournament isn't paused.
+ * The offline queue treats this refusal as "hold and retry", not a Conflict (lib/offline/replay.ts).
+ */
+export function requireResultsOpen(tournament: LockedTournament): void {
+  if (tournament.status === "STARTED" && !tournament.published) {
+    throw new RuleViolationError(
+      "RESULTS_PAUSED",
+      "Unpublished, results paused: this Tournament is in progress but Unpublished, so Match results " +
+        "can't be reported or corrected until it's Published again",
     );
   }
 }

@@ -84,15 +84,18 @@ Setup isn't linear. Participants arrive until the deadline and Admins work in di
 - **Settings** are name, slug, Title, Format, **Name Rounds from** (next to Format), **Round names** (a field per Round of the current Bracket, with the generated name as placeholder and a Reset per Round) and Grand Finals Reset. They lock once Stage 1 starts, except Name Rounds from and Round names: they're display only, so it can be changed at any time, and live pages pick up the change (§8).
 - **Blocking problems** are red and disable Start. **Warnings** are amber and are accepted at Start (§5.8).
 - **Saving:** each section saves on its own. Last save wins: there's no setup version in v1. After each save the section reloads the saved state from the server. Setup screens don't update live.
-- **Delete Tournament** is a control at the bottom of the dashboard, for Admins. It's enabled only while the Tournament is Unpublished (its status doesn't matter); while it's Published the control is disabled, with a note to unpublish first. The Admin types the Tournament's name to confirm, and lands on `/`.
+- **Delete Tournament** is a control at the bottom of the dashboard, for Admins. It works from **any state**: Published or not, Draft, in progress or Completed, with no need to Unpublish first. A Tournament in **Draft** needs only a simple confirm. One that is **in progress or Completed** needs the Admin to **type its name**, and the dialog spells out what's lost (its Matches, results and Participants), that the slug stays reserved, and that it can't be undone from the app. The Admin then lands on `/`.
   - It's a **soft delete**: the row stays, marked deleted, and the Tournament is treated as **not existing** everywhere. It drops off My Tournaments and the home list, and its public and `/manage` pages are a 404 for everyone, its staff included. Its Staff Invites stop working. Every staff-only operation on it is refused like one on a Tournament that doesn't exist (core §3).
   - Its **slug stays reserved**, so no new Tournament can take it and a restore never collides.
   - There's **no undelete in the UI**. During the beta a deleted Tournament is restored by hand in the database, by clearing its `deletedAt`.
 
 ### 5.3 Publishing
 
-- A **Publish** toggle on the dashboard. A Tournament can go back to Unpublished only while it's in Draft. Starting Stage 1 publishes it automatically, and after that it stays Published.
-- A Published Tournament can't be deleted (§5.2), so its public links never break without first unpublishing it. A deleted Tournament can't be published: it isn't found.
+- A **Publish** toggle on the dashboard. An Admin can **Unpublish from any state**: Draft, in progress or Completed. Starting Stage 1 publishes the Tournament automatically.
+- **Unpublishing** hides the Tournament from the public, the homepage and its Event page (its staff still see it), and closes registration. **Publishing it again restores it** with all its data intact. Unpublishing a Tournament in Draft just happens. For one that's in progress or Completed, a **warning dialog** says it will be hidden from the public and, if in progress, that results are paused until it's Published again.
+- **Paused.** A Tournament that is **in progress and Unpublished** is view-only for results. Reporting a result, a DQ in a Match, a correction (including undoing a DQ) and DQ from the Tournament are refused by the server with the message "Unpublished, results paused", until it's Published again. Staff can still view everything, call and uncall Matches, and edit seating and Participants as before. Every `manage` screen shows staff an **"Unpublished, results paused"** notice. A Completed Tournament isn't paused.
+- **Offline reporting while paused** (§6.9): a Queued report refused because results are paused isn't a Conflict. It stays Queued, with everything behind it and in the same order, and is retried on the backoff until it's sent after the Tournament is Published again.
+- A Tournament in an Event is Published or Unpublished with its Event too (events spec §2.3), but can also be Published or Unpublished on its own. A deleted Tournament can't be published: it isn't found.
 
 ### 5.4 Participants
 
@@ -223,6 +226,7 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - If the sign-in has expired the queue **pauses** ("Sign in again to send N reports") and resumes after an in-page sign-in that doesn't leave the page.
 - **The queue belongs to the User who entered its reports.** The provider records the signed-in User's id when it mounts, with the queue (in memory and in the saved copy). Before a paused queue resumes (when the sign-in popup closes, the page regains focus, the Organizer says they've signed in, or they choose Send now), the page asks the server who is signed in. The same User resumes as above. A different User keeps the queue paused and the chip reads **"Signed in as someone else. Sign in as [Organizer's name] to send N reports."** Nothing is sent as the other User. If that User signs out and the Organizer signs in, the queue resumes. If nobody is signed in, or the check can't be made, the queue stays paused with the usual "Sign in again" text. The check never navigates, so the queue stays on the page. The saved queue follows the same rule: it is only ever loaded by the User who entered it.
 - If the User's access was removed, the reports show as **Not allowed** until discarded.
+- **Results paused** (§5.3): if the server refuses a report because the Tournament is Unpublished while in progress, nothing is made a Conflict and nothing is discarded. Sending stops, every report stays Queued in order, and the chip reads "N held, results paused until Published". Sending is retried on the backoff and goes through once the Tournament is Published again. A report entered online while it's paused is refused at once with the server's message, and isn't queued.
 
 **Saved on this device**
 
@@ -246,7 +250,7 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 - **Header:** name, Title, Format and status.
 - **Stage tabs.** A Stage with several Pools shows a **grid of Pools**, each with its progress and Qualifiers so far. A Stage with one Pool shows its Bracket directly.
 - **Placements** fill in live as people are knocked out, labelled "so far" until the Tournament is Completed. Shared Placements are shown as shared (core §4.6).
-- **A Published Tournament in Draft** shows the Participant list in Seed order and the **Projected Bracket**, marked "Projected, may change". It doesn't update live, because setup publishes no events.
+- **A Published Tournament in Draft** shows the Participant list in Seed order and the **Projected Bracket**, marked "Projected, may change". It updates live when Participants register, drop out, or are added, removed or renamed ([registration spec](registration.md) §8), but not for other setup changes, because setup publishes no events.
 
 ### 7.2 Pool and Stage pages
 
@@ -278,7 +282,7 @@ Events aren't built in v1. These decisions are settled so v1 doesn't get in thei
 
 - An **Event** is a collection of Tournaments, for example a monthly with five or six Tournaments. Many Tournaments stay standalone.
 - **URLs:** standalone Tournaments stay at `/t/{tournament}`. Tournaments in an Event are at `/e/{event}/{tournament}`, with slugs unique within the Event. The Event page is `/e/{event}`.
-- A Tournament can be **moved into or out of an Event only while it's Unpublished**, so no shared link ever moves.
+- A Tournament is in an Event only if it was **created there**, and it never moves out of it.
 - **Registration:** a Player registers once for the Event and picks which Tournaments to enter, becoming one Participant in each, with its own Seed and Entry Name.
 - **Staff:** an Event has Admins who are Admins of every Tournament in it. Each Tournament can also have staff of its own, so one person can run one game without managing the rest.
 - The **scheduling conflict resolver** belongs here: it flags a Player whose Matches in different Tournaments of the same Event would hold each other up.

@@ -8,6 +8,7 @@ import {
   enterParticipants,
   setTournamentStatus,
   setUpSeeded,
+  removeStages,
   setUpTournament,
 } from "./testing/fixtures";
 
@@ -22,8 +23,9 @@ vi.mock("./db", async () => {
 });
 
 describe("setupPage", () => {
-  it("a new Tournament has no Stages or Participants, so it isn't ready", async () => {
+  it("a Tournament with no Stages or Participants isn't ready", async () => {
     const { tournament, admin, organizer, title } = await setUpTournament();
+    await removeStages(tournament.id);
 
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
 
@@ -111,7 +113,6 @@ describe("saveSettingsAction", () => {
 
     const result = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: tournament.slug,
       format: "DOUBLE_ELIMINATION",
     });
 
@@ -119,7 +120,7 @@ describe("saveSettingsAction", () => {
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
     expect(page.format).toBe("DOUBLE_ELIMINATION");
     expect(page.checklist).toMatchObject({ stagesValid: true, blocked: [] });
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
   });
 
   it("a Format that blocks the Stages is refused and the checklist is unchanged", async () => {
@@ -135,7 +136,6 @@ describe("saveSettingsAction", () => {
 
     const result = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: tournament.slug,
       format: "SINGLE_ELIMINATION",
     });
 
@@ -151,7 +151,6 @@ describe("saveSettingsAction", () => {
 
     const renamed = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: tournament.slug,
       slug: `${tournament.slug}-new`,
     });
     expect(renamed).toMatchObject({ ok: true, value: { slug: `${tournament.slug}-new` } });
@@ -165,7 +164,6 @@ describe("saveSettingsAction", () => {
 
     const refused = await saveSettingsAction({
       tournamentId: tournament.id,
-      currentSlug: `${tournament.slug}-new`,
       slug: `${tournament.slug}-again`,
     });
     expect(refused).toMatchObject({
@@ -176,7 +174,7 @@ describe("saveSettingsAction", () => {
 });
 
 describe("setPublishedAction", () => {
-  it("publishes and unpublishes in Draft, and Unpublish is refused once Started", async () => {
+  it("publishes and unpublishes in Draft, and Unpublish also works once Started", async () => {
     const { tournament, admin } = await setUpTournament();
     session.userId = admin.id;
     const set = (published: boolean) =>
@@ -190,10 +188,7 @@ describe("setPublishedAction", () => {
 
     await set(true);
     await setTournamentStatus(tournament.id, "STARTED");
-    expect(await set(false)).toMatchObject({
-      ok: false,
-      error: { kind: "RuleViolationError", rule: "TOURNAMENT_NOT_DRAFT" },
-    });
-    expect(await state()).toBe(true);
+    expect(await set(false)).toMatchObject({ ok: true });
+    expect(await state()).toBe(false);
   });
 });

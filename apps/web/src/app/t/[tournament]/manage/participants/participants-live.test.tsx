@@ -17,11 +17,26 @@ vi.mock("@/components/participant-panel/actions", () => ({
   undoDqPanelAction: vi.fn(),
 }));
 
+const base = {
+  checkIn: { enabled: false, open: false, checkedInCount: 0, participantCount: 2 },
+  admin: true,
+  draft: false,
+  actions: {
+    open: vi.fn(),
+    close: vi.fn(),
+    checkIn: vi.fn(),
+    undo: vi.fn(),
+    removeNotCheckedIn: vi.fn(),
+  },
+};
+
 const before: ParticipantRow[] = [
-  { participantId: "a", entryName: "Alice", seed: 1, dqFromTournament: false },
-  { participantId: "b", entryName: "Bob", seed: 2, dqFromTournament: false },
+  { participantId: "a", entryName: "Alice", seed: 1, dqFromTournament: false, checkedIn: false },
+  { participantId: "b", entryName: "Bob", seed: 2, dqFromTournament: false, checkedIn: false },
 ];
-const after: ParticipantRow[] = [before[0]!, { ...before[1]!, dqFromTournament: true }];
+const after: ParticipantRow[] = [before[0]!, { ...before[1]!, dqFromTournament: true, checkedIn: false }];
+
+const checkedIn: ParticipantRow[] = [{ ...before[0]!, checkedIn: true }, before[1]!];
 
 beforeEach(() => router.refresh.mockReset());
 
@@ -36,7 +51,7 @@ describe("the Participants page on a live page", () => {
             createSocket={() => socket}
           >
             <LiveIndicator />
-            <ParticipantsList rows={rows} tournamentId="t1" slug="weekly" />
+            <ParticipantsList rows={rows} tournamentId="t1" slug="weekly" {...base} />
           </LiveTournament>
         )}
       </LiveReads>,

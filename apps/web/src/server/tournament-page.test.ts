@@ -11,6 +11,7 @@ import {
   playStage,
   setUpSeeded,
   setUpStartedStage,
+  removeStages,
   setUpTournament,
   type StageInput,
 } from "./testing/fixtures";
@@ -20,7 +21,7 @@ import {
   tournamentPageForVisitor,
   type TournamentPage,
 } from "./tournament-page";
-import { publishTournament } from "./tournaments";
+import { editTournamentSettings, publishTournament } from "./tournaments";
 
 const poolsThenTop4: StageInput[] = [
   { name: "Pools", cut: 4, poolCount: 2, defaultFirstTo: 2 },
@@ -158,6 +159,7 @@ describe("tournamentPage", () => {
 
   it("returns no Bracket, and why, when the Stages can't be laid out yet", async () => {
     const { tournament, admin } = await setUpTournament();
+    await removeStages(tournament.id);
     await enterParticipants(tournament.id, 3);
 
     const page = await tournamentPage(db, admin.id, { slug: tournament.slug });
@@ -332,6 +334,34 @@ describe("tournamentPageForVisitor", () => {
       );
       expect(error).toBeInstanceOf(NotFoundError);
     }
+  });
+
+  it("returns the description, or null when there is none", async () => {
+    const { tournament, admin } = await setUpTournament();
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    const read = () => tournamentPageForVisitor(db, signedIn(null).currentUserId, { slug: tournament.slug });
+
+    expect((await read()).description).toBeNull();
+    await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, description: "**Rules**" });
+    expect((await read()).description).toBe("**Rules**");
+    await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, description: "" });
+    expect((await read()).description).toBeNull();
+  });
+
+  it("keeps an Unpublished Tournament's description from anyone who isn't its staff", async () => {
+    const { tournament, admin, outsider } = await setUpTournament();
+    await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, description: "Secret plans" });
+
+    for (const viewer of [null, outsider.id]) {
+      const error = await rejectionOf(
+        tournamentPageForVisitor(db, signedIn(viewer).currentUserId, { slug: tournament.slug }),
+      );
+      expect(error).toBeInstanceOf(NotFoundError);
+    }
+    const page = await tournamentPageForVisitor(db, signedIn(admin.id).currentUserId, {
+      slug: tournament.slug,
+    });
+    expect(page.description).toBe("Secret plans");
   });
 
   it("shows an Unpublished Tournament to its staff", async () => {

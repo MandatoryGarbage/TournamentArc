@@ -33,21 +33,28 @@ const maxCatchUps = 3;
  * an event already received is read again. A Match whose `version` went up between two reads
  * flashes, so a Match a correction cleared flashes too.
  *
- * `page.status` Draft isn't live: a Published Tournament in Draft publishes no events, so nothing
- * connects and no indicator shows.
+ * A Tournament in Draft is live too: Participants registering, dropping, being added or removed and
+ * renamed publish `participants.changed` (registration spec §8), so the Participants screen and the
+ * Projected Bracket follow without a reload. Setup itself still publishes nothing and isn't live.
  */
 export function LiveTournament({
   page,
   children,
   createSocket,
+  liveInDraft = false,
 }: {
   page: LivePageData;
   children: ReactNode;
   /** Tests pass a fake socket. */
   createSocket?: () => LiveSocket;
+  /**
+   * Connects while the Tournament is in Draft too. For the staff Participants screen: Participants and
+   * check-in change in Draft (`participants.changed`), and staff on several devices watch them.
+   */
+  liveInDraft?: boolean;
 }) {
   const router = useRouter();
-  const enabled = page.status !== "DRAFT";
+  const enabled = liveInDraft || page.status !== "DRAFT";
 
   const seen = useRef<MatchVersions>(new Map());
   // Inside `manage` the offline-reporting provider hears the connection, each event and each resync.

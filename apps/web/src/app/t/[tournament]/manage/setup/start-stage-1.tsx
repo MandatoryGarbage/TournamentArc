@@ -20,7 +20,10 @@ export function StartStage1({
   setup,
   action = startFirstStageAction,
 }: {
-  setup: Pick<SetupPage, "tournamentId" | "slug" | "status" | "stages" | "checklist">;
+  setup: Pick<
+    SetupPage,
+    "tournamentId" | "slug" | "eventSlug" | "status" | "stages" | "checklist" | "checkIn"
+  >;
   action?: StartAction;
 }) {
   const router = useRouter();
@@ -30,7 +33,7 @@ export function StartStage1({
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: () => {
       setConfirming(false);
-      router.replace(manageHref(setup.slug, "queue"));
+      router.replace(manageHref(setup, "queue"));
     },
   });
 
@@ -40,6 +43,18 @@ export function StartStage1({
   const { warnings, ready } = setup.checklist;
   const needsAccept = warnings.length > 0;
   const stageName = stage.name;
+  // Check-in warns but never blocks (registration spec §6.3): starting ends it, and sends no one away.
+  const { checkIn } = setup;
+  const checkInWarnings = checkIn.enabled
+    ? [
+        ...(checkIn.open ? ["Check-in is still open. Starting the Stage ends it."] : []),
+        ...(checkIn.notCheckedInCount > 0
+          ? [
+              `${checkIn.notCheckedInCount} ${checkIn.notCheckedInCount === 1 ? "Participant hasn't" : "Participants haven't"} checked in.`,
+            ]
+          : []),
+      ]
+    : [];
   const open = () => {
     setAccepted(false);
     setConfirming(true);
@@ -60,6 +75,13 @@ export function StartStage1({
             Starting {stageName} starts the Tournament and Publishes it. It locks the Participants, Seeds and
             Stages. This can&apos;t be undone.
           </p>
+          {checkInWarnings.length > 0 && (
+            <ul aria-label="Check-in" className="text-sm text-amber-700 dark:text-amber-400">
+              {checkInWarnings.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          )}
           {needsAccept && (
             <div className="flex flex-col gap-1">
               <ul aria-label="Warnings" className="text-sm text-amber-700 dark:text-amber-400">

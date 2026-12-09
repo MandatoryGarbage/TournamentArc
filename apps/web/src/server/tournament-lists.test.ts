@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addStaff } from "./staff";
 import { db } from "./testing/db";
+import { homeTournaments } from "./testing/lists";
 import {
   createStages,
   enterParticipants,
@@ -17,7 +18,9 @@ const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
 /** Other test files write Tournaments to the same database, so look only at these ones. */
 async function homeIds(ids: string[], now?: Date): Promise<string[]> {
-  return (await homeList(db, now)).map((t) => t.tournamentId).filter((id) => ids.includes(id));
+  return homeTournaments(await homeList(db, now))
+    .map((t) => t.tournamentId)
+    .filter((id) => ids.includes(id));
 }
 
 /** A Published Draft Tournament, created at `createdAt` if given. */
@@ -60,11 +63,14 @@ describe("homeList", () => {
     const { tournament, title } = await publishedDraft();
     await enterParticipants(tournament.id, 3);
 
-    const item = (await homeList(db)).find((t) => t.tournamentId === tournament.id);
+    const item = homeTournaments(await homeList(db)).find((t) => t.tournamentId === tournament.id);
     expect(item).toEqual({
+      kind: "tournament",
+      progress: null,
       tournamentId: tournament.id,
       name: "Test Tournament",
       slug: tournament.slug,
+      eventSlug: null,
       title: { titleId: title.id, name: title.name },
       format: "DOUBLE_ELIMINATION",
       status: "DRAFT",
@@ -134,7 +140,7 @@ describe("myTournaments", () => {
     });
     await enterParticipants(unpublished.tournament.id, 2);
 
-    const mine = await myTournaments(db, user.id);
+    const mine = (await myTournaments(db, user.id)).filter((e) => e.kind === "tournament");
     expect(mine.map((t) => [t.tournamentId, t.role, t.published, t.status])).toEqual([
       // Started after the Draft one was created, so it comes first.
       [done.tournament.id, "ORGANIZER", true, "COMPLETED"],
@@ -142,9 +148,13 @@ describe("myTournaments", () => {
       [published.tournament.id, "ADMIN", true, "STARTED"],
     ]);
     expect(mine[1]).toEqual({
+      kind: "tournament",
+      eventName: null,
+      progress: null,
       tournamentId: unpublished.tournament.id,
       name: "Test Tournament",
       slug: unpublished.tournament.slug,
+      eventSlug: null,
       title: { titleId: unpublished.title.id, name: unpublished.title.name },
       format: "DOUBLE_ELIMINATION",
       status: "DRAFT",

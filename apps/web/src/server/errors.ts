@@ -1,5 +1,5 @@
 import type { StageProblem } from "@tournamentarc/bracket-engine";
-import type { Match, Role } from "@tournamentarc/db";
+import type { EventStaffRole, Match, Role } from "@tournamentarc/db";
 
 /**
  * Every error an operation throws on purpose. Anything else is a bug or an infrastructure failure.
@@ -20,6 +20,7 @@ export class InvalidInputError extends OperationError {
 
 export type Entity =
   | "Tournament"
+  | "Event"
   | "Title"
   | "User"
   | "Player"
@@ -60,6 +61,22 @@ export class ForbiddenError extends OperationError {
 }
 
 /**
+ * The acting User doesn't hold the Event role the operation needs in this Event (docs/specs/events.md
+ * §2.5). Also thrown for an Event that doesn't exist, or one that's been deleted, so a User can't tell
+ * which Event ids exist.
+ */
+export class EventForbiddenError extends OperationError {
+  override name = "EventForbiddenError";
+  constructor(readonly required: EventStaffRole) {
+    super(
+      required === "EVENT_ADMIN"
+        ? "Only an Event Admin can do this"
+        : "Only an Event Organizer or Event Admin can do this",
+    );
+  }
+}
+
+/**
  * Optimistic locking (ADR-0001): the Match has changed since the acting User last saw it, so their
  * Call, Uncall, report, DQ or correction (including a Match it confirmed clearing) is rejected instead of being applied to a Match they haven't seen. Most
  * likely another Organizer got there first. The User should reload the Match and decide again.
@@ -82,7 +99,9 @@ export class StaleMatchVersionError extends OperationError {
 export type Rule =
   | "TOURNAMENT_NOT_DRAFT"
   | "TOURNAMENT_NOT_STARTED"
+  | "RESULTS_PAUSED"
   | "LAST_ADMIN"
+  | "LAST_EVENT_ADMIN"
   | "ALREADY_STAFF"
   | "PLAYER_ALREADY_PARTICIPANT"
   | "STAGES_BLOCKED"
@@ -102,8 +121,18 @@ export type Rule =
   | "INVALID_SCORE"
   | "SLUG_TAKEN"
   | "NOT_SITE_ADMIN"
+  | "CREATION_LIMIT_REACHED"
   | "TITLE_EXISTS"
-  | "TOURNAMENT_PUBLISHED";
+  | "TOURNAMENT_PUBLISHED"
+  | "EVENT_PUBLISHED"
+  | "EVENT_NOT_PUBLISHED"
+  | "CHECK_IN_OFF"
+  | "CHECK_IN_CLOSED"
+  | "CHECK_IN_STILL_OPEN"
+  | "CHECK_IN_OPEN"
+  | "TOURNAMENT_NOT_STANDALONE"
+  | "TOURNAMENT_NOT_PUBLISHED"
+  | "REGISTRATION_CLOSED";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";
@@ -161,16 +190,25 @@ export class StageWarningsNotAcceptedError extends RuleViolationError {
 }
 
 /**
- * Another Tournament already has the slug (ui-core spec §4). `suggestion` is a free slug like it,
- * such as `weekly-2` for `weekly`, for the Admin to take or change.
+ * Another Tournament (ui-core spec §4), or another Event (events spec §2.1) when `entity` says so,
+ * already has the slug. `suggestion` is a free slug like it, such as `weekly-2` for `weekly`, for the
+ * Admin to take or change.
  */
 export class SlugTakenError extends RuleViolationError {
   override name = "SlugTakenError";
   constructor(
     readonly slug: string,
     readonly suggestion: string,
+    readonly entity: "Tournament" | "Event" = "Tournament",
+    /** The slug is a route of the Event's own (`manage`), not another Tournament's. */
+    readonly reserved = false,
   ) {
-    super("SLUG_TAKEN", `Another Tournament already has the slug "${slug}". Try "${suggestion}".`);
+    super(
+      "SLUG_TAKEN",
+      reserved
+        ? `The slug "${slug}" is reserved. Try "${suggestion}".`
+        : `Another ${entity} already has the slug "${slug}". Try "${suggestion}".`,
+    );
   }
 }
 

@@ -32,17 +32,59 @@ describe("CreateTournamentForm", () => {
     expect(slug).toHaveValue("my-own");
   });
 
-  it("hides Grand Finals Reset for Single Elimination and shows it, on, for Double Elimination", async () => {
+  it("starts on Double Elimination with Grand Finals Reset on, and hides the Reset for Single Elimination", async () => {
     const { user } = renderWithTheme(
       <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
     );
-    expect(screen.queryByLabelText("Grand Finals Reset")).not.toBeInTheDocument();
-
-    await user.selectOptions(screen.getByLabelText("Format"), "DOUBLE_ELIMINATION");
+    const format = screen.getByLabelText("Format");
+    expect(format).toHaveValue("DOUBLE_ELIMINATION");
+    expect(
+      within(format)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Double Elimination", "Single Elimination"]);
     expect(screen.getByLabelText("Grand Finals Reset")).toBeChecked();
 
-    await user.selectOptions(screen.getByLabelText("Format"), "SINGLE_ELIMINATION");
+    await user.selectOptions(format, "SINGLE_ELIMINATION");
     expect(screen.queryByLabelText("Grand Finals Reset")).not.toBeInTheDocument();
+
+    await user.selectOptions(format, "DOUBLE_ELIMINATION");
+    expect(screen.getByLabelText("Grand Finals Reset")).toBeChecked();
+  });
+
+  it("creates a Single Elimination Tournament when that is picked", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Weekly 12");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.selectOptions(screen.getByLabelText("Format"), "SINGLE_ELIMINATION");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+
+    expect(action).toHaveBeenCalledWith({
+      name: "Weekly 12",
+      slug: "weekly-12",
+      titleId: "t2",
+      format: "SINGLE_ELIMINATION",
+      grandFinalsReset: true,
+    });
+  });
+
+  it("sends the description from the Markdown field, and leaves it out when empty", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Weekly 12");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenLastCalledWith(expect.not.objectContaining({ description: expect.anything() }));
+
+    await user.type(screen.getByLabelText("Description (optional)"), "Bring a setup.");
+    expect(screen.getByRole("tab", { name: "Preview" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ description: "Bring a setup." }));
   });
 
   it("creates the Tournament and opens its staff area", async () => {
@@ -57,7 +99,6 @@ describe("CreateTournamentForm", () => {
 
     await user.type(screen.getByLabelText("Name"), "Weekly 12");
     await user.type(screen.getByLabelText("Title"), "Tekken 8");
-    await user.selectOptions(screen.getByLabelText("Format"), "DOUBLE_ELIMINATION");
     await user.click(screen.getByLabelText("Grand Finals Reset"));
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
 

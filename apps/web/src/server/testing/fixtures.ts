@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   BracketSide,
+  Event,
   Format,
   Participant,
   Player,
@@ -12,6 +13,7 @@ import type {
 import type { MatchState } from "@tournamentarc/bracket-engine";
 import { RESERVED_STAGE_SLUGS, uniqueSlugs } from "@tournamentarc/shared";
 import { loadBracket, positionKey } from "../bracket-state";
+import { createEvent } from "../events";
 import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";
 import { defineStages } from "../stages";
@@ -45,8 +47,13 @@ export interface TournamentSetup {
   outsider: User;
 }
 
-/** A Draft Tournament with one Admin and one Organizer. */
-export async function setUpTournament(options: { format?: Format } = {}): Promise<TournamentSetup> {
+/**
+ * A Draft Tournament with one Admin and one Organizer. With `eventId`, it's put in that Event by
+ * writing the column directly (the operations that move Tournaments into Events are a separate issue).
+ */
+export async function setUpTournament(
+  options: { format?: Format; eventId?: string } = {},
+): Promise<TournamentSetup> {
   const [admin, organizer, outsider, title] = await Promise.all([
     createUser("Admin"),
     createUser("Organizer"),
@@ -60,6 +67,10 @@ export async function setUpTournament(options: { format?: Format } = {}): Promis
     format: options.format ?? "DOUBLE_ELIMINATION",
   });
   await addStaff(db, admin.id, { tournamentId: tournament.id, userId: organizer.id, role: "ORGANIZER" });
+  if (options.eventId) {
+    await db.tournament.update({ where: { id: tournament.id }, data: { eventId: options.eventId } });
+    tournament.eventId = options.eventId;
+  }
   return { tournament, title, admin, organizer, outsider };
 }
 
@@ -97,6 +108,36 @@ export async function setUpSeeded(options: { format: Format; count: number; stag
   return { ...setup, participants, stageIds: stages.map((s) => s.id) };
 }
 
+export interface EventSetup {
+  event: Event;
+  /** Created the Event, so it's an Event Admin. */
+  admin: User;
+  /** A User with no role in the Event. */
+  outsider: User;
+}
+
+/** An Unpublished Event with one Event Admin, its creator, and no Tournaments. */
+export async function setUpEvent(): Promise<EventSetup> {
+  const [admin, outsider] = await Promise.all([createUser("Event Admin"), createUser("Outsider")]);
+  const event = await createEvent(db, admin.id, {
+    name: "Test Event",
+    slug: `test-event-${randomUUID()}`,
+    startDate: "2027-03-13",
+    endDate: "2027-03-14",
+    location: "Test Hall",
+  });
+  return { event, admin, outsider };
+}
+
+/** Gives a User an Event role directly, without an invite. */
+export async function giveEventRole(
+  eventId: string,
+  userId: string,
+  role: "EVENT_ADMIN" | "EVENT_ORGANIZER",
+): Promise<void> {
+  await db.eventRole.create({ data: { eventId, userId, role } });
+}
+
 /** `side round.position: A v B (status)`, with Participants by Entry Name, in Bracket order. */
 export async function describeMatches(tournamentId: string, poolIds?: string[]): Promise<string[]> {
   const matches = await db.match.findMany({
@@ -124,9 +165,16 @@ export async function createStages(
     "stage",
     RESERVED_STAGE_SLUGS,
   );
+  // Replaces the default "Bracket" Stage a new Tournament starts with.
+  await db.stage.deleteMany({ where: { tournamentId } });
   await db.stage.createMany({
     data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1, slug: slugs[i]! })),
   });
+}
+
+/** Removes every Stage, including the default "Bracket" one, for tests of a Tournament with none. */
+export async function removeStages(tournamentId: string): Promise<void> {
+  await db.stage.deleteMany({ where: { tournamentId } });
 }
 
 /**

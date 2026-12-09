@@ -3,7 +3,9 @@ import { LiveIndicator } from "@/components/live/live-indicator";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
 import type { StagePage } from "@/server/stage-page";
-import { PoolGrid, poolHref, poolName } from "../pool-grid";
+import { eventHref } from "@/lib/manage/event-sections";
+import { poolHref, stageHref, tournamentHref } from "@/lib/tournament-paths";
+import { PoolGrid, poolName } from "../pool-grid";
 import { statusNames } from "../tournament-view";
 
 // The Stage page and the Pool page (ui-core spec §7.2) from the Stage page read. Plain data in, so
@@ -17,13 +19,21 @@ function Heading({ view }: { view: StagePage }) {
         aria-label="Breadcrumb"
         className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground"
       >
-        <Link href={`/t/${page.slug}`} className="hover:underline">
+        {page.eventSlug && (
+          <>
+            <Link href={eventHref(page.eventSlug)} className="hover:underline">
+              {page.eventName}
+            </Link>
+            <span aria-hidden>/</span>
+          </>
+        )}
+        <Link href={tournamentHref(page)} className="hover:underline">
           {page.name}
         </Link>
         {pool && (
           <>
             <span aria-hidden>/</span>
-            <Link href={`/t/${page.slug}/${stage.slug}`} className="hover:underline">
+            <Link href={stageHref(page, stage.slug)} className="hover:underline">
               {stage.name}
             </Link>
           </>
@@ -101,7 +111,7 @@ export function PoolView({ view }: { view: StagePage }) {
             .map((p) => (
               <Link
                 key={p.poolId}
-                href={poolHref(page.slug, stage, p)}
+                href={poolHref(page, stage.slug, p)}
                 className="rounded-md border px-2.5 py-1 hover:bg-accent"
               >
                 {poolName(p)}

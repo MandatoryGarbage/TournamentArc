@@ -4,6 +4,7 @@ import { renderWithTheme } from "@/test/render";
 import type { ReadinessChecklist, SetupPage } from "@/server/setup-page";
 import { PublishControl } from "./publish-control";
 import { ReadinessChecklistView } from "./readiness-checklist";
+import { RegistrationControl } from "./registration-control";
 import { SettingsSection } from "./settings-section";
 
 const replace = vi.fn();
@@ -25,6 +26,8 @@ const setup: SetupPage = {
   tournamentId: "t1",
   name: "Weekly 12",
   slug: "weekly-12",
+  description: null,
+  eventSlug: null,
   title: { titleId: "title2", name: "Tekken 8" },
   titles: [
     { titleId: "title1", name: "Street Fighter 6" },
@@ -37,9 +40,13 @@ const setup: SetupPage = {
   rounds: [],
   status: "DRAFT",
   published: false,
+  checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
+  registrationOpen: false,
   participants: [],
   stages: [],
   staff: [],
+  event: null,
+  eventStaff: [],
   checklist,
 };
 
@@ -105,22 +112,148 @@ describe("PublishControl", () => {
 
   it("publishes an Unpublished Tournament", async () => {
     const act = action();
-    const { user } = renderWithTheme(<PublishControl {...props} published={false} draft action={act} />);
+    const { user } = renderWithTheme(
+      <PublishControl {...props} published={false} status="DRAFT" action={act} />,
+    );
     await user.click(screen.getByRole("button", { name: "Publish" }));
     expect(act).toHaveBeenCalledWith({ ...props, published: true });
   });
 
-  it("offers Unpublish while Published in Draft", async () => {
+  it("publishes an Unpublished Tournament in progress without a dialog", async () => {
     const act = action();
-    const { user } = renderWithTheme(<PublishControl {...props} published draft action={act} />);
+    const { user } = renderWithTheme(
+      <PublishControl {...props} published={false} status="STARTED" action={act} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: true });
+  });
+
+  it("unpublishes a Draft Tournament at once", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published status="DRAFT" action={act} />);
     await user.click(screen.getByRole("button", { name: "Unpublish" }));
     expect(act).toHaveBeenCalledWith({ ...props, published: false });
   });
 
-  it("has no Unpublish once the Tournament has started", () => {
-    renderWithTheme(<PublishControl {...props} published draft={false} action={action()} />);
-    expect(screen.getByText("Published")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Unpublish" })).not.toBeInTheDocument();
+  it("warns before unpublishing a Tournament in progress, and only then does it", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published status="STARTED" action={act} />);
+
+    await user.click(screen.getByRole("button", { name: "Unpublish" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Unpublish a Tournament in progress?" });
+    expect(dialog).toHaveTextContent(/hide|disappears from the public/i);
+    expect(dialog).toHaveTextContent(/Results are paused until you Publish it again/);
+    expect(act).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Unpublish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: false });
+  });
+
+  it("warns before unpublishing a Completed Tournament, and can be cancelled", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<PublishControl {...props} published status="COMPLETED" action={act} />);
+
+    await user.click(screen.getByRole("button", { name: "Unpublish" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unpublish this Tournament?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it("has no Publish button while its Event is Unpublished, and says it's Published with the Event", () => {
+    renderWithTheme(
+      <PublishControl
+        {...props}
+        published={false}
+        status="DRAFT"
+        event={{ published: false }}
+        action={action()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Published when an Event Admin Publishes the Event/)).toBeInTheDocument();
+  });
+
+  it("can be Published on its own in a Published Event", async () => {
+    const act = action();
+    const { user } = renderWithTheme(
+      <PublishControl {...props} published={false} status="DRAFT" event={{ published: true }} action={act} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: true });
+  });
+
+  it("can still be Unpublished in an Unpublished Event", () => {
+    renderWithTheme(
+      <PublishControl {...props} published status="DRAFT" event={{ published: false }} action={action()} />,
+    );
+    expect(screen.getByRole("button", { name: "Unpublish" })).toBeInTheDocument();
+  });
+});
+
+describe("RegistrationControl", () => {
+  const action = () =>
+    vi.fn(async (input: { open: boolean }) => ({
+      ok: true as const,
+      value: { registrationOpen: input.open },
+    }));
+  const props = { tournamentId: "t1" };
+
+  it("is closed by default, and opens once Published in Draft", async () => {
+    const act = action();
+    const { user } = renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft action={act} />,
+    );
+    expect(screen.getByText("Registration closed")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open registration" }));
+    expect(act).toHaveBeenCalledWith({ tournamentId: "t1", open: true });
+  });
+
+  it("closes again while open", async () => {
+    const act = action();
+    const { user } = renderWithTheme(<RegistrationControl {...props} open published draft action={act} />);
+    expect(screen.getByText("Registration open")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close registration" }));
+    expect(act).toHaveBeenCalledWith({ tournamentId: "t1", open: false });
+  });
+
+  it("can't be opened while Unpublished, and says to publish first", () => {
+    renderWithTheme(
+      <RegistrationControl {...props} open={false} published={false} draft action={action()} />,
+    );
+    expect(screen.queryByRole("button", { name: "Open registration" })).not.toBeInTheDocument();
+    expect(screen.getByText("Publish the Tournament to open it.")).toBeVisible();
+  });
+
+  it("is closed for good once the Tournament has started", () => {
+    renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft={false} action={action()} />,
+    );
+    expect(screen.queryByRole("button", { name: /registration/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Closed for good: the Tournament has started.")).toBeVisible();
+  });
+
+  it("can't be opened while check-in is open, and says why", () => {
+    renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft checkInOpen action={action()} />,
+    );
+    expect(screen.queryByRole("button", { name: "Open registration" })).not.toBeInTheDocument();
+    expect(screen.getByText("Closed while check-in is open.")).toBeVisible();
+  });
+
+  it("drops a saved status that something else has since overtaken", async () => {
+    const act = action();
+    const { user, rerender } = renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft action={act} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Open registration" }));
+    rerender(<RegistrationControl {...props} open published draft action={act} />);
+    expect(await screen.findByText("Registration is open")).toBeVisible();
+
+    // Opening check-in closed it.
+    rerender(<RegistrationControl {...props} open={false} published draft checkInOpen action={act} />);
+    expect(screen.queryByText("Registration is open")).not.toBeInTheDocument();
   });
 });
 
@@ -138,11 +271,41 @@ describe("SettingsSection", () => {
 
     expect(action).toHaveBeenCalledWith({
       tournamentId: "t1",
-      currentSlug: "weekly-12",
       name: "Weekly 13",
       format: "SINGLE_ELIMINATION",
     });
     expect(screen.getByRole("status")).toHaveTextContent("Settings saved");
+  });
+
+  it("saves a description alone", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />);
+    await user.type(screen.getByLabelText("Description (optional)"), "Rules: **first to 2**");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "Rules: **first to 2**" });
+  });
+
+  it("clears the description by emptying the field", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(
+      <SettingsSection setup={{ ...setup, description: "Old text" }} action={action} />,
+    );
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Old text");
+    await user.clear(screen.getByLabelText("Description (optional)"));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "" });
+  });
+
+  it("keeps the description editable once the Tournament has started and is Published", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(
+      <SettingsSection setup={{ ...setup, status: "STARTED", published: true }} action={action} />,
+    );
+    const field = screen.getByLabelText("Description (optional)");
+    expect(field).toBeEnabled();
+    await user.type(field, "Stream info");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "Stream info" });
   });
 
   it("moves to the new address after the slug changes", async () => {
@@ -158,6 +321,15 @@ describe("SettingsSection", () => {
     renderWithTheme(<SettingsSection setup={{ ...setup, published: true }} action={saved()} />);
     expect(screen.getByLabelText("Slug")).toBeDisabled();
     expect(screen.getByLabelText("Name")).toBeEnabled();
+  });
+
+  it("says why the slug is locked once an Unpublished Tournament has started", () => {
+    renderWithTheme(
+      <SettingsSection setup={{ ...setup, status: "STARTED", published: false }} action={saved()} />,
+    );
+    expect(screen.getByLabelText("Slug")).toBeDisabled();
+    expect(screen.getByText(/It's locked now the Tournament has started\./)).toBeInTheDocument();
+    expect(screen.queryByText(/until you publish/)).not.toBeInTheDocument();
   });
 
   it("is locked once the Tournament has started", () => {
@@ -181,7 +353,6 @@ describe("SettingsSection", () => {
 
     expect(action).toHaveBeenCalledWith({
       tournamentId: "t1",
-      currentSlug: "weekly-12",
       nameRoundsFrom: "TOP_16",
     });
   });
@@ -194,6 +365,7 @@ describe("SettingsSection", () => {
         rule: "SLUG_TAKEN" as const,
         slug: "weekly",
         suggestion: "weekly-2",
+        entity: "Tournament" as const,
       },
     }));
     const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />, {

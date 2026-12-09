@@ -35,6 +35,9 @@ const examples: errors.OperationError[] = [
   new errors.StaffInviteUnusableError("EXPIRED"),
   new errors.StaffInviteUnusableError("REVOKED"),
   new errors.TitleExistsError({ id: "t1", name: "Tekken 8" }),
+  new errors.EventForbiddenError("EVENT_ADMIN"),
+  new errors.EventForbiddenError("EVENT_ORGANIZER"),
+  new errors.SlugTakenError("fgc-monthly", "fgc-monthly-2", "Event"),
 ];
 
 function isOperationErrorClass(
@@ -78,6 +81,9 @@ describe("OperationError messages", () => {
       "This invite has expired. Ask an Admin for a new one.",
       "This invite was revoked. Ask an Admin for a new one.",
       '"Tekken 8" already exists as a Title. Pick it from the list instead.',
+      "Only an Event Admin of this Event can do this.",
+      "Only an Event Organizer or Event Admin of this Event can do this.",
+      'Another Event already uses "fgc-monthly". Try "fgc-monthly-2" or pick another.',
     ]);
   });
 
@@ -96,6 +102,7 @@ describe("OperationError messages", () => {
       rule: "SLUG_TAKEN",
       slug: "weekly",
       suggestion: "weekly-2",
+      entity: "Tournament",
     });
     expect(toOperationFailure(examples[11]!)).toEqual({ kind: "StaffInviteUnusableError", reason: "USED" });
   });

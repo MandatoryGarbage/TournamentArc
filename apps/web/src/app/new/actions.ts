@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateEventPages } from "@/server/revalidate-tournament";
 import type { CreateTitleInput, CreateTournamentInput } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
@@ -13,7 +13,7 @@ export async function createTournamentAction(input: CreateTournamentInput) {
   return runOperation(async () => {
     const user = await requireUser();
     const tournament = await createTournament(getDb(), user.id, input);
-    revalidatePath("/");
+    revalidateEventPages();
     return { slug: tournament.slug };
   });
 }

@@ -76,6 +76,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* An Event's Branding (events spec §2.2): EventBranding sets --event-*; elsewhere they fall back to the default theme. */
+  --color-event-main: var(--event-main, var(--primary));
+  --color-event-main-foreground: var(--event-main-foreground, var(--primary-foreground));
+  --color-event-accent: var(--event-accent, var(--foreground));
+  --color-event-accent-foreground: var(--event-accent-foreground, var(--background));
 }
 
 @layer base {
@@ -138,5 +143,12 @@
 @media (prefers-reduced-motion: reduce) {
   .queue-slide-in {
     animation: none;
+  }
+}
+
+/* On a phone, a Tournament's staff pages in an Event keep a bar under the site header (manage-event-links.tsx): anchors land below both. */
+@media (width < 48rem) {
+  html:has([data-sticky-event-bar]) {
+    scroll-padding-top: 7rem;
   }
 }

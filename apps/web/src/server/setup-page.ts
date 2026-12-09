@@ -5,7 +5,14 @@ import {
   roundName,
   type StageProblem,
 } from "@tournamentarc/bracket-engine";
-import type { Format, NameRoundsFrom, Role, TournamentStatus } from "@tournamentarc/db";
+import {
+  inSequence,
+  type EventStaffRole,
+  type Format,
+  type NameRoundsFrom,
+  type Role,
+  type TournamentStatus,
+} from "@tournamentarc/db";
 import {
   activeRoundNames,
   roundNamingThreshold,
@@ -47,6 +54,12 @@ export interface SetupParticipant {
   seed: number | null;
 }
 
+export interface SetupEventStaff {
+  userId: string;
+  name: string;
+  role: EventStaffRole;
+}
+
 export interface SetupStaff {
   userId: string;
   name: string;
@@ -73,10 +86,26 @@ export interface ReadinessChecklist {
   ready: boolean;
 }
 
+/**
+ * Check-in as the dashboard shows it (registration spec §6). Starting Stage 1 warns when it's `open`, or
+ * when `notCheckedInCount` is above 0, and never blocks.
+ */
+export interface SetupCheckIn {
+  enabled: boolean;
+  open: boolean;
+  checkedInCount: number;
+  /** The Participants who haven't checked in. 0 when check-in is off. */
+  notCheckedInCount: number;
+}
+
 export interface SetupPage {
   tournamentId: string;
   name: string;
   slug: string;
+  /** Markdown, or `null` when there is none. */
+  description: string | null;
+  /** The Event it's in, or `null` for a standalone Tournament. */
+  eventSlug: string | null;
   title: { titleId: string; name: string };
   /** The fixed list of Titles, for the Settings picker. */
   titles: { titleId: string; name: string }[];
@@ -89,9 +118,19 @@ export interface SetupPage {
   rounds: SetupRound[];
   status: TournamentStatus;
   published: boolean;
+  checkIn: SetupCheckIn;
+
+  /** Registration is open (registration spec §3.1). Only a standalone Tournament has the toggle. */
+  registrationOpen: boolean;
   participants: SetupParticipant[];
   stages: SetupStage[];
   staff: SetupStaff[];
+  /**
+   * The Event the Tournament is in, if any. Its Event staff count as staff here (events spec §3). While
+   * it's Unpublished the Tournament can't be Published on its own: it's Published with its Event.
+   */
+  event: { name: string; slug: string; published: boolean } | null;
+  eventStaff: SetupEventStaff[];
   checklist: ReadinessChecklist;
 }
 
@@ -106,26 +145,51 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
 
-    const [tournament, titles, participants, stages, roles, stored] = await Promise.all([
-      tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, include: { title: true } }),
-      tx.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
-      tx.participant.findMany({
-        where: { tournamentId },
-        select: { id: true, playerId: true, entryName: true, seed: true },
-      }),
-      tx.stage.findMany({
-        where: { tournamentId },
-        orderBy: { position: "asc" },
-        include: { firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } } },
-      }),
-      tx.tournamentRole.findMany({
-        where: { tournamentId },
-        select: { userId: true, role: true, user: { select: { name: true } } },
-        orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
-      }),
-      storedStages(tx, tournamentId),
-    ]);
+    const [tournament, titles, participants, stages, roles, stored] = await inSequence(
+      () =>
+        tx.tournament.findUniqueOrThrow({
+          // "join": one query; sibling relations are otherwise loaded at once, which a transaction's one connection can't take.
+          relationLoadStrategy: "join",
+          where: { id: tournamentId },
+          include: {
+            title: true,
+            event: {
+              select: {
+                name: true,
+                slug: true,
+                published: true,
+                deletedAt: true,
+                roles: {
+                  select: { userId: true, role: true, user: { select: { name: true } } },
+                  orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+                },
+              },
+            },
+          },
+        }),
+      () =>
+        tx.title.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
+      () =>
+        tx.participant.findMany({
+          where: { tournamentId },
+          select: { id: true, playerId: true, entryName: true, seed: true, checkedInAt: true },
+        }),
+      () =>
+        tx.stage.findMany({
+          where: { tournamentId },
+          orderBy: { position: "asc" },
+          include: { firstToOverrides: { select: { top: true, firstTo: true }, orderBy: { top: "asc" } } },
+        }),
+      () =>
+        tx.tournamentRole.findMany({
+          where: { tournamentId },
+          select: { userId: true, role: true, user: { select: { name: true } } },
+          orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+        }),
+      () => storedStages(tx, tournamentId),
+    );
 
+    const event = tournament.event && !tournament.event.deletedAt ? tournament.event : null;
     const participantCount = participants.length;
     const engineFormat = toEngineFormat(tournament.format);
     const size = bracketSize(Math.max(2, participantCount));
@@ -149,6 +213,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       tournamentId,
       name: tournament.name,
       slug: tournament.slug,
+      description: tournament.description,
+      eventSlug: tournament.event?.slug ?? null,
       title: { titleId: tournament.title.id, name: tournament.title.name },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
       format: tournament.format,
@@ -158,6 +224,16 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       rounds: setupRounds(engineFormat, size, tournament.nameRoundsFrom, tournament.grandFinalsReset),
       status: tournament.status,
       published: tournament.published,
+      checkIn: {
+        enabled: tournament.checkInEnabled,
+        open: tournament.checkInOpen,
+        checkedInCount: participants.filter((p) => p.checkedInAt !== null).length,
+        notCheckedInCount: tournament.checkInEnabled
+          ? participants.filter((p) => p.checkedInAt === null).length
+          : 0,
+      },
+
+      registrationOpen: tournament.registrationOpen,
       participants: participants
         .map((p) => ({ participantId: p.id, playerId: p.playerId, entryName: p.entryName, seed: p.seed }))
         .sort(
@@ -174,6 +250,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         firstToOverrides: s.firstToOverrides,
       })),
       staff: roles.map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
+      event: event && { name: event.name, slug: event.slug, published: event.published },
+      eventStaff: (event?.roles ?? []).map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
       checklist: {
         participantCount,
         seededCount,

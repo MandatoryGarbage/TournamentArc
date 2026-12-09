@@ -1,5 +1,4 @@
-import { revalidatePath } from "next/cache";
-import { manageHref } from "@/lib/manage/sections";
+import { revalidateManage } from "@/server/revalidate-tournament";
 
 /**
  * Call this from a setup Server Action after a save. It re-renders the dashboard on the server, so
@@ -7,9 +6,9 @@ import { manageHref } from "@/lib/manage/sections";
  * Stage checks, and every section receives the saved state as new props. No client code is needed.
  *
  * It revalidates the whole `/manage` layout, so the staff header (the Tournament's name) updates
- * too. Pass the slug the page is currently at; after a slug change, pass the old one as well as
- * navigating to the new one.
+ * too, at `/t/…` and `/e/…/…` alike (see revalidate-tournament.ts), and so does a page at a slug
+ * the Tournament has just changed from.
  */
-export function revalidateSetup(slug: string): void {
-  revalidatePath(manageHref(slug), "layout");
+export function revalidateSetup(): void {
+  revalidateManage();
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateManage } from "@/server/revalidate-tournament";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
@@ -17,7 +17,7 @@ interface MatchInput {
   version: number;
 }
 
-const refresh = (slug: string) => revalidatePath(`/t/${slug}/manage`, "layout");
+const refresh = revalidateManage;
 
 export async function loadMatchPanelAction(input: { tournamentId: string; matchId: string }) {
   return runOperation(async () => matchPanel(getDb(), (await requireUser()).id, input));
@@ -26,14 +26,14 @@ export async function loadMatchPanelAction(input: { tournamentId: string; matchI
 export async function callMatchPanelAction({ slug, ...input }: MatchInput) {
   return runOperation(async () => {
     await callMatch(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }
 
 export async function uncallMatchPanelAction({ slug, ...input }: MatchInput) {
   return runOperation(async () => {
     await uncallMatch(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }
 
@@ -43,13 +43,13 @@ export async function reportResultPanelAction({
 }: MatchInput & { scoreA: number; scoreB: number }) {
   return runOperation(async () => {
     await reportResult(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }
 
 export async function dqInMatchPanelAction({ slug, ...input }: MatchInput & { dqParticipantId: string }) {
   return runOperation(async () => {
     await dqInMatch(getDb(), (await requireUser()).id, input);
-    refresh(slug);
+    refresh();
   });
 }

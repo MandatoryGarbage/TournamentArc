@@ -9,6 +9,7 @@ import {
   createTitle,
   createUser,
   enterParticipants,
+  removeStages,
   setTournamentStatus,
   setUpTournament,
 } from "./testing/fixtures";
@@ -40,6 +41,71 @@ describe("createTournament", () => {
     expect(roles).toEqual([expect.objectContaining({ userId: user.id, role: "ADMIN" })]);
   });
 
+  describe("default Stage", () => {
+    async function stagesOf(tournamentId: string) {
+      return db.stage.findMany({ where: { tournamentId }, include: { pools: true } });
+    }
+
+    it("starts a Tournament with one Draft Stage named Bracket, one Pool, no Cut, First To 2", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      const tournament = await createTournament(db, user.id, {
+        name: "Weekly",
+        titleId: title.id,
+        format: "DOUBLE_ELIMINATION",
+      });
+
+      expect(await stagesOf(tournament.id)).toEqual([
+        expect.objectContaining({
+          position: 1,
+          name: "Bracket",
+          slug: "bracket",
+          cut: null,
+          poolCount: 1,
+          defaultFirstTo: 2,
+          status: "DRAFT",
+          pools: [expect.objectContaining({ number: 1 })],
+        }),
+      ]);
+    });
+
+    it("takes First To from the Title's default", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      await db.title.update({ where: { id: title.id }, data: { defaultFirstTo: 3 } });
+      const tournament = await createTournament(db, user.id, {
+        name: "Weekly",
+        titleId: title.id,
+        format: "DOUBLE_ELIMINATION",
+      });
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 3 });
+    });
+
+    it("follows a Title change in Draft until the Admin changes First To by hand", async () => {
+      const { tournament, admin } = await setUpTournament();
+      const three = await createTitle();
+      await db.title.update({ where: { id: three.id }, data: { defaultFirstTo: 3 } });
+
+      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: three.id });
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 3 });
+
+      await db.stage.updateMany({ where: { tournamentId: tournament.id }, data: { defaultFirstTo: 4 } });
+      const two = await createTitle();
+      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: two.id });
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 4 });
+    });
+
+    it("never changes once the Tournament has started", async () => {
+      const { tournament, admin } = await setUpTournament();
+      const three = await createTitle();
+      await db.title.update({ where: { id: three.id }, data: { defaultFirstTo: 3 } });
+      await setTournamentStatus(tournament.id, "STARTED");
+
+      await expect(
+        editTournamentSettings(db, admin.id, { tournamentId: tournament.id, titleId: three.id }),
+      ).rejects.toThrow();
+      expect((await stagesOf(tournament.id))[0]).toMatchObject({ defaultFirstTo: 2 });
+    });
+  });
+
   it("can turn Grand Finals Reset off", async () => {
     const [user, title] = await Promise.all([createUser(), createTitle()]);
     const tournament = await createTournament(db, user.id, {
@@ -49,6 +115,37 @@ describe("createTournament", () => {
       grandFinalsReset: false,
     });
     expect(tournament.grandFinalsReset).toBe(false);
+  });
+
+  describe("description", () => {
+    it("is stored trimmed, and is null when it isn't given or is blank", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      const make = (extra: { description?: string }) =>
+        createTournament(db, user.id, {
+          name: "Weekly",
+          titleId: title.id,
+          format: "DOUBLE_ELIMINATION",
+          ...extra,
+        });
+
+      expect((await make({ description: "  **Bring** a setup.  " })).description).toBe("**Bring** a setup.");
+      expect((await make({})).description).toBeNull();
+      expect((await make({ description: "   " })).description).toBeNull();
+    });
+
+    it("can be as long as an Event's, and no longer", async () => {
+      const [user, title] = await Promise.all([createUser(), createTitle()]);
+      const make = (description: string) =>
+        createTournament(db, user.id, {
+          name: "Weekly",
+          titleId: title.id,
+          format: "DOUBLE_ELIMINATION",
+          description,
+        });
+
+      expect((await make("a".repeat(5000))).description).toHaveLength(5000);
+      await expect(make("a".repeat(5001))).rejects.toThrow(InvalidInputError);
+    });
   });
 
   it("rejects an unknown Title or User", async () => {
@@ -194,6 +291,7 @@ describe("editTournamentSettings", () => {
 
     it("doesn't run them before any Stages are defined", async () => {
       const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
+      await removeStages(tournament.id);
       const { stageCheck } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
         format: "SINGLE_ELIMINATION",
@@ -223,6 +321,62 @@ describe("editTournamentSettings", () => {
       editTournamentSettings(db, admin.id, { tournamentId: tournament.id, format: "SINGLE_ELIMINATION" }),
       "TOURNAMENT_NOT_DRAFT",
     );
+  });
+
+  describe("description", () => {
+    const edit = (userId: string, tournamentId: string, description: string | null) =>
+      editTournamentSettings(db, userId, { tournamentId, description });
+
+    it("is added, edited and cleared, trimmed, leaving the other settings alone", async () => {
+      const { tournament, admin } = await setUpTournament();
+
+      const added = await edit(admin.id, tournament.id, "  # Rules\n\nFirst to 2.  ");
+      expect(added.tournament).toMatchObject({
+        description: "# Rules\n\nFirst to 2.",
+        name: tournament.name,
+      });
+      expect((await edit(admin.id, tournament.id, "Updated")).tournament.description).toBe("Updated");
+      expect((await edit(admin.id, tournament.id, "")).tournament.description).toBeNull();
+
+      await edit(admin.id, tournament.id, "Again");
+      expect((await edit(admin.id, tournament.id, null)).tournament.description).toBeNull();
+    });
+
+    it("is left alone when not given", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await edit(admin.id, tournament.id, "Keep me");
+      const { tournament: edited } = await editTournamentSettings(db, admin.id, {
+        tournamentId: tournament.id,
+        name: "Renamed",
+      });
+      expect(edited.description).toBe("Keep me");
+    });
+
+    it("can be changed once the Tournament has started and is Published, unlike the other settings", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await publishTournament(db, admin.id, { tournamentId: tournament.id });
+      await setTournamentStatus(tournament.id, "STARTED");
+
+      expect((await edit(admin.id, tournament.id, "Stream: twitch.tv/x")).tournament.description).toBe(
+        "Stream: twitch.tv/x",
+      );
+      await expectRuleViolation(
+        editTournamentSettings(db, admin.id, { tournamentId: tournament.id, name: "Nope", description: "x" }),
+        "TOURNAMENT_NOT_DRAFT",
+      );
+    });
+
+    it("is for Admins only", async () => {
+      const { tournament, organizer, outsider } = await setUpTournament();
+      for (const user of [organizer, outsider]) {
+        await expect(edit(user.id, tournament.id, "Hijacked")).rejects.toThrow(ForbiddenError);
+      }
+    });
+
+    it("is refused past the maximum length", async () => {
+      const { tournament, admin } = await setUpTournament();
+      await expect(edit(admin.id, tournament.id, "a".repeat(5001))).rejects.toThrow(InvalidInputError);
+    });
   });
 
   describe("custom Round names", () => {
@@ -438,18 +592,39 @@ describe("publishTournament and unpublishTournament", () => {
     expect(await publishedOf(tournament.id)).toBe(true);
   });
 
-  it("rejects unpublishing a Tournament that has left Draft", async () => {
-    for (const status of ["STARTED", "COMPLETED"] as const) {
+  it.each(["DRAFT", "STARTED", "COMPLETED"] as const)(
+    "unpublishes a %s Tournament, closes its registration, and Publishing again restores it",
+    async (status) => {
       const { tournament, admin } = await setUpTournament();
       await publishTournament(db, admin.id, { tournamentId: tournament.id });
       await setTournamentStatus(tournament.id, status);
+      await db.tournament.update({ where: { id: tournament.id }, data: { registrationOpen: true } });
 
-      await expectRuleViolation(
-        unpublishTournament(db, admin.id, { tournamentId: tournament.id }),
-        "TOURNAMENT_NOT_DRAFT",
-      );
-      expect(await publishedOf(tournament.id)).toBe(true);
-    }
+      await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        published: false,
+        registrationOpen: false,
+        status,
+      });
+
+      await publishTournament(db, admin.id, { tournamentId: tournament.id });
+      expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
+        published: true,
+        status,
+      });
+    },
+  );
+
+  it("still refuses an Organizer, whatever the status", async () => {
+    const { tournament, admin, organizer } = await setUpTournament();
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await setTournamentStatus(tournament.id, "STARTED");
+
+    await expect(unpublishTournament(db, organizer.id, { tournamentId: tournament.id })).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(await publishedOf(tournament.id)).toBe(true);
   });
 
   it("rejects an unknown Tournament like one the User isn't Admin of", async () => {

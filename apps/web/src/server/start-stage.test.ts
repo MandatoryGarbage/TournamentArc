@@ -123,7 +123,7 @@ describe("startStage", () => {
       for (const edit of edits) await expectRuleViolation(edit(), "TOURNAMENT_NOT_DRAFT");
     });
 
-    it("publishes an Unpublished Tournament, which can't then be Unpublished", async () => {
+    it("publishes an Unpublished Tournament, which can then be Unpublished again", async () => {
       const { tournament, admin, stageIds } = await setUpSeeded({
         format: "SINGLE_ELIMINATION",
         count: 4,
@@ -135,11 +135,11 @@ describe("startStage", () => {
       await startStage(db, admin.id, { tournamentId: id, stageId: stageIds[0]! });
 
       expect(await db.tournament.findUniqueOrThrow({ where: { id } })).toMatchObject({ published: true });
-      await expectRuleViolation(
-        unpublishTournament(db, admin.id, { tournamentId: id }),
-        "TOURNAMENT_NOT_DRAFT",
-      );
-      expect(await db.tournament.findUniqueOrThrow({ where: { id } })).toMatchObject({ published: true });
+      await unpublishTournament(db, admin.id, { tournamentId: id });
+      expect(await db.tournament.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        published: false,
+        status: "STARTED",
+      });
     });
 
     it("leaves the Tournament Unpublished when it's refused", async () => {

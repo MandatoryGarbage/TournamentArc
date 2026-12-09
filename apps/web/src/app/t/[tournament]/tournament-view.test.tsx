@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bracketData, layoutFor, oneStage, Played, W } from "@/components/bracket/fixtures";
 import type {
   PagePlacement,
@@ -10,6 +10,18 @@ import type {
 } from "@/server/tournament-page";
 import { renderWithTheme } from "@/test/render";
 import { ordinal, TournamentView } from "./tournament-view";
+
+const push = vi.hoisted(() => vi.fn());
+// The Register control (register-panel.test.tsx) asks the server who's looking; the switcher navigates.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push }),
+  usePathname: () => "/t/weekly",
+}));
+vi.mock("../../registration-actions", () => ({
+  myRegistrationAction: vi.fn(() => new Promise(() => undefined)),
+  registerAction: vi.fn(),
+  checkInAction: vi.fn(),
+}));
 
 // Tournament pages as the read hands them over, with real engine layouts underneath.
 
@@ -46,10 +58,15 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
+    description: null,
+    eventSlug: null,
+    eventName: null,
+    eventTournaments: [],
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",
     published: true,
+    registrationOpen: false,
     grandFinalsReset: true,
     nameRoundsFrom: "TOP_8",
     viewerRole: null,
@@ -118,9 +135,82 @@ describe("TournamentView", () => {
     expect(screen.queryByText("Unpublished")).not.toBeInTheDocument();
   });
 
+  it("shows the description as formatted Markdown, never as HTML", () => {
+    renderWithTheme(
+      <TournamentView
+        page={{ ...poolsThenTop4(), description: "**Bring** a setup.\n\n<script>alert(1)</script>" }}
+      />,
+    );
+    expect(screen.getByText("Bring").tagName).toBe("STRONG");
+    expect(document.querySelector("script")).toBeNull();
+  });
+
+  it("has no description section when there is none", () => {
+    const header = (description: string | null) => {
+      const { container, unmount } = renderWithTheme(
+        <TournamentView page={{ ...poolsThenTop4(), description }} />,
+      );
+      const count = container.querySelector("header")!.children.length;
+      unmount();
+      return count;
+    };
+    // The description is one more block in the header, and only when there is one.
+    expect(header("Rules")).toBe(header(null) + 1);
+    expect(header("")).toBe(header(null));
+  });
+
   it("marks an Unpublished Tournament (only its staff see it)", () => {
     renderWithTheme(<TournamentView page={{ ...poolsThenTop4(), published: false }} />);
     expect(screen.getByText("Unpublished")).toBeInTheDocument();
+  });
+
+  describe("inside an Event", () => {
+    const inEvent = (): TournamentPage => ({
+      ...poolsThenTop4(),
+      slug: "friday-weekly",
+      eventSlug: "fgc-monthly",
+      eventName: "FGC Monthly",
+      eventTournaments: [
+        { slug: "friday-weekly", name: "Friday Weekly", status: "STARTED" },
+        { slug: "tekken", name: "Tekken", status: "DRAFT" },
+      ],
+    });
+
+    it("links back to the Event in the header, and switches to the Event's other Tournaments", async () => {
+      const { user } = renderWithTheme(<TournamentView page={inEvent()} />);
+
+      const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+      expect(breadcrumb.getByRole("link", { name: "FGC Monthly" })).toHaveAttribute("href", "/e/fgc-monthly");
+      expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+        "FGC Monthly›Friday Weekly",
+      );
+      // The shared dropdown switcher, not a scrolling strip of links.
+      const trigger = screen.getByRole("button", { name: /^Switch Tournament, current:\s*Friday Weekly/ });
+      await user.click(trigger);
+      const options = screen.getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual([
+        "Friday WeeklyStatus: In Progress",
+        "TekkenStatus: Draft",
+      ]);
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+      await user.click(screen.getByRole("option", { name: /Tekken/ }));
+      expect(push).toHaveBeenCalledWith("/e/fgc-monthly/tekken");
+    });
+
+    it("has no breadcrumb or switcher for a standalone Tournament", () => {
+      renderWithTheme(<TournamentView page={poolsThenTop4()} />);
+
+      expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Switch Tournament/ })).toBeNull();
+    });
+
+    it("has no switcher when the Event has no other Published Tournament", () => {
+      renderWithTheme(
+        <TournamentView page={{ ...inEvent(), eventTournaments: [inEvent().eventTournaments[0]!] }} />,
+      );
+
+      expect(screen.queryByRole("button", { name: /Switch Tournament/ })).toBeNull();
+    });
   });
 
   describe("Stage tabs", () => {
@@ -250,6 +340,32 @@ describe("TournamentView", () => {
       return p;
     }
 
+    it("shows the Register control while registration is open, and says it's closed otherwise", () => {
+      const { unmount } = renderWithTheme(<TournamentView page={{ ...draft(), registrationOpen: true }} />);
+      expect(screen.getByRole("button", { name: "Register" })).toBeDisabled();
+      unmount();
+
+      renderWithTheme(<TournamentView page={draft()} />);
+      expect(screen.getByText("Registration closed")).toBeInTheDocument();
+    });
+
+    it("has no Register control once the Tournament has started, or inside an Event", () => {
+      const { unmount } = renderWithTheme(
+        <TournamentView
+          page={{ ...draft(), status: "STARTED", projected: false, registrationOpen: false }}
+        />,
+      );
+      expect(screen.queryByText("Registration closed")).not.toBeInTheDocument();
+      unmount();
+
+      renderWithTheme(
+        <TournamentView
+          page={{ ...draft(), eventSlug: "fgc-monthly", eventName: "FGC Monthly", registrationOpen: false }}
+        />,
+      );
+      expect(screen.queryByText("Registration closed")).not.toBeInTheDocument();
+    });
+
     it("lists the Participants in Seed order", () => {
       renderWithTheme(<TournamentView page={draft()} />);
       const list = screen.getByRole("heading", { name: "Participants" }).nextElementSibling as HTMLElement;
@@ -299,6 +415,48 @@ describe("TournamentView", () => {
 });
 
 describe("ordinal", () => {
+  describe("staff bar", () => {
+    const links = () =>
+      within(screen.getByRole("navigation", { name: "Staff" }))
+        .getAllByRole("link")
+        .map((a) => [a.textContent, a.getAttribute("href")]);
+
+    it("gives an Admin every section of the staff area", () => {
+      renderWithTheme(<TournamentView page={{ ...poolsThenTop4(), viewerRole: "ADMIN" }} />);
+      expect(links()).toEqual([
+        ["Queue", "/t/friday-weekly/manage/queue"],
+        ["Bracket", "/t/friday-weekly/manage/bracket"],
+        ["Participants", "/t/friday-weekly/manage/participants"],
+        ["Setup", "/t/friday-weekly/manage?setup"],
+      ]);
+    });
+
+    it("leaves the Admin-only Setup out for an Organizer", () => {
+      renderWithTheme(<TournamentView page={{ ...poolsThenTop4(), viewerRole: "ORGANIZER" }} />);
+      expect(links().map(([label]) => label)).toEqual(["Queue", "Bracket", "Participants"]);
+    });
+
+    it("links a Tournament in an Event to its /e/ staff area", () => {
+      renderWithTheme(
+        <TournamentView
+          page={{
+            ...poolsThenTop4(),
+            eventSlug: "fgc-monthly",
+            eventName: "FGC Monthly",
+            viewerRole: "ORGANIZER",
+          }}
+        />,
+      );
+      expect(links()[0]).toEqual(["Queue", "/e/fgc-monthly/friday-weekly/manage/queue"]);
+    });
+
+    it("shows nothing, and no hint of the staff area, to everyone else", () => {
+      const { container } = renderWithTheme(<TournamentView page={poolsThenTop4()} />);
+      expect(screen.queryByRole("navigation", { name: "Staff" })).not.toBeInTheDocument();
+      expect(container.innerHTML).not.toContain("/manage");
+    });
+  });
+
   it.each([
     [1, "1st"],
     [2, "2nd"],

@@ -92,11 +92,18 @@ const ready: ReadinessChecklist = {
   seedsComplete: true,
   ready: true,
 };
-const setupFor = (checklist: Partial<ReadinessChecklist>, status: SetupPage["status"] = "DRAFT") => ({
+const noCheckIn = { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 };
+const setupFor = (
+  checklist: Partial<ReadinessChecklist>,
+  status: SetupPage["status"] = "DRAFT",
+  checkIn: SetupPage["checkIn"] = noCheckIn,
+) => ({
   tournamentId: "t1",
   slug: "weekly",
+  eventSlug: null,
   status,
   stages: [{ stageId: "s1", name: "Pools" }] as SetupPage["stages"],
+  checkIn,
   checklist: { ...ready, ...checklist },
 });
 const started = () => vi.fn(async () => ({ ok: true as const, value: undefined }));
@@ -112,6 +119,44 @@ describe("StartStage1", () => {
   it("isn't shown once the Tournament has started", () => {
     renderWithTheme(<StartStage1 setup={setupFor({}, "STARTED")} action={started()} />);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("warns about open check-in and Participants not checked in, and never blocks the start", async () => {
+    const action = started();
+    const checkIn = { enabled: true, open: true, checkedInCount: 5, notCheckedInCount: 3 };
+    const { user } = renderWithTheme(<StartStage1 setup={setupFor({}, "DRAFT", checkIn)} action={action} />);
+    await user.click(screen.getByRole("button", { name: "Start Pools" }));
+    expect(screen.getByRole("list", { name: "Check-in" })).toHaveTextContent("Check-in is still open");
+    expect(screen.getByRole("list", { name: "Check-in" })).toHaveTextContent(
+      "3 Participants haven't checked in",
+    );
+    await user.click(screen.getByRole("button", { name: "Confirm start of Pools" }));
+    expect(action).toHaveBeenCalled();
+  });
+
+  it("has no check-in warning with check-in off, or when everyone has checked in", async () => {
+    const { user, unmount } = renderWithTheme(
+      <StartStage1
+        setup={setupFor({}, "DRAFT", {
+          enabled: false,
+          open: false,
+          checkedInCount: 0,
+          notCheckedInCount: 0,
+        })}
+        action={started()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Start Pools" }));
+    expect(screen.queryByRole("list", { name: "Check-in" })).toBeNull();
+    unmount();
+    const again = renderWithTheme(
+      <StartStage1
+        setup={setupFor({}, "DRAFT", { enabled: true, open: false, checkedInCount: 8, notCheckedInCount: 0 })}
+        action={started()}
+      />,
+    );
+    await again.user.click(screen.getByRole("button", { name: "Start Pools" }));
+    expect(screen.queryByRole("list", { name: "Check-in" })).toBeNull();
   });
 
   it("confirms, says what gets locked, and opens Queue after starting", async () => {

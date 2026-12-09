@@ -10,7 +10,7 @@ import { tournamentPage } from "./tournament-page";
 
 const demoTournaments = () =>
   db.tournament.findMany({
-    where: { slug: { startsWith: DEMO_SLUG_PREFIX } },
+    where: { slug: { startsWith: DEMO_SLUG_PREFIX }, eventId: null },
     include: { roles: true },
     orderBy: { slug: "asc" },
   });
@@ -33,8 +33,8 @@ describe("seedDemo", () => {
     expect(titles).toHaveLength(SEEDED_TITLES.length);
   });
 
-  it("leaves one set of the four demo Tournaments, in the right states, after running twice", async () => {
-    expect(result.removed).toBe(4);
+  it("leaves one set of the four standalone demo Tournaments, in the right states, after running twice", async () => {
+    expect(result.removed).toBe(6);
     const tournaments = await demoTournaments();
     expect(tournaments.map((t) => [t.slug, t.format, t.status, t.published])).toEqual([
       ["demo-pools-to-top-8", "DOUBLE_ELIMINATION", "STARTED", true],
@@ -56,6 +56,56 @@ describe("seedDemo", () => {
         ].sort(),
       );
     }
+  });
+
+  it("leaves one set of the demo Events, one Published and one not, with the User as Event Admin", async () => {
+    const events = await db.event.findMany({
+      where: { slug: { startsWith: DEMO_SLUG_PREFIX } },
+      include: { roles: true },
+      orderBy: { slug: "asc" },
+    });
+
+    expect(events.map((e) => [e.slug, e.published])).toEqual([
+      ["demo-event-published", true],
+      ["demo-event-unpublished", false],
+    ]);
+    expect(events.map((e) => [e.mainColor, e.accentColor])).toEqual([
+      ["#6d28d9", "#f59e0b"],
+      [null, null],
+    ]);
+    expect(result.events.map((e) => e.id).sort()).toEqual(events.map((e) => e.id).sort());
+    for (const event of events) {
+      expect(event.roles.map((r) => [r.userId, r.role])).toEqual([[admin.id, "EVENT_ADMIN"]]);
+    }
+  });
+
+  it("puts Tournaments in the published demo Event, with no Admin of their own", async () => {
+    const event = await db.event.findUniqueOrThrow({ where: { slug: "demo-event-published" } });
+    const inEvent = await db.tournament.findMany({
+      where: { eventId: event.id },
+      include: { roles: true },
+      orderBy: { slug: "asc" },
+    });
+
+    expect(inEvent.map((t) => [t.slug, t.published])).toEqual([
+      ["demo-event-street-fighter", true],
+      ["demo-event-tekken", false],
+    ]);
+    expect(inEvent.every((t) => t.roles.length === 1 && t.roles[0]!.role === "ORGANIZER")).toBe(true);
+    expect(result.eventTournaments.map((t) => t.slug).sort()).toEqual(inEvent.map((t) => t.slug));
+    expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(true);
+  });
+
+  it("registers the same Players in both of the demo Event's Tournaments, once each", async () => {
+    const event = await db.event.findUniqueOrThrow({ where: { slug: "demo-event-published" } });
+    const registrations = await db.registration.findMany({
+      where: { eventId: event.id },
+      include: { player: { include: { participants: { where: { tournament: { eventId: event.id } } } } } },
+    });
+
+    // The Tekken Tournament's six Players are among the Street Fighter 6 Tournament's twelve.
+    expect(registrations).toHaveLength(12);
+    expect(registrations.filter((r) => r.player.participants.length === 2)).toHaveLength(6);
   });
 
   it("reuses the Players when run again", async () => {
@@ -121,6 +171,29 @@ describe("seedDemo", () => {
 
   it("refuses a --user that doesn't exist", async () => {
     await expect(seedDemo(db, { userId: "no-such-user" })).rejects.toThrow("no-such-user");
+  });
+
+  it("resets even when a demo Event holds Tournaments it didn't create, deleted ones included", async () => {
+    const demoEvent = await db.event.findFirstOrThrow({ where: { slug: "demo-event-published" } });
+    const title = await db.title.findFirstOrThrow();
+    const make = (slug: string, deletedAt: Date | null) =>
+      db.tournament.create({
+        data: {
+          name: slug,
+          slug,
+          titleId: title.id,
+          format: "SINGLE_ELIMINATION",
+          eventId: demoEvent.id,
+          deletedAt,
+        },
+      });
+    const added = await make("someone-added-this", null);
+    const softDeleted = await make("someone-deleted-this", new Date());
+
+    await expect(seedDemo(db, { userId: admin.id })).resolves.toBeDefined();
+
+    expect(await db.tournament.count({ where: { id: { in: [added.id, softDeleted.id] } } })).toBe(0);
+    expect(await db.event.count({ where: { slug: { startsWith: DEMO_SLUG_PREFIX } } })).toBe(2);
   });
 });
 

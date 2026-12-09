@@ -11,6 +11,10 @@ import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
 import { STAGE_SLUG_FALLBACK } from "./slugs";
 import { checkStructure, runStageChecks } from "./stage-checks";
 
+/** The Stage every new Tournament starts with (createTournament). */
+export const DEFAULT_STAGE_NAME = "Bracket";
+export const DEFAULT_STAGE_SLUG = "bracket";
+
 export type DefinedStage = Stage & { firstToOverrides: FirstToOverride[]; pools: Pool[] };
 
 export interface DefineStagesResult {

@@ -13,40 +13,71 @@ import {
   type PublishTournamentInput,
   type UnpublishTournamentInput,
 } from "@tournamentarc/shared";
+import { requireUnderCreationLimit } from "./creation-limit";
 import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
+import { lockEvent } from "./event-operation";
+import { syncRegistrationsOfTournament } from "./event-registrations";
 import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
-import { suggestTournamentSlug } from "./slugs";
+import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
 import { checkFormatChange } from "./stage-checks";
+import { DEFAULT_STAGE_NAME, DEFAULT_STAGE_SLUG } from "./stages";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
  * the slug given, or else one suggested from its name (suggestTournamentSlug). A slug another
  * Tournament has is refused with SlugTakenError.
+ *
+ * With `eventId` it's created in that Event (docs/specs/events.md §2.5), Event Admin only
+ * (EventForbiddenError otherwise). Its slug has to be free within the Event, and it gets no Admin of
+ * its own: the Event's Admins count (spec §3.3).
+ *
+ * It counts toward the creator's daily limit of Tournaments and Events (requireUnderCreationLimit):
+ * past it, RuleViolationError CREATION_LIMIT_REACHED. `limit` is for tests.
  */
 export async function createTournament(
   db: Db,
   actingUserId: string,
   input: CreateTournamentInput,
+  limit?: number,
 ): Promise<Tournament> {
-  const { name, slug, titleId, format, grandFinalsReset } = parseInput(createTournamentInput, input);
+  const { name, slug, titleId, format, grandFinalsReset, description, eventId } = parseInput(
+    createTournamentInput,
+    input,
+  );
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
-  return retryOnSlugConflict(db, slug, async () =>
+  return retryOnSlugConflict(db, slug, eventId ?? null, async () =>
     db.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id: actingUserId }, select: { id: true } });
       if (!user) throw new NotFoundError("User", actingUserId);
-      await requireTitle(tx, titleId);
-      if (slug) await requireFreeSlug(tx, slug);
+      await requireUnderCreationLimit(tx, actingUserId, limit);
+      if (eventId) await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+      const title = await requireTitle(tx, titleId);
+      if (slug) await requireFreeSlug(tx, slug, eventId ?? null);
 
       return tx.tournament.create({
         data: {
           name,
-          slug: slug ?? (await suggestTournamentSlug(tx, name)),
+          slug: slug ?? (await suggestTournamentSlug(tx, name, undefined, eventId ?? null)),
           titleId,
           format,
           grandFinalsReset,
-          roles: { create: { userId: actingUserId, role: "ADMIN" } },
+          description: description || null,
+          createdById: actingUserId,
+          // The default Stage runs the whole Bracket: one Pool, no Cut.
+          stages: {
+            create: {
+              position: 1,
+              name: DEFAULT_STAGE_NAME,
+              slug: DEFAULT_STAGE_SLUG,
+              cut: null,
+              poolCount: 1,
+              defaultFirstTo: title.defaultFirstTo,
+              pools: { create: { number: 1 } },
+            },
+          },
+          ...(eventId ? { eventId } : { roles: { create: { userId: actingUserId, role: "ADMIN" } } }),
         },
       });
     }),
@@ -64,8 +95,8 @@ export interface EditTournamentSettingsResult {
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft, except for "Name Rounds from" and custom Round
- * names: they're display only, so they can be changed at any time, and a change to them alone is
+ * Admin only, and only while the Tournament is in Draft, except for the description, "Name Rounds from" and
+ * custom Round names: they're display only, so they can be changed at any time, and a change to them alone is
  * allowed once the Tournament has started. Out of Draft, a change to them publishes `tournament.updated` after commit, so live pages
  * show the new Round names. The slug can only change while the Tournament
  * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
@@ -79,19 +110,22 @@ export async function editTournamentSettings(
   input: EditTournamentSettingsInput,
   publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
-  const { tournamentId, roundNames, ...settings } = parseInput(editTournamentSettingsInput, input);
+  const { tournamentId, roundNames, description, ...settings } = parseInput(
+    editTournamentSettingsInput,
+    input,
+  );
   const displayOnly = (key: string) => key === "nameRoundsFrom";
   const draftOnly = Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
 
-  const result = await retryOnSlugConflict(db, settings.slug, async () =>
+  const result = await retryOnSlugConflict(db, settings.slug, await eventIdOf(db, tournamentId), async () =>
     db.$transaction(async (tx) => {
       const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
       if (draftOnly) requireDraft(locked);
-      if (settings.titleId) await requireTitle(tx, settings.titleId);
+      const newTitle = settings.titleId ? await requireTitle(tx, settings.titleId) : null;
 
       const current = await tx.tournament.findUniqueOrThrow({
         where: { id: tournamentId },
-        select: { format: true, slug: true, published: true },
+        select: { format: true, slug: true, published: true, eventId: true, titleId: true },
       });
       const { format } = current;
       if (settings.slug !== undefined && settings.slug !== current.slug) {
@@ -101,7 +135,7 @@ export async function editTournamentSettings(
             "The slug can only be changed while the Tournament is Unpublished, so shared links don't break",
           );
         }
-        await requireFreeSlug(tx, settings.slug, tournamentId);
+        await requireFreeSlug(tx, settings.slug, current.eventId, tournamentId);
       }
       const stageCheck =
         settings.format && settings.format !== format
@@ -109,6 +143,7 @@ export async function editTournamentSettings(
           : null;
 
       const data: Prisma.TournamentUpdateInput = { ...settings };
+      if (description !== undefined) data.description = description || null;
       if (roundNames !== undefined) {
         // Tied to the Format and Bracket size they were written for: see activeRoundNames.
         const names = withoutBlankNames(roundNames);
@@ -126,6 +161,9 @@ export async function editTournamentSettings(
               };
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
+      if (newTitle && newTitle.id !== current.titleId) {
+        await followTitleDefaultFirstTo(tx, tournamentId, current.titleId, newTitle);
+      }
       return { tournament, stageCheck };
     }),
   );
@@ -140,8 +178,9 @@ export async function editTournamentSettings(
 
 /**
  * Admin only (ui-core spec §5.3). Makes the Tournament visible to everyone. Publishing a Tournament
- * that's already Published changes nothing. Allowed at any time, though once Stage 1 has started
- * the Tournament is always Published already.
+ * that's already Published changes nothing. Allowed from any state, and it's how an Unpublished
+ * Tournament in progress gets its results going again. A Tournament in an Unpublished Event can't be
+ * Published on its own (RuleViolationError EVENT_NOT_PUBLISHED): Publishing the Event publishes it.
  */
 export async function publishTournament(
   db: Db,
@@ -152,14 +191,32 @@ export async function publishTournament(
 
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
+    // A Tournament in an Unpublished Event is Published with its Event, by an Event Admin
+    // (docs/specs/events.md §2.3). The Tournament's lock is enough: publishing or unpublishing the
+    // Event locks every one of its Tournaments first (lockEventWithTournaments).
+    const { event } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { event: { select: { published: true } } },
+    });
+    if (event && !event.published) {
+      throw new RuleViolationError(
+        "EVENT_NOT_PUBLISHED",
+        "This Tournament's Event is Unpublished. Publishing the Event publishes its Tournaments with it",
+      );
+    }
     return tx.tournament.update({ where: { id: tournamentId }, data: { published: true } });
   });
 }
 
 /**
- * Admin only, and only while the Tournament is in Draft (ui-core spec §5.3): once Stage 1 has
- * started it stays Published. Hides it from everyone but its staff again. Unpublishing a
- * Tournament that's already Unpublished changes nothing.
+ * Admin only, from any state: Draft, Started or Completed (ui-core spec §5.3). Hides it from everyone
+ * but its staff again (public pages, the homepage, its Event's page) and closes registration. Nothing
+ * else changes: Publishing it again restores it with all its data intact. Unpublishing one that's
+ * already Unpublished changes nothing.
+ *
+ * A Started Tournament that's Unpublished has its results paused: reporting and correcting Match
+ * results is refused with RESULTS_PAUSED (requireResultsOpen) until it's Published again, while
+ * seating and everything else staff do carries on. Unpublishing a Tournament doesn't touch its Event.
  */
 export async function unpublishTournament(
   db: Db,
@@ -169,18 +226,22 @@ export async function unpublishTournament(
   const { tournamentId } = parseInput(unpublishTournamentInput, input);
 
   return db.$transaction(async (tx) => {
-    requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
-    return tx.tournament.update({ where: { id: tournamentId }, data: { published: false } });
+    await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
+    // Unpublishing closes registration (registration spec §3.1).
+    return tx.tournament.update({
+      where: { id: tournamentId },
+      data: { published: false, registrationOpen: false },
+    });
   });
 }
 
 /**
- * Admin only, and only while the Tournament is Unpublished, whatever its status (ui-core spec §5.2).
- * A soft delete: sets `deletedAt`, and from then on every read and operation treats the Tournament
- * as not existing, even for its staff. Its slug stays reserved (requireFreeSlug still sees it), so
- * restoring it by hand never collides. A Published Tournament is refused with RuleViolationError
- * (TOURNAMENT_PUBLISHED): unpublish it first, so shared links never break without that step. One
- * that's already deleted is ForbiddenError, like a Tournament that doesn't exist.
+ * Admin only, from any state: Published or not, Draft, Started or Completed (ui-core spec §5.2), with
+ * no need to Unpublish first. A soft delete: sets `deletedAt`, and from then on every read and
+ * operation treats the Tournament as not existing, even for its staff. Its Matches, results and
+ * Participants stay in the database but can't be reached from the app. Its slug stays reserved
+ * (requireFreeSlug still sees it), so restoring it by hand never collides; the app can't undo it.
+ * One that's already deleted is ForbiddenError, like a Tournament that doesn't exist.
  */
 export async function deleteTournament(
   db: Db,
@@ -191,24 +252,42 @@ export async function deleteTournament(
 
   await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
-    const { published } = await tx.tournament.findUniqueOrThrow({
+    const { eventId } = await tx.tournament.findUniqueOrThrow({
       where: { id: tournamentId },
-      select: { published: true },
+      select: { eventId: true },
     });
-    if (published) {
-      throw new RuleViolationError(
-        "TOURNAMENT_PUBLISHED",
-        "Only an Unpublished Tournament can be deleted. Unpublish it first, so shared links don't break",
-      );
-    }
     await tx.tournament.update({ where: { id: tournamentId }, data: { deletedAt: new Date() } });
+    // It leaves every Registration of its Event, which is removed if left empty (events spec §5.3).
+    if (eventId !== null) await syncRegistrationsOfTournament(tx, eventId, tournamentId);
   });
 }
 
-async function requireFreeSlug(tx: Tx, slug: string, exceptTournamentId?: string): Promise<void> {
-  const holder = await tx.tournament.findUnique({ where: { slug }, select: { id: true } });
-  if (holder && holder.id !== exceptTournamentId) {
-    throw new SlugTakenError(slug, await suggestTournamentSlug(tx, slug));
+async function eventIdOf(db: Db, tournamentId: string): Promise<string | null> {
+  const tournament = await db.tournament.findUnique({
+    where: { id: tournamentId },
+    select: { eventId: true },
+  });
+  return tournament?.eventId ?? null;
+}
+
+/**
+ * Refuses a slug that's taken within the Event `eventId`, or among standalone Tournaments when it's
+ * `null`, or that a route of the Event uses (`manage`). Deleted Tournaments keep their slugs.
+ */
+export async function requireFreeSlug(
+  tx: Tx,
+  slug: string,
+  eventId: string | null,
+  exceptTournamentId?: string,
+): Promise<void> {
+  const holder = await tx.tournament.findFirst({
+    where: { ...slugScope(eventId), slug },
+    select: { id: true },
+  });
+  const reserved = isReservedTournamentSlug(eventId, slug);
+  if (reserved || (holder && holder.id !== exceptTournamentId)) {
+    const suggestion = await suggestTournamentSlug(tx, slug, exceptTournamentId, eventId);
+    throw new SlugTakenError(slug, suggestion, "Tournament", reserved);
   }
 }
 
@@ -220,6 +299,7 @@ async function requireFreeSlug(tx: Tx, slug: string, exceptTournamentId?: string
 async function retryOnSlugConflict<T>(
   db: Db,
   requested: string | undefined,
+  eventId: string | null,
   operation: () => Promise<T>,
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
@@ -227,22 +307,52 @@ async function retryOnSlugConflict<T>(
       return await operation();
     } catch (error) {
       if (!isSlugConflict(error) || attempt === 3) throw error;
-      if (requested !== undefined)
-        throw new SlugTakenError(requested, await suggestTournamentSlug(db, requested));
+      if (requested !== undefined) {
+        throw new SlugTakenError(requested, await suggestTournamentSlug(db, requested, undefined, eventId));
+      }
     }
   }
 }
 
+/** The unique indexes on a Tournament's slug, named as the migration creates them. */
 function isSlugConflict(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === "P2002" &&
-    // The unique index on the slug, named as the migration creates it.
-    error.message.includes("Tournament_slug_key")
+    (error.message.includes("Tournament_slug_key") || error.message.includes("Tournament_eventId_slug_key"))
   );
 }
 
-async function requireTitle(tx: Tx, titleId: string): Promise<void> {
-  const title = await tx.title.findUnique({ where: { id: titleId }, select: { id: true } });
+async function requireTitle(tx: Tx, titleId: string): Promise<{ id: string; defaultFirstTo: number }> {
+  const title = await tx.title.findUnique({
+    where: { id: titleId },
+    select: { id: true, defaultFirstTo: true },
+  });
   if (!title) throw new NotFoundError("Title", titleId);
+  return title;
+}
+
+/**
+ * Changing the Title in Draft moves the default Stage's First To to the new Title's default, but only
+ * while the Admin hasn't set it by hand. A Stage counts as untouched when it's the only Stage and its
+ * First To still equals the old Title's default. Only Draft reaches here (the Title is a Draft-only
+ * setting), so a started Tournament is never changed.
+ */
+async function followTitleDefaultFirstTo(
+  tx: Tx,
+  tournamentId: string,
+  oldTitleId: string,
+  newTitle: { defaultFirstTo: number },
+): Promise<void> {
+  const old = await tx.title.findUniqueOrThrow({
+    where: { id: oldTitleId },
+    select: { defaultFirstTo: true },
+  });
+  const stages = await tx.stage.findMany({
+    where: { tournamentId },
+    select: { id: true, defaultFirstTo: true, status: true },
+  });
+  const [only] = stages;
+  if (stages.length !== 1 || only!.status !== "DRAFT" || only!.defaultFirstTo !== old.defaultFirstTo) return;
+  await tx.stage.update({ where: { id: only!.id }, data: { defaultFirstTo: newTitle.defaultFirstTo } });
 }

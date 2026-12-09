@@ -60,10 +60,10 @@ export function HeaderAccount() {
 
 /**
  * Where signing out from `pathname` lands: the same page, except that the staff area would only ask
- * to sign in again, so from `/t/{tournament}/manage/*` it's the public Tournament page.
+ * to sign in again, so from `/t/{tournament}/manage/*`, `/e/{event}/{tournament}/manage/*` or `/e/{event}/manage` it's the public page above it.
  */
 export function signOutReturnPath(pathname: string): string {
-  const manage = /^(\/t\/[^/]+)\/manage(\/|$)/.exec(pathname);
+  const manage = /^(\/t\/[^/]+|\/e\/[^/]+(?:\/[^/]+)?)\/manage(\/|$)/.exec(pathname);
   return manage ? manage[1]! : pathname;
 }
 

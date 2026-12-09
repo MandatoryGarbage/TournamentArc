@@ -9,22 +9,18 @@ import { setupPage } from "./setup-page";
 import { addStaff } from "./staff";
 import { findStaffArea } from "./staff-area";
 import { acceptStaffInvite, createStaffInvite, listPendingStaffInvites } from "./staff-invites";
-import { expectRuleViolation, rejectionOf } from "./testing/assertions";
+import { rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
-import { createUser, setTournamentStatus, setUpTournament } from "./testing/fixtures";
+import { homeTournaments, myTournamentItems } from "./testing/lists";
+import { createUser, setTournamentStatus, setUpSeeded, setUpTournament } from "./testing/fixtures";
+import { startStage } from "./start-stage";
 import { findStageBySlugs, findTournamentBySlug } from "./slugs";
 import { homeList, myTournaments } from "./tournament-lists";
 import { tournamentPage } from "./tournament-page";
-import {
-  createTournament,
-  deleteTournament,
-  editTournamentSettings,
-  publishTournament,
-  unpublishTournament,
-} from "./tournaments";
+import { createTournament, deleteTournament, editTournamentSettings, publishTournament } from "./tournaments";
 import { canViewTournament, requireVisibleTournament, visibleTo } from "./visibility";
 
-// ui-core spec §5.2: an Admin can delete a Tournament while it's Unpublished. A soft delete: the row
+// ui-core spec §5.2: an Admin can delete a Tournament from any state, Published or not. A soft delete: the row
 // and its slug stay, and everything else treats the Tournament as not existing, its staff included.
 
 const deletedAtOf = async (tournamentId: string) =>
@@ -73,19 +69,44 @@ describe("deleteTournament", () => {
     expect(await deletedAtOf(tournament.id)).toBeNull();
   });
 
-  it("refuses a Published Tournament, until it's unpublished", async () => {
-    const { tournament, admin } = await setUpTournament();
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+  it.each(["DRAFT", "STARTED", "COMPLETED"] as const)(
+    "deletes a Published %s Tournament without unpublishing it first",
+    async (status) => {
+      const { tournament, admin } = await setUpTournament();
+      await publishTournament(db, admin.id, { tournamentId: tournament.id });
+      await setTournamentStatus(tournament.id, status);
 
-    await expectRuleViolation(
-      deleteTournament(db, admin.id, { tournamentId: tournament.id }),
-      "TOURNAMENT_PUBLISHED",
-    );
-    expect(await deletedAtOf(tournament.id)).toBeNull();
+      await deleteTournament(db, admin.id, { tournamentId: tournament.id });
 
-    await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+      expect(await deletedAtOf(tournament.id)).toBeInstanceOf(Date);
+      expect(await canViewTournament(db, tournament.id, null)).toBe(false);
+      expect(await canViewTournament(db, tournament.id, admin.id)).toBe(false);
+    },
+  );
+
+  it("keeps the Matches, Participants and slug of a deleted in-progress Tournament in the database", async () => {
+    const { tournament, admin, stageIds } = await setUpSeeded({
+      format: "SINGLE_ELIMINATION",
+      count: 4,
+      stages: [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }],
+    });
+    await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! });
+
     await deleteTournament(db, admin.id, { tournamentId: tournament.id });
+
     expect(await deletedAtOf(tournament.id)).toBeInstanceOf(Date);
+    expect(await db.match.count({ where: { tournamentId: tournament.id } })).toBeGreaterThan(0);
+    expect(await db.participant.count({ where: { tournamentId: tournament.id } })).toBe(4);
+    expect(
+      await rejectionOf(
+        createTournament(db, admin.id, {
+          name: "Again",
+          slug: tournament.slug,
+          titleId: tournament.titleId,
+          format: "SINGLE_ELIMINATION",
+        }),
+      ),
+    ).toBeInstanceOf(SlugTakenError);
   });
 
   it("refuses a Tournament that's already deleted, like one that doesn't exist, and keeps the first time", async () => {
@@ -137,10 +158,10 @@ describe("a deleted Tournament", () => {
       await expect(tournamentPage(db, viewer, { slug: tournament.slug })).rejects.toThrow(NotFoundError);
     }
     for (const user of [admin, organizer]) {
-      const mine = (await myTournaments(db, user.id)).map((t) => t.tournamentId);
+      const mine = myTournamentItems(await myTournaments(db, user.id)).map((t) => t.tournamentId);
       expect(mine).not.toContain(tournament.id);
     }
-    expect((await homeList(db)).map((t) => t.tournamentId)).not.toContain(tournament.id);
+    expect(homeTournaments(await homeList(db)).map((t) => t.tournamentId)).not.toContain(tournament.id);
     expect(await findTournamentBySlug(db, tournament.slug)).toBeNull();
     expect(await findStageBySlugs(db, tournament.slug, "pools")).toBeNull();
   });
@@ -228,7 +249,9 @@ describe("a deleted Tournament", () => {
     await db.tournament.update({ where: { id: tournament.id }, data: { deletedAt: null } });
 
     expect(await canViewTournament(db, tournament.id, admin.id)).toBe(true);
-    expect((await myTournaments(db, admin.id)).map((t) => t.tournamentId)).toContain(tournament.id);
+    expect(myTournamentItems(await myTournaments(db, admin.id)).map((t) => t.tournamentId)).toContain(
+      tournament.id,
+    );
     expect(await findStaffArea(db, admin.id, tournament.slug)).toMatchObject({ role: "ADMIN" });
   });
 });

@@ -24,8 +24,10 @@ import {
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
+import { effectiveRoleOf } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { tournamentAt } from "./slugs";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -129,13 +131,25 @@ export interface TournamentPage {
   tournamentId: string;
   name: string;
   slug: string;
+  /** Markdown, or `null` when there is none. */
+  description: string | null;
+  /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
+  eventSlug: string | null;
+  eventName: string | null;
+  /**
+   * The Event's Published Tournaments (this one too, if it is), oldest first, for the switcher on
+   * a Tournament page inside an Event (events spec §6.4). Empty for a standalone Tournament.
+   */
+  eventTournaments: { slug: string; name: string; status: TournamentStatus }[];
   title: { titleId: string; name: string };
   format: Format;
   status: TournamentStatus;
   published: boolean;
+  /** Registration is open: Players can register themselves (registration spec §3.1). Standalone only. */
+  registrationOpen: boolean;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
-  /** The viewer's Staff role in this Tournament, or `null` (signed out, or not staff). */
+  /** The viewer's effective Staff role in this Tournament (a Tournament or Event role), or `null` (signed out, or not staff). */
   viewerRole: Role | null;
   stages: PageStage[];
   /** Every Participant, in Seed order. Unseeded ones (only possible in Draft) come last. */
@@ -174,13 +188,26 @@ export async function tournamentPage(
   viewerId: ViewerId,
   input: TournamentPageInput,
 ): Promise<TournamentPage> {
-  const { slug } = parseInput(tournamentPageInput, input);
+  const { slug, eventSlug } = parseInput(tournamentPageInput, input);
 
   const read = await db.$transaction(async (tx) => {
     const tournament = await tx.tournament.findFirst({
-      where: { AND: [{ slug }, visibleTo(viewerId)] },
+      // "join": one query, because sibling relations are otherwise loaded at once, which a transaction's one connection can't take.
+      relationLoadStrategy: "join",
+      where: { AND: [tournamentAt(eventSlug, slug), visibleTo(viewerId)] },
       include: {
         title: true,
+        event: {
+          select: {
+            slug: true,
+            name: true,
+            tournaments: {
+              where: { deletedAt: null, published: true },
+              select: { slug: true, name: true, status: true },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
+          },
+        },
         stages: {
           orderBy: { position: "asc" },
           include: { pools: { orderBy: { number: "asc" } } },
@@ -192,13 +219,7 @@ export async function tournamentPage(
     });
     if (!tournament) throw new NotFoundError("Tournament", slug);
     // One after another: a transaction has one connection, and pg warns about overlapping queries.
-    const staff =
-      viewerId === null
-        ? null
-        : await tx.tournamentRole.findUnique({
-            where: { tournamentId_userId: { tournamentId: tournament.id, userId: viewerId } },
-            select: { role: true },
-          });
+    const staff = viewerId === null ? undefined : await effectiveRoleOf(tx, tournament.id, viewerId);
     const bracket = await loadBracket(tx, tournament.id);
     return { tournament, staff, bracket };
   }, snapshot);
@@ -313,13 +334,18 @@ export async function tournamentPage(
     tournamentId: tournament.id,
     name: tournament.name,
     slug: tournament.slug,
+    description: tournament.description,
+    eventSlug: tournament.event?.slug ?? null,
+    eventName: tournament.event?.name ?? null,
+    eventTournaments: tournament.event?.tournaments ?? [],
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournament.format,
     status: tournament.status,
     published: tournament.published,
+    registrationOpen: tournament.registrationOpen,
     grandFinalsReset: tournament.grandFinalsReset,
     nameRoundsFrom: tournament.nameRoundsFrom,
-    viewerRole: staff?.role ?? null,
+    viewerRole: staff ?? null,
     stages,
     participants,
     matches,

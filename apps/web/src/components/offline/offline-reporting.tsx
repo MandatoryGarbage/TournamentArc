@@ -35,6 +35,8 @@ import { LiveBridgeContext, type LiveBridge } from "./live-bridge";
 export interface OfflineReportingValue extends OfflineState {
   tournamentId: string;
   slug: string;
+  /** The Event the Tournament is in, if any: where its `manage` pages are. */
+  eventSlug?: string | null;
   role: Role;
   submitReport: OfflineStore["submitReport"];
   previewEdit: OfflineStore["previewEdit"];
@@ -79,6 +81,7 @@ const unwrap = async <T,>(
 export function OfflineReporting({
   tournamentId,
   slug,
+  eventSlug = null,
   role,
   status,
   owner,
@@ -86,6 +89,7 @@ export function OfflineReporting({
 }: {
   tournamentId: string;
   slug: string;
+  eventSlug?: string | null;
   role: Role;
   /** Only a started Tournament has a Bracket to snapshot. */
   status: TournamentStatus;
@@ -145,6 +149,7 @@ export function OfflineReporting({
       ...state,
       tournamentId,
       slug,
+      eventSlug,
       role,
       submitReport: store.submitReport,
       previewEdit: store.previewEdit,
@@ -157,7 +162,7 @@ export function OfflineReporting({
       resume: store.resume,
       sendNow: store.sendNow,
     }),
-    [state, store, tournamentId, slug, role],
+    [state, store, tournamentId, slug, eventSlug, role],
   );
 
   // A stable object: the bridge's functions never change.

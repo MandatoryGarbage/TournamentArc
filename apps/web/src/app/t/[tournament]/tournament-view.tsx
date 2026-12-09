@@ -1,11 +1,19 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
+import Link from "next/link";
 import { Bracket } from "@/components/bracket";
+import { TournamentSwitcher } from "@/components/tournament-switcher";
+import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { StaffBar } from "@/components/staff/staff-bar";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
+import { eventHref } from "@/lib/manage/event-sections";
+import { ordinal } from "@/lib/ordinal";
+import { tournamentHref } from "@/lib/tournament-paths";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
+import { RegisterPanel } from "./register-panel";
 
 // What the Tournament page draws (ui-core spec §7.1) from the Tournament page read. Plain data in,
 // so the route (a Server Component) renders it directly and tests render it with a fixture.
@@ -21,16 +29,14 @@ export const statusNames: Record<TournamentStatus | StageStatus, string> = {
   COMPLETED: "Completed",
 };
 
-/** "1st", "2nd", "3rd", "5th", "13th", "33rd"… */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th"}`;
-}
+export { ordinal };
 
 export function TournamentView({ page }: { page: TournamentPage }) {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-6 sm:py-8">
+      {page.viewerRole !== null && (
+        <StaffBar tournament={{ slug: page.slug, eventSlug: page.eventSlug }} role={page.viewerRole} />
+      )}
       <Header page={page} />
       {page.projected ? <Draft page={page} /> : <Stages page={page} />}
       {!page.projected && <Placements page={page} />}
@@ -41,12 +47,25 @@ export function TournamentView({ page }: { page: TournamentPage }) {
 function Header({ page }: { page: TournamentPage }) {
   return (
     <header className="flex flex-col gap-2">
+      {page.eventSlug && (
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground"
+        >
+          <Link href={eventHref(page.eventSlug)} className="hover:underline">
+            {page.eventName}
+          </Link>
+          <span aria-hidden>›</span>
+          <span aria-current="page">{page.name}</span>
+        </nav>
+      )}
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.name}</h1>
       <p className="text-sm text-muted-foreground">
         <span>{page.title.name}</span>
         <span aria-hidden> · </span>
         <span>{formatNames[page.format]}</span>
       </p>
+      {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
       <div className="flex flex-wrap gap-2">
         <Badge variant={page.status === "STARTED" ? "default" : "secondary"}>
           <span className="sr-only">Status: </span>
@@ -56,6 +75,21 @@ function Header({ page }: { page: TournamentPage }) {
         {!page.published && <Badge variant="outline">Unpublished</Badge>}
         <LiveIndicator />
       </div>
+      {/* Registration is the Tournament's own only when it's standalone, and ends when it starts. */}
+      {page.published && page.status === "DRAFT" && page.eventSlug === null && (
+        <RegisterPanel tournamentId={page.tournamentId} registrationOpen={page.registrationOpen} />
+      )}
+      {page.eventSlug && (
+        <TournamentSwitcher
+          currentSlug={page.slug}
+          // Only the Event's Published Tournaments are listed here.
+          tournaments={page.eventTournaments.map((t) => ({
+            ...t,
+            published: true,
+            href: tournamentHref({ slug: t.slug, eventSlug: page.eventSlug }),
+          }))}
+        />
+      )}
     </header>
   );
 }

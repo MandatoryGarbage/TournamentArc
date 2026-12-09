@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DESCRIPTION_MAX_LENGTH } from "./events";
 import { slug } from "./slugs";
 
 // Inputs to the setup operations (docs/specs/tournament-core.md §3.1). Shared so forms can validate
@@ -6,6 +7,8 @@ import { slug } from "./slugs";
 
 const id = z.string().min(1);
 const name = z.string().trim().min(1).max(100);
+/** Markdown. Empty after trimming means no description. */
+const description = z.string().trim().max(DESCRIPTION_MAX_LENGTH);
 
 export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
 export const role = z.enum(["ADMIN", "ORGANIZER"]);
@@ -34,6 +37,12 @@ export const createTournamentInput = z.object({
   titleId: id,
   format,
   grandFinalsReset: z.boolean().default(true),
+  description: description.optional(),
+  /**
+   * Create it in this Event (docs/specs/events.md §2.5): Event Admin only. Left out, it's a standalone
+   * Tournament and the creator becomes its Admin.
+   */
+  eventId: id.optional(),
 });
 export type CreateTournamentInput = z.input<typeof createTournamentInput>;
 
@@ -46,6 +55,8 @@ export const editTournamentSettingsInput = z.object({
   titleId: id.optional(),
   format: format.optional(),
   grandFinalsReset: z.boolean().optional(),
+  /** Markdown, display only, so it can be changed at any time. `null` or empty clears it. */
+  description: description.nullable().optional(),
   /** Display only, so it can be changed at any time, unlike the rest. */
   nameRoundsFrom: nameRoundsFrom.optional(),
   /** Replaces every custom Round name. Display only, so also changeable at any time. */
@@ -117,6 +128,38 @@ export const removeParticipantInput = z.object({
   participantId: id,
 });
 export type RemoveParticipantInput = z.input<typeof removeParticipantInput>;
+
+// Check-in (docs/specs/registration.md §6).
+
+/** Turn check-in on or off for the Tournament. */
+export const setCheckInEnabledInput = z.object({ tournamentId: id, enabled: z.boolean() });
+export type SetCheckInEnabledInput = z.input<typeof setCheckInEnabledInput>;
+
+/** Open, close, or remove those not checked in: all take only the Tournament. */
+export const checkInStateInput = z.object({ tournamentId: id });
+export type CheckInStateInput = z.input<typeof checkInStateInput>;
+
+/** Check one Participant in, or undo it. */
+export const checkInInput = z.object({ tournamentId: id, participantId: id });
+export type CheckInInput = z.input<typeof checkInInput>;
+
+// Self-registration (docs/specs/registration.md): what a Player does for themselves.
+
+/** Admin only: opens or closes registration for a standalone Tournament. */
+export const setRegistrationOpenInput = z.object({ tournamentId: id, open: z.boolean() });
+export type SetRegistrationOpenInput = z.input<typeof setRegistrationOpenInput>;
+
+/** The acting User registers for a standalone Tournament. Without an Entry Name, their Player's name is used. */
+export const registerInput = z.object({ tournamentId: id, entryName: name.optional() });
+export type RegisterInput = z.input<typeof registerInput>;
+
+/** The acting User changes the Entry Name of their own entry. */
+export const editEntryNameInput = z.object({ tournamentId: id, participantId: id, entryName: name });
+export type EditEntryNameInput = z.input<typeof editEntryNameInput>;
+
+/** The acting User drops out of the Tournament they entered. */
+export const dropEntryInput = z.object({ tournamentId: id, participantId: id });
+export type DropEntryInput = z.input<typeof dropEntryInput>;
 
 // Whole numbers only. Their ranges (powers of two, at least 1, a Cut the Bracket passes through…)
 // are left to the bracket engine's Stage checks, so an Admin gets the engine's reasons. The cap
@@ -210,3 +253,26 @@ export function activeRoundNames(
   if (!parsed.success || parsed.data.format !== format || parsed.data.size !== size) return {};
   return parsed.data.names;
 }
+
+/** Event Admin only: opens or closes registration for the whole Event (registration spec §3.2). */
+export const setEventRegistrationOpenInput = z.object({ eventId: id, open: z.boolean() });
+export type SetEventRegistrationOpenInput = z.input<typeof setEventRegistrationOpenInput>;
+
+/**
+ * The acting User registers for the ticked Tournaments of an Event, each with an optional Entry Name
+ * (their Player's name without one). At least one, at most REGISTER_FOR_EVENT_MAX_ENTRIES, and no
+ * Tournament twice.
+ */
+export const REGISTER_FOR_EVENT_MAX_ENTRIES = 50;
+export const registerForEventInput = z.object({
+  eventId: id,
+  entries: z
+    .array(z.object({ tournamentId: id, entryName: name.optional() }))
+    .min(1)
+    // Far more than any Event has: each entry locks a row, so a request can't ask for thousands.
+    .max(REGISTER_FOR_EVENT_MAX_ENTRIES)
+    .refine((entries) => new Set(entries.map((e) => e.tournamentId)).size === entries.length, {
+      message: "Each Tournament can only be ticked once",
+    }),
+});
+export type RegisterForEventInput = z.input<typeof registerForEventInput>;

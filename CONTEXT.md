@@ -7,13 +7,13 @@ A platform where organizers run elimination tournaments, split into stages, whil
 ### Structure
 
 **Tournament**:
-A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can also **delete** an Unpublished Tournament: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
-A Tournament either stands alone or is one of the Tournaments in an Event.
+A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can **unpublish** it from any state: it's hidden from the public and registration closes, and publishing it again restores it as it was. A Tournament that's in progress and Unpublished is **paused**: its results can't be reported or corrected until it's Published again, while staff can still see everything and keep seating. An Admin can also **delete** a Tournament from any state, without unpublishing it first: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
+A Tournament either stands alone or is one of the Tournaments in an Event. It can have an optional Markdown **description** (format notes, rules, venue and stream info), shown on its page and editable by an Admin at any status; it is shown formatted, never as HTML.
 _Avoid_: Event (an Event holds Tournaments), competition, public/private (say Published/Unpublished), bracket (the scene often says "bracket" for a Tournament, but here Bracket means its structure)
 
 **Event**:
-A collection of Tournaments run together, such as a monthly Event with five or six Tournaments across different Titles (two can share a Title). A Tournament belongs to at most one Event, and many are standalone. A Tournament can be moved into or out of an Event only while it's Unpublished. Players register for the Event once and choose which of its Tournaments to enter, becoming one Participant in each. An Event has its own Event Admins and Event Organizers. Each Tournament can still have staff of its own, who only run that Tournament.
-An Event is **Unpublished** while it's being set up and **Published** once it's announced. Its Tournaments can't be seen until it's Published, and Publishing one of its Tournaments, or starting one, publishes the Event too. Its status is never set, only worked out from its Tournaments: **Upcoming** until one of them starts, **In Progress** after that, and **Completed** once all of them are Completed.
+A collection of Tournaments run together, such as a monthly Event with five or six Tournaments across different Titles (two can share a Title). A Tournament belongs to at most one Event, and many are standalone. A Tournament is in an Event only if it was created there, and it stays in it: Tournaments never move into or out of an Event. Players register for the Event once and choose which of its Tournaments to enter, becoming one Participant in each. An Event has its own Event Admins and Event Organizers. Each Tournament can still have staff of its own, who only run that Tournament.
+An Event is **Unpublished** while it's being set up and **Published** once it's announced. Its Tournaments can't be seen until it's Published, and Publishing one of its Tournaments, or starting one, publishes the Event too. Publishing the Event publishes all its Tournaments with it, and Unpublishing or deleting it applies to all of them too, whatever their state. A Tournament added to a Published Event later stays Unpublished until its own Admin publishes it. An Event can be deleted from any state, with Tournaments in it. Its status is never set, only worked out from its Tournaments: **Upcoming** until one of them starts, **In Progress** after that, and **Completed** once all of them are Completed.
 _Avoid_: Series, weekly, monthly, meet, Event champion (nothing is combined across an Event's Tournaments)
 
 **Event Admin**:
@@ -25,7 +25,7 @@ A User who is an Organizer of every Tournament in an Event, such as a floating b
 _Avoid_: Floater, event staff
 
 **Title**:
-The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused).
+The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused). Each Title has a default First To (2 unless a migration sets another), which the Tournament's default Stage starts with.
 _Avoid_: Game (a Game is one game inside a Match), videogame
 
 **Format**:
@@ -41,7 +41,7 @@ The Bracket as it would resolve if the higher Seed won every Match, laid out fro
 _Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
-One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete.
+One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete. A new Tournament starts with one Stage named "Bracket" (one Pool, no Cut, so it runs the whole Bracket), with First To taken from its Title's default. An Admin can rename, edit or delete it and add Stages around it. If the Admin changes the Title in Draft, its First To follows the new Title's default, unless the Admin has already changed it by hand.
 _Avoid_: Phase, round, bracket
 
 **Pool**:
@@ -133,19 +133,23 @@ One entry in one Tournament: whatever gets seeded, holds a slot in the Bracket a
 _Avoid_: Entrant, competitor, player (when you mean the slot-holder)
 
 **Registration**:
-One Player's entry into an Event, holding every Tournament of that Event they've entered. Each of those Tournaments has one Participant for them. A Player has at most one Registration per Event. It belongs to the Player, not to a User. A Player linked to a User manages it through that link. It's created when the Player registers, when an Admin adds them to one of the Event's Tournaments, or when a Tournament they're in is moved into the Event. Tournaments can be added to it or dropped from it until each one starts. A Registration with no Tournaments left is removed.
+One Player's entry into an Event, holding every Tournament of that Event they've entered. Each of those Tournaments has one Participant for them. A Player has at most one Registration per Event. It belongs to the Player, not to a User. A Player linked to a User manages it through that link. It's created when the Player registers or when an Admin adds them to one of the Event's Tournaments. Tournaments can be added to it or dropped from it until each one starts. A Registration with no Tournaments left is removed. A standalone Tournament has no Registrations: registering for one just creates the Participant.
 _Avoid_: Sign-up, entry (a Participant is the entry in one Tournament), ticket
+
+**Check-in**:
+A Participant confirming they're actually there, before the Tournament starts. It's an option each Tournament can turn on, and an Admin opens and closes it by hand while the Tournament is in Draft. Opening it closes registration for that Tournament. A Player checks themselves in, or an Organizer checks them in. Closing check-in removes nobody: the Admin chooses to remove those who didn't check in.
+_Avoid_: Attendance, confirm, roll call
 
 **Entry Name**:
 The name a Participant appears under in one Tournament. The same Player can use different Entry Names in different Tournaments (a new tag or character).
 _Avoid_: Display name, tag, alias, handle
 
 **Player**:
-A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User.
+A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User. A User has at most one Player linked to them, created the first time they register for a Tournament or Event. A Player an Admin typed in is never linked to a User afterwards (claiming one is deferred).
 _Avoid_: Entrant, gamer, user
 
 **User**:
-Someone with a TournamentArc account. A User can be linked to Players, but a Player doesn't need a User.
+Someone with a TournamentArc account. Anyone with a Discord account can become one (ADR-0005), and any User can create Tournaments and Events, up to a daily limit. A User can be linked to one Player, but a Player doesn't need a User.
 _Avoid_: Account, member, player
 
 **Admin**:
@@ -153,8 +157,12 @@ A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds a
 _Avoid_: Owner, host, TO
 
 **Site admin**:
-A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. For now the only thing a site admin can do that other Users can't is add a Title. Being a site admin gives no role in any Tournament.
+A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. A site admin can add a Title and Take down any Tournament or Event, and isn't held to the daily limit on creating them. Being a site admin gives no role in any Tournament.
 _Avoid_: Admin (an Admin runs one Tournament), superuser, moderator
+
+**Take down**:
+A site admin removing a Tournament or Event, in any state, that breaks the site's rules. It works like an Admin deleting a Tournament: treated as not existing everywhere, its staff included, with its slug kept reserved. Taking down an Event takes down its Tournaments too. It's undone only in the database.
+_Avoid_: Ban, moderate, delete (an Admin deletes their own Tournament)
 
 **Organizer**:
 A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.

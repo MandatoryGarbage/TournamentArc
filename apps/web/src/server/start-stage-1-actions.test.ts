@@ -45,8 +45,8 @@ describe("startFirstStageAction", () => {
     expect(after.published).toBe(true);
     expect(after.status).toBe("STARTED");
     expect(manageLanding(after.status, "ADMIN", false)).toBe("queue");
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage`);
-    expect(revalidated).toContain(`/t/${tournament.slug}`);
+    expect(revalidated).toContain("/t/[tournament]/manage");
+    expect(revalidated).toContain("/t/[tournament]");
   });
 
   it("needs the warnings accepted, and a refusal doesn't start", async () => {

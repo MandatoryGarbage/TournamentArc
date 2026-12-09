@@ -59,9 +59,13 @@ describe("findStaffArea", () => {
       tournamentId: tournament.id,
       name: tournament.name,
       slug: tournament.slug,
+      eventSlug: null,
+      eventName: null,
+      eventStaff: false,
       status: "DRAFT",
       published: false,
       role: "ADMIN",
+      eventTournaments: [],
     });
     expect((await findStaffArea(db, organizer.id, tournament.slug))?.role).toBe("ORGANIZER");
   });
@@ -79,7 +83,7 @@ describe("requireStaffArea", () => {
     const { tournament } = await setUpTournament();
     request.path = `/t/${tournament.slug}/manage/participants?x=1`;
 
-    expect(await outcome(() => requireStaffArea(tournament.slug))).toBe(
+    expect(await outcome(() => requireStaffArea(tournament.slug, undefined))).toBe(
       `/sign-in?returnTo=${encodeURIComponent(request.path)}`,
     );
   });
@@ -87,7 +91,7 @@ describe("requireStaffArea", () => {
   it("returns to /manage when the proxy didn't say which page", async () => {
     const { tournament } = await setUpTournament();
 
-    expect(await outcome(() => requireStaffArea(tournament.slug))).toBe(
+    expect(await outcome(() => requireStaffArea(tournament.slug, undefined))).toBe(
       `/sign-in?returnTo=${encodeURIComponent(`/t/${tournament.slug}/manage`)}`,
     );
   });
@@ -97,15 +101,15 @@ describe("requireStaffArea", () => {
     await db.tournament.update({ where: { id: tournament.id }, data: { published: true } });
     await signIn(outsider.id);
 
-    expect(await outcome(() => requireStaffArea(tournament.slug))).toBe("404");
-    expect(await outcome(() => requireStaffArea("no-such-tournament"))).toBe("404");
+    expect(await outcome(() => requireStaffArea(tournament.slug, undefined))).toBe("404");
+    expect(await outcome(() => requireStaffArea("no-such-tournament", undefined))).toBe("404");
   });
 
   it("gives staff the Tournament, their role and themselves", async () => {
     const { tournament, organizer } = await setUpTournament();
     await signIn(organizer.id);
 
-    const area = await requireStaffArea(tournament.slug);
+    const area = await requireStaffArea(tournament.slug, undefined);
 
     expect(area).toMatchObject({
       tournamentId: tournament.id,

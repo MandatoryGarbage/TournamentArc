@@ -32,7 +32,7 @@ import {
   reportResultEvents,
   type LiveUpdatePublisher,
 } from "./live-updates";
-import { lockTournament, parseInput, type Db, type Tx } from "./operation";
+import { lockTournament, parseInput, requireResultsOpen, type Db, type Tx } from "./operation";
 import { storePlacements } from "./placements";
 
 // Running Matches (spec §3.2): Call Match, Uncall Match, Report result and DQ in a Match.
@@ -167,7 +167,7 @@ export async function reportResult(
 ): Promise<ReportResultResult> {
   const { tournamentId, matchId, version, scoreA, scoreB } = parseInput(reportResultInput, input);
   const result = await db.$transaction(async (tx) => {
-    await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
+    requireResultsOpen(await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER"));
     const row = await findMatch(tx, tournamentId, matchId, version);
     return applyReport(tx, actingUserId, row, () => ({ outcome: "played", scoreA, scoreB }));
   });
@@ -193,7 +193,7 @@ export async function dqInMatch(
 ): Promise<ReportResultResult> {
   const { tournamentId, matchId, version, dqParticipantId } = parseInput(dqInMatchInput, input);
   const result = await db.$transaction(async (tx) => {
-    await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
+    requireResultsOpen(await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER"));
     const row = await findMatch(tx, tournamentId, matchId, version);
     if (row.status !== "READY" && row.status !== "IN_PROGRESS") throw matchNotReady(row);
     return applyReport(tx, actingUserId, row, (seeds) => ({

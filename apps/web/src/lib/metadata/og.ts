@@ -38,12 +38,12 @@ export function buildOgMetadata(
  * Unpublished or unknown Tournament, Stage or Pool gives no tags at all: the page itself 404s.
  */
 export async function ogMetadataFor(
-  input: { tournament: string; stage?: string; pool?: string },
+  input: { event?: string; tournament: string; stage?: string; pool?: string },
   db: Db = getDb(),
 ): Promise<Metadata> {
   let page: TournamentPage;
   try {
-    page = await tournamentPage(db, null, { slug: input.tournament });
+    page = await tournamentPage(db, null, { slug: input.tournament, eventSlug: input.event });
   } catch (error) {
     if (error instanceof NotFoundError) return {};
     throw error;

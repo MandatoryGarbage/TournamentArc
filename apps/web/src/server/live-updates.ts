@@ -200,6 +200,11 @@ function participantUpdated(tournamentId: string, participant: Participant): Liv
   return { type: "participant.updated", tournamentId, participant: toLiveParticipant(participant) };
 }
 
+/** Adding, removing and checking in Participants, and opening or closing check-in. */
+export function participantsChangedEvents(tournamentId: string): LiveUpdateEvent[] {
+  return [{ type: "participants.changed", tournamentId }];
+}
+
 export function startStageEvents(tournamentId: string, result: StartStageResult): LiveUpdateEvent[] {
   return [
     { type: "stage.started", tournamentId, stage: toLiveStage(result.stage) },

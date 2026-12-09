@@ -8,8 +8,9 @@
 // Participants, Scores and First To) are CHECK constraints added by hand in the first migration.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -47,6 +48,13 @@ enum StageStatus {
 enum Role {
   ADMIN
   ORGANIZER
+}
+
+/// The role a User holds in one Event (docs/specs/events.md §3.1). An Event Admin is an Admin of every
+/// Tournament in the Event and manages the Event itself. An Event Organizer is an Organizer of every one.
+enum EventStaffRole {
+  EVENT_ADMIN
+  EVENT_ORGANIZER
 }
 
 /// Which part of the Bracket a Match or Round is in. Single Elimination only uses WINNERS.
@@ -87,16 +95,25 @@ model User {
   sessions Session[]
   accounts Account[]
 
-  players         Player[]
+  player          Player?
   tournamentRoles TournamentRole[]
+  eventRoles      EventRole[]
+
+  createdTournaments Tournament[] @relation("TournamentCreator")
+  createdEvents      Event[]      @relation("EventCreator")
 
   startedStages   Stage[]       @relation("StageStartedBy")
   tournamentDqs   Participant[] @relation("ParticipantTournamentDqBy")
+  checkIns        Participant[] @relation("ParticipantCheckedInBy")
   reportedMatches Match[]       @relation("MatchReportedBy")
 
   staffInvitesCreated StaffInvite[] @relation("StaffInviteCreatedBy")
   staffInvitesUsed    StaffInvite[] @relation("StaffInviteUsedBy")
   staffInvitesRevoked StaffInvite[] @relation("StaffInviteRevokedBy")
+
+  eventStaffInvitesCreated EventStaffInvite[] @relation("EventStaffInviteCreatedBy")
+  eventStaffInvitesUsed    EventStaffInvite[] @relation("EventStaffInviteUsedBy")
+  eventStaffInvitesRevoked EventStaffInvite[] @relation("EventStaffInviteRevokedBy")
 }
 
 // ─── Sign-in (Better Auth) ────────────────────────────────────────────────────
@@ -160,14 +177,16 @@ model Player {
   id        String   @id @default(cuid())
   /// The name the Player was created with, used to find it again. Not unique.
   name      String
-  userId    String?
+  /// The User this Player is linked to, or null for one an Admin typed in. A User has at most one
+  /// Player (docs/specs/registration.md §2): Postgres allows any number of nulls under a unique index.
+  userId    String?  @unique
   createdAt DateTime @default(now())
 
-  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  participants Participant[]
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  participants  Participant[]
+  registrations Registration[]
 
   @@index([name])
-  @@index([userId])
 }
 
 // ─── Structure ────────────────────────────────────────────────────────────────
@@ -176,6 +195,9 @@ model Player {
 model Title {
   id   String @id @default(cuid())
   name String @unique
+  /// The First To a new Tournament's default "Bracket" Stage starts with. Set by migrations, one game
+  /// at a time: there is no UI for it.
+  defaultFirstTo Int @default(2)
 
   tournaments Tournament[]
 }
@@ -183,12 +205,15 @@ model Title {
 model Tournament {
   id               String           @id @default(cuid())
   name             String
-  /// Its URL, `/t/{slug}` (ui-core spec §4): lowercase letters, digits and single hyphens. Unique
-  /// among standalone Tournaments, and editable only while Unpublished, so shared links never break.
-  /// Every Tournament is standalone until Events arrive (spec §9). Then an `eventId` column joins
-  /// it, and this becomes unique where `eventId` is null, next to a unique (`eventId`, `slug`).
-  /// Both only loosen it, so no existing slug has to change.
-  slug             String           @unique
+  /// Its URL, `/t/{slug}`, or `/e/{event}/{slug}` inside an Event (ui-core spec §4, docs/specs/events.md
+  /// §6.1): lowercase letters, digits and single hyphens. Unique within its Event (`eventId`, `slug`)
+  /// and among standalone Tournaments, where `eventId` is null. Postgres treats nulls as distinct, so
+  /// the standalone rule is a partial unique index, `Tournament_slug_key`, written by hand in the
+  /// migration `20261208000500_tournaments_in_events` (Prisma's schema can't express it). Editable
+  /// only while Unpublished, so shared links never break.
+  slug             String
+  /// Markdown, shown on the Tournament's page and editable at any status. Null when there is none.
+  description      String?
   titleId          String
   format           Format
   /// Only applies to Double Elimination.
@@ -201,24 +226,129 @@ model Tournament {
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
   /// Published: anyone can see it. Unpublished: only its staff can (ui-core spec §5.3). A new
-  /// Tournament starts Unpublished. Starting Stage 1 publishes it, and it can go back to
-  /// Unpublished only while it's in Draft.
+  /// Tournament starts Unpublished. Starting Stage 1 publishes it, and an Admin can Unpublish it
+  /// from any state; a Started one that's Unpublished has its results paused. In an Unpublished
+  /// Event it's Published with the Event, not on its own (docs/specs/events.md §2.3).
   published        Boolean          @default(false)
-  /// Soft delete (ui-core spec §5.2): set when an Admin deletes an Unpublished Tournament. The row
-  /// and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
+  /// Whether this Tournament has check-in at all (docs/specs/registration.md §6.1). Off by default.
+  checkInEnabled   Boolean          @default(false)
+  /// While on, Players can check themselves in. An Admin opens and closes it by hand in Draft, and
+  /// starting Stage 1 closes it. Only ever true while `checkInEnabled` is.
+  checkInOpen      Boolean          @default(false)
+  /// Whether Players can register themselves (docs/specs/registration.md §3.1). Standalone
+  /// Tournaments only. Closed by default. Opened by an Admin only while Published and in Draft, and
+  /// closed again by unpublishing, by opening check-in and by starting Stage 1.
+  registrationOpen Boolean          @default(false)
+  /// Soft delete (ui-core spec §5.2): set when an Admin deletes the Tournament, from any state, or
+  /// when its Event is deleted or it's taken down. The row and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
   /// the beta it's restored by hand, by clearing this.
   deletedAt        DateTime?
+  /// Set with `deletedAt` when a site admin takes the Tournament down (ADR-0005, Moderation): the id of
+  /// that User. A Take down is a soft delete (`deletedAt`) that remembers who did it, so it can be told
+  /// from an Admin's delete when it's undone by hand (clear both). Not a relation: it must survive
+  /// the User's account being removed.
+  takenDownById    String?
+  /// The User who created it, for the daily creation limit (ADR-0005). Staff roles change, so who
+  /// created it can't be read from them later. Null if the User was deleted, and for rows that
+  /// predate it with no staff to attribute them to.
+  createdById      String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  title       Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  /// The Event this Tournament is one of (docs/specs/events.md §9), or null for a standalone Tournament.
+  eventId String?
+
+  title        Title            @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  event        Event?           @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  createdBy    User?            @relation("TournamentCreator", fields: [createdById], references: [id], onDelete: SetNull)
   roles        TournamentRole[]
   staffInvites StaffInvite[]
   participants Participant[]
   stages       Stage[]
   matches      Match[]
 
+  @@unique([eventId, slug])
   @@index([titleId])
+  @@index([eventId])
+  @@index([createdById, createdAt])
+}
+
+/// A collection of Tournaments run together (docs/specs/events.md §2). Its status (Upcoming, In
+/// Progress, Completed) is never stored: it's worked out from its Tournaments (`eventStatus`).
+model Event {
+  id               String    @id @default(cuid())
+  name             String
+  /// Its URL, `/e/{slug}`: lowercase letters, digits and single hyphens. Unique among Events, and
+  /// editable only while Unpublished, so shared links never break.
+  slug             String    @unique
+  /// Dates only, no times (spec §2.1).
+  startDate        DateTime  @db.Date
+  /// Optional, for Events that last a weekend. Never before `startDate` (a CHECK constraint).
+  endDate          DateTime? @db.Date
+  /// Free text.
+  location         String
+  description      String?
+  /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
+  published        Boolean   @default(false)
+  /// Registration is open for the whole Event (registration spec §3.2): Players can register for any
+  /// of its Published Tournaments still in Draft. Opened only while Published; Unpublishing closes it.
+  /// Its Tournaments' own `registrationOpen` is never read.
+  registrationOpen Boolean   @default(false)
+  /// Branding (spec §2.2), applied to public pages only: `#rrggbb`, lowercase, or null for the
+  /// default look.
+  mainColor        String?
+  accentColor      String?
+  /// Soft delete, like Tournament's: set when an Event Admin deletes the Event, from any state, with
+  /// its Tournaments (or a site admin takes it down). The row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
+  deletedAt        DateTime?
+  /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
+  /// User's id. See Tournament.takenDownById.
+  takenDownById    String?
+  /// The User who created it, for the daily creation limit (ADR-0005). See Tournament.createdById.
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  createdBy     User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  roles         EventRole[]
+  tournaments   Tournament[]
+  staffInvites  EventStaffInvite[]
+  registrations Registration[]
+
+  @@index([createdById, createdAt])
+}
+
+/// One Player's entry into an Event (docs/specs/events.md §5). The Tournaments it covers are not
+/// stored: they're the Player's Participants in the Event's non-deleted Tournaments, so a Participant
+/// and the Registration can't disagree about it. What is stored is that the Registration exists, and
+/// `server/event-registrations.ts` keeps that in step: every Participant in one of an Event's
+/// Tournaments has one, and one with no such Participants is removed.
+model Registration {
+  id        String   @id @default(cuid())
+  playerId  String
+  eventId   String
+  createdAt DateTime @default(now())
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, eventId])
+  @@index([eventId])
+}
+
+/// The role a User holds in one Event. One role per User per Event. "An Event always has at least one
+/// Event Admin" is enforced by the operations, not the database.
+model EventRole {
+  eventId   String
+  userId    String
+  role      EventStaffRole
+  createdAt DateTime       @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
 }
 
 /// The Admin or Organizer role a User holds in one Tournament. One role per User per Tournament.
@@ -268,6 +398,37 @@ model StaffInvite {
   @@index([revokedById])
 }
 
+/// A link an Event Admin creates to make someone an Event Admin or Event Organizer (events spec §3.3).
+/// The same rules as StaffInvite: it works once, expires 7 days after it's created, and can be
+/// revoked before then. Pending means not used, not revoked and not expired.
+model EventStaffInvite {
+  id          String         @id @default(cuid())
+  eventId     String
+  role        EventStaffRole
+  /// SHA-256 of the token in the link, as hex (see StaffInvite).
+  tokenHash   String         @unique
+  /// Null only if that User has been deleted.
+  createdById String?
+  createdAt   DateTime       @default(now())
+  expiresAt   DateTime
+  /// Set together when a User accepts it.
+  usedById    String?
+  usedAt      DateTime?
+  /// Set together when an Event Admin revokes it.
+  revokedAt   DateTime?
+  revokedById String?
+
+  event     Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("EventStaffInviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy    User? @relation("EventStaffInviteUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+  revokedBy User? @relation("EventStaffInviteRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([createdById])
+  @@index([usedById])
+  @@index([revokedById])
+}
+
 /// One entry in one Tournament. For now always one Player.
 model Participant {
   id               String    @id @default(cuid())
@@ -280,12 +441,17 @@ model Participant {
   /// DQ from the Tournament: applies when set.
   tournamentDqAt   DateTime?
   tournamentDqById String?
+  /// Checked in (docs/specs/registration.md §6): when, and by whom (the Player's own User, or the
+  /// Organizer who checked them in). Null until then, and again after an undo.
+  checkedInAt      DateTime?
+  checkedInById    String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   tournament     Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   player         Player     @relation(fields: [playerId], references: [id], onDelete: Restrict)
   tournamentDqBy User?      @relation("ParticipantTournamentDqBy", fields: [tournamentDqById], references: [id], onDelete: SetNull)
+  checkedInBy    User?      @relation("ParticipantCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
   placement      Placement?
 
   matchesAsA Match[] @relation("MatchParticipantA")
@@ -297,6 +463,7 @@ model Participant {
   @@unique([tournamentId, seed])
   @@index([playerId])
   @@index([tournamentDqById])
+  @@index([checkedInById])
 }
 
 /// One phase of a Tournament, ending at a Cut (except the last Stage, which plays to Grand Finals).

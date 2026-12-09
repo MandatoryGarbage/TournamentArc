@@ -1,6 +1,7 @@
 import type { Match } from "@tournamentarc/db";
 import {
   participantPanelInput,
+  type CheckInSummary,
   participantsListInput,
   type ParticipantPanelData,
   type ParticipantPanelInput,
@@ -10,6 +11,7 @@ import {
   type UndoPreviewMatch,
 } from "@tournamentarc/shared";
 import { undoDqFromTournamentPreview } from "./dq-from-tournament";
+import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, requireStaffRole, type Db, type Tx } from "./operation";
 import { roundNamer, roundNaming } from "./round-names";
@@ -21,10 +23,10 @@ const snapshot = { isolationLevel: "RepeatableRead" } as const;
 async function requireStaff(tx: Tx, tournamentId: string, actingUserId: string) {
   const tournament = await tx.tournament.findFirst({
     where: { id: tournamentId, deletedAt: null },
-    select: { status: true, roles: { where: { userId: actingUserId }, select: { role: true } } },
+    select: { status: true, ...effectiveRoleSelect(actingUserId) },
   });
   // No Tournament, or no role in it: ForbiddenError either way.
-  requireStaffRole(tournament?.roles[0]?.role, "ORGANIZER");
+  requireStaffRole(effectiveRoleOfRow(tournament), "ORGANIZER");
   return tournament!;
 }
 
@@ -34,11 +36,27 @@ export async function participantsList(
   actingUserId: string,
   input: ParticipantsListInput,
 ): Promise<ParticipantRow[]> {
+  return (await participantsScreen(db, actingUserId, input)).rows;
+}
+
+/**
+ * The Participants page's read: the rows, and the check-in summary ("18 of 24 checked in", and whether
+ * check-in is on or open) from the same snapshot.
+ */
+export async function participantsScreen(
+  db: Db,
+  actingUserId: string,
+  input: ParticipantsListInput,
+): Promise<{ rows: ParticipantRow[]; checkIn: CheckInSummary }> {
   const { tournamentId } = parseInput(participantsListInput, input);
   return db.$transaction(async (tx) => {
     await requireStaff(tx, tournamentId, actingUserId);
-    const rows = await tx.participant.findMany({ where: { tournamentId } });
-    return rows
+    const { checkInEnabled, checkInOpen } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { checkInEnabled: true, checkInOpen: true },
+    });
+    const participants = await tx.participant.findMany({ where: { tournamentId } });
+    const rows = participants
       .sort(
         (a, b) =>
           (a.seed ?? Number.MAX_SAFE_INTEGER) - (b.seed ?? Number.MAX_SAFE_INTEGER) ||
@@ -49,7 +67,17 @@ export async function participantsList(
         entryName: p.entryName,
         seed: p.seed,
         dqFromTournament: p.tournamentDqAt !== null,
+        checkedIn: p.checkedInAt !== null,
       }));
+    return {
+      rows,
+      checkIn: {
+        enabled: checkInEnabled,
+        open: checkInOpen,
+        checkedInCount: rows.filter((r) => r.checkedIn).length,
+        participantCount: rows.length,
+      },
+    };
   }, snapshot);
 }
 

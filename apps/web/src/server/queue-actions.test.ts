@@ -45,6 +45,6 @@ describe("the Match queue actions", () => {
     expect(reported).toMatchObject({ ok: true });
     expect((await queue()).map((r) => r.matchId)).not.toContain(target.id);
     expect(await queue()).toHaveLength(3);
-    expect(revalidated).toContain(`/t/${tournament.slug}/manage/queue`);
+    expect(revalidated).toContain("/t/[tournament]/manage/queue");
   });
 });
