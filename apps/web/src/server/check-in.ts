@@ -65,7 +65,12 @@ export async function setCheckInEnabled(
   return { enabled };
 }
 
-/** Admin only, while in Draft, with check-in on. Opening an open check-in changes nothing. */
+/**
+ * Admin only, while in Draft, with check-in on. Opening an open check-in changes nothing. Opening it
+ * closes a standalone Tournament's registration, and can't be reopened while check-in is open
+ * (setRegistrationOpen); in an Event, the Tournament drops out of the Event's registration while its
+ * check-in is open (registerForEvent). So nobody registers into a check-in already under way.
+ */
 export async function openCheckIn(
   db: Db,
   actingUserId: string,
@@ -95,7 +100,10 @@ async function setOpen(
   const { tournamentId } = parseInput(checkInStateInput, input);
   await db.$transaction(async (tx) => {
     await lockForCheckIn(tx, tournamentId, actingUserId, "ADMIN");
-    await tx.tournament.update({ where: { id: tournamentId }, data: { checkInOpen: open } });
+    await tx.tournament.update({
+      where: { id: tournamentId },
+      data: open ? { checkInOpen: true, registrationOpen: false } : { checkInOpen: false },
+    });
   });
   await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
 }

@@ -81,7 +81,7 @@ export function EventView({ page }: { page: EventPage }) {
       {page.registrationOpen && (
         <EventRegisterSection
           eventId={page.eventId}
-          tournaments={page.tournaments.filter((t) => t.status === "DRAFT")}
+          tournaments={page.tournaments.filter((t) => t.takesRegistrations)}
         />
       )}
     </main>

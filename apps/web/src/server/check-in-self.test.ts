@@ -34,16 +34,19 @@ function recordingPublisher() {
 
 const participantRow = (id: string) => db.participant.findUniqueOrThrow({ where: { id } });
 
-/** A Published Tournament in Draft, registration open, check-in on and open, with one registered User. */
+/**
+ * A Published Tournament in Draft with one registered User, then check-in on and open (which closes
+ * registration).
+ */
 async function openForCheckIn() {
   const setup = await setUpTournament();
   const input = { tournamentId: setup.tournament.id };
   await publishTournament(db, setup.admin.id, input);
   await setRegistrationOpen(db, setup.admin.id, { ...input, open: true });
-  await setCheckInEnabled(db, setup.admin.id, { ...input, enabled: true });
-  await openCheckIn(db, setup.admin.id, input);
   const user = await createUser("Alex Kim");
   const { participant } = await registerForTournament(db, user.id, input, quiet);
+  await setCheckInEnabled(db, setup.admin.id, { ...input, enabled: true });
+  await openCheckIn(db, setup.admin.id, input);
   return { ...setup, input, user, participant };
 }
 
@@ -77,7 +80,14 @@ describe("a Player checking themselves in", () => {
     const { participant, input, tournament } = await openForCheckIn();
     const stranger = await createUser("Stranger");
     const other = await createUser("Other");
-    await registerForTournament(db, other.id, input, quiet);
+    // Another entrant (registration closed when check-in opened, so they're entered directly).
+    await db.player.create({
+      data: {
+        name: "Other",
+        userId: other.id,
+        participants: { create: { tournamentId: tournament.id, entryName: "Other", seed: 2 } },
+      },
+    });
 
     const error = await rejectionOf(
       checkInSelf(db, stranger.id, { ...input, participantId: participant.id }),

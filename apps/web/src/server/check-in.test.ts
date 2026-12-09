@@ -12,6 +12,8 @@ import { ForbiddenError, NotFoundError } from "./errors";
 import type { LiveUpdatePublisher } from "./live-updates";
 import { participantsScreen } from "./participant-panel";
 import { addParticipant } from "./participants";
+import { setRegistrationOpen } from "./self-registration";
+import { publishTournament } from "./tournaments";
 import { setupPage } from "./setup-page";
 import { startStage } from "./start-stage";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
@@ -125,11 +127,26 @@ describe("opening and closing check-in", () => {
     }
   });
 
-  it("doesn't depend on registration being open", async () => {
-    // Registration isn't there to be open or closed yet: check-in opens on its own.
+  it("opens whether or not registration is open", async () => {
     const { admin, input, tournament } = await withCheckIn();
     await openCheckIn(db, admin.id, input);
     expect((await tournamentRow(tournament.id)).checkInOpen).toBe(true);
+  });
+
+  it("closes registration when opened, and registration stays closed until check-in closes", async () => {
+    const { admin, input, tournament } = await withCheckIn();
+    await publishTournament(db, admin.id, input);
+    await setRegistrationOpen(db, admin.id, { ...input, open: true });
+
+    await openCheckIn(db, admin.id, input);
+    expect(await tournamentRow(tournament.id)).toMatchObject({ checkInOpen: true, registrationOpen: false });
+    await expectRuleViolation(setRegistrationOpen(db, admin.id, { ...input, open: true }), "CHECK_IN_OPEN");
+
+    // Closing check-in doesn't reopen registration by itself, but the Admin can.
+    await closeCheckIn(db, admin.id, input);
+    expect((await tournamentRow(tournament.id)).registrationOpen).toBe(false);
+    await setRegistrationOpen(db, admin.id, { ...input, open: true });
+    expect((await tournamentRow(tournament.id)).registrationOpen).toBe(true);
   });
 });
 

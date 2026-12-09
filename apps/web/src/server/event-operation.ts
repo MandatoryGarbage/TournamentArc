@@ -79,9 +79,10 @@ export async function lockEventWithTournaments(
 }
 
 /**
- * Publishes the Event the Tournament is in, if it's in one (docs/specs/events.md §2.3): publishing a
- * Tournament, or starting its Stage 1, announces its Event too. An Event that's already Published is
- * left as it is.
+ * Publishes the Event the Tournament is in, if it's in one (docs/specs/events.md §2.3): starting a
+ * Tournament's Stage 1 announces its Event too. (Publishing a Tournament doesn't: in an Unpublished
+ * Event it's refused, and the Event is Published instead.) An Event that's already Published is left
+ * as it is.
  *
  * Call it after `lockTournament`: operations that touch both lock the Tournament first, then the
  * Event, so two of them can't wait on each other. The Event lock also keeps Publish, Unpublish and

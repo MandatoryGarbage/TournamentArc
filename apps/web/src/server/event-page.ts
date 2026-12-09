@@ -25,6 +25,11 @@ export interface EventPageTournament {
   format: Format;
   status: TournamentStatus;
   participantCount: number;
+  /**
+   * Whether it takes registrations while the Event's registration is open (registration spec §3.2): it's
+   * in Draft and its check-in isn't open. Opening check-in closes registration for it.
+   */
+  takesRegistrations: boolean;
   /** While it's Started, where it is: "Top 8 · 3 on now" (spec §6.2). `null` otherwise, or before a Match can be played. */
   progress: string | null;
   /** Once it's Completed, its top 8 Placements (spec §6.2, §7), best first. Empty until then. */
@@ -53,7 +58,7 @@ export interface EventPage {
   published: boolean;
   /**
    * Players can register for the Event's Published Tournaments still in Draft (registration spec
-   * §3.2). Only ever while Published. Those Tournaments are the ones in `tournaments` with status Draft.
+   * §3.2). Only ever while Published. Those Tournaments are the ones in `tournaments` with `takesRegistrations`.
    */
   registrationOpen: boolean;
   /** Branding (spec §2.2): `#rrggbb`, or `null` for the default look. */
@@ -91,6 +96,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
           name: true,
           slug: true,
           published: true,
+          checkInEnabled: true,
+          checkInOpen: true,
           title: { select: { name: true } },
           ...progressSelect,
           // Only a Completed Tournament has stored Placements.
@@ -137,6 +144,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       format: t.format,
       status: t.status,
       participantCount: t._count.participants,
+      takesRegistrations: t.status === "DRAFT" && !(t.checkInEnabled && t.checkInOpen),
       progress: progressOf(t),
       top8:
         t.status === "COMPLETED"

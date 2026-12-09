@@ -10,7 +10,7 @@ import { parseInput, type Db } from "./operation";
 import { isSiteAdmin, siteAdminDiscordIds } from "./titles";
 
 // Moderation (ADR-0005): a site admin can Take down any Tournament or Event, in any state. It's the
-// soft delete an Admin's delete of an Unpublished Tournament already is (`deletedAt`): every read and
+// soft delete an Admin's delete of a Tournament already is (`deletedAt`): every read and
 // operation already treats a row with `deletedAt` as not existing, its staff included, and its slug
 // stays reserved. A Take down also records who did it (`takenDownById`), which is how one is told from
 // an Admin's delete when it's undone by hand. There's no undo in the app, and nobody is told.
@@ -67,6 +67,10 @@ export async function takeDownEvent(
   const { eventId } = parseInput(takeDownEventInput, input);
 
   await db.$transaction(async (tx) => {
+    // Its Tournaments first (in id order), then the Event: the order every operation that touches
+    // both uses (event-operation.ts), so this can't deadlock with one of them.
+    await tx.$queryRaw`
+      SELECT id FROM "Tournament" WHERE "eventId" = ${eventId} AND "deletedAt" IS NULL ORDER BY id FOR UPDATE`;
     const [row] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "Event" WHERE id = ${eventId} AND "deletedAt" IS NULL FOR UPDATE`;
     if (!row) throw new NotFoundError("Event", eventId);

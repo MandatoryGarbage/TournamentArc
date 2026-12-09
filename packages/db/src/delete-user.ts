@@ -5,7 +5,7 @@
 //   deleted   the User, their Sessions and Accounts, and their Tournament and Event roles (all cascade);
 //   unlinked  their Player (its `userId` is cleared), because Brackets can't lose people;
 //   kept      Staff Invites they created, used or revoked, Stages they started, Matches they reported
-//             and Participants they DQ'd, with the User cleared, which the schema already allows.
+//             and Participants they DQ'd or checked in, with the User cleared, which the schema already allows.
 // A Tournament or Event they are the only Admin of blocks the deletion unless `leaveWithoutAdmin` is set.
 import type { Prisma, PrismaClient } from "./generated/prisma/client";
 import { inSequence } from "./in-sequence";
@@ -29,6 +29,8 @@ export interface UserDeletionPlan {
     startedStages: number;
     reportedMatches: number;
     tournamentDqs: number;
+    /** Participants they checked in (themselves, or others as an Organizer). */
+    checkIns: number;
   };
   /** Tournaments and Events (not deleted) that would have no Admin left. */
   soleAdminOf: { kind: "Tournament" | "Event"; id: string; name: string }[];
@@ -49,6 +51,7 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
     startedStages,
     reportedMatches,
     tournamentDqs,
+    checkIns,
   ] = await inSequence(
     () => db.session.count({ where: { userId } }),
     () => db.account.count({ where: { userId } }),
@@ -89,6 +92,7 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
     () => db.stage.count({ where: { startedById: userId } }),
     () => db.match.count({ where: { reportedById: userId } }),
     () => db.participant.count({ where: { tournamentDqById: userId } }),
+    () => db.participant.count({ where: { checkedInById: userId } }),
   );
 
   const soleAdminOf: UserDeletionPlan["soleAdminOf"] = [];
@@ -130,7 +134,7 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
     })),
     tournamentRoles: tournamentRoles.map((r) => ({ tournament: r.tournament.name, role: r.role })),
     eventRoles: eventRoles.map((r) => ({ event: r.event.name, role: r.role })),
-    kept: { staffInvites, eventStaffInvites, startedStages, reportedMatches, tournamentDqs },
+    kept: { staffInvites, eventStaffInvites, startedStages, reportedMatches, tournamentDqs, checkIns },
     soleAdminOf,
   };
 }
@@ -166,7 +170,7 @@ export async function deleteUser(
     // Better Auth's short-lived values, in case any is keyed by the email.
     await tx.verification.deleteMany({ where: { identifier: plan.user.email } });
     // Sessions, Accounts, Tournament and Event roles cascade. The Staff Invites, Stages, Matches and
-    // Participants that mention the User have them cleared (ON DELETE SET NULL).
+    // Participants (DQs, check-ins) that mention the User have them cleared (ON DELETE SET NULL).
     await tx.user.delete({ where: { id: userId } });
     return plan;
   });
@@ -189,7 +193,8 @@ export function describePlan(plan: UserDeletionPlan): string[] {
   const k = plan.kept;
   lines.push(
     `  keep, with the User cleared: ${k.staffInvites} Staff Invite(s), ${k.eventStaffInvites} Event Staff Invite(s), ` +
-      `${k.startedStages} started Stage(s), ${k.reportedMatches} reported Match(es), ${k.tournamentDqs} DQ(s)`,
+      `${k.startedStages} started Stage(s), ${k.reportedMatches} reported Match(es), ${k.tournamentDqs} DQ(s), ` +
+      `${k.checkIns} check-in(s)`,
   );
   for (const s of plan.soleAdminOf)
     lines.push(`  BLOCKED: the only Admin of ${s.kind} "${s.name}" (${s.id})`);

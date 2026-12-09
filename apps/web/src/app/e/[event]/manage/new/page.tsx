@@ -27,7 +27,8 @@ export default async function NewEventTournamentPage({ params }: PageProps<"/e/[
     <div className="max-w-xl">
       <h1 className="mb-1 text-2xl font-semibold tracking-tight">Create a Tournament in {event.name}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
-        It starts Unpublished. The Event&rsquo;s Admins are its Admins. Publishing it publishes the Event.
+        It starts Unpublished. The Event&rsquo;s Admins are its Admins. It&rsquo;s Published with the Event,
+        or on its own once the Event is Published.
       </p>
       <CreateTournamentForm
         titles={titles}

@@ -16,7 +16,7 @@ export interface SetEventRegistrationOpenInput {
 /**
  * The Registration section (registration spec §3.2, events spec §6.3): one switch for the whole Event.
  * While it's open, Players can register for any of the Event's Published Tournaments still in Draft,
- * and each one drops out on its own when its Stage 1 starts. It can be opened only while the Event is
+ * and each one drops out on its own while its check-in is open, and when its Stage 1 starts. It can be opened only while the Event is
  * Published, so until then it says why it can't. `action` is the Server Action, passed in so tests can
  * fake it.
  */
@@ -40,7 +40,7 @@ export function EventRegistrationSection({
     <EventSection
       id="registration"
       title="Registration"
-      description="Players register themselves for the Event's Published Tournaments that haven't started. Each one drops out of registration when its first Stage starts."
+      description="Players register themselves for the Event's Published Tournaments that haven't started. Each one drops out of registration while its check-in is open, and for good when its first Stage starts."
     >
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={open ? "default" : "secondary"}>

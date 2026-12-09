@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EventForbiddenError } from "./errors";
 import { eventPage } from "./event-page";
 import { eventPlayersSection } from "./event-players";
-import { moveTournamentIntoEvent, moveTournamentOutOfEvent } from "./event-tournaments";
+import { syncRegistrationsOfTournament } from "./event-registrations";
 import { createEvent, publishEvent } from "./events";
 import { addParticipant, removeParticipant } from "./participants";
 import { startStage } from "./start-stage";
@@ -121,63 +121,6 @@ describe("Removing a Participant", () => {
   });
 });
 
-describe("Moving a Tournament in", () => {
-  async function standaloneWith(names: string[]) {
-    const { tournament, admin } = await setUpTournament();
-    for (const name of names) await enter(admin.id, tournament.id, { name });
-    const event = await createEvent(db, admin.id, {
-      name: "Event",
-      slug: `event-${randomUUID()}`,
-      startDate: "2027-03-13",
-      location: "Hall",
-    });
-    return { tournament, admin, event };
-  }
-
-  it("creates a Registration for each Participant's Player", async () => {
-    const { tournament, admin, event } = await standaloneWith(["Alex", "Bo"]);
-
-    await moveTournamentIntoEvent(db, admin.id, { tournamentId: tournament.id, eventId: event.id });
-
-    expect(await registered(event.id)).toEqual(["Alex", "Bo"]);
-  });
-
-  it("adds the Tournament to a Registration a Player already has in the Event", async () => {
-    const { tournament, admin, event } = await standaloneWith(["Alex"]);
-    const inside = await createInEvent(event.id, admin.id, "Tekken");
-    const alex = await db.player.findFirstOrThrow({
-      where: { participants: { some: { tournamentId: tournament.id } } },
-    });
-    await enter(admin.id, inside.id, { playerId: alex.id });
-
-    await moveTournamentIntoEvent(db, admin.id, { tournamentId: tournament.id, eventId: event.id });
-
-    expect(await db.registration.count({ where: { eventId: event.id } })).toBe(1);
-    const { players } = await eventPlayersSection(db, admin.id, { eventId: event.id });
-    expect(players[0]!.entries).toHaveLength(2);
-  });
-});
-
-describe("Moving a Tournament out", () => {
-  it("removes it from every Registration, and removes the ones left empty", async () => {
-    const { event, admin } = await setUpEvent();
-    const staying = await createInEvent(event.id, admin.id, "SF6");
-    const leaving = await createInEvent(event.id, admin.id, "Tekken");
-    const both = await createPlayer("Alex");
-    await enter(admin.id, staying.id, { playerId: both.id });
-    await enter(admin.id, leaving.id, { playerId: both.id });
-    await enter(admin.id, leaving.id, { name: "Bo" });
-
-    await moveTournamentOutOfEvent(db, admin.id, { tournamentId: leaving.id });
-
-    expect(await registered(event.id)).toEqual(["Alex"]);
-    const { players } = await eventPlayersSection(db, admin.id, { eventId: event.id });
-    expect(players[0]!.entries.map((e) => e.tournamentName)).toEqual(["SF6"]);
-    // Its Participants stay in it, untouched.
-    expect(await db.participant.count({ where: { tournamentId: leaving.id } })).toBe(2);
-  });
-});
-
 describe("Deleting a Tournament", () => {
   it("is like moving it out: it leaves every Registration, and empty ones are removed", async () => {
     const { event, admin } = await setUpEvent();
@@ -216,7 +159,8 @@ describe("The Event page's Players", () => {
     const page = await eventPage(db, null, { slug: event.slug });
 
     expect(page.players).toHaveLength(1);
-    expect(page.players[0]).toMatchObject({ name: "Alex" });
+    // Labelled by the Entry Name ("Tag"), never the Player's own name ("Alex").
+    expect(page.players[0]).toMatchObject({ label: "Tag" });
     expect(page.players[0]!.entries.map((e) => e.tournamentName)).toEqual(["SF6"]);
   });
 
@@ -254,7 +198,9 @@ describe("The Event page's Players", () => {
       startDate: "2027-03-13",
       location: "Hall",
     });
-    await moveTournamentIntoEvent(db, admin.id, { tournamentId: tournament.id, eventId: event.id });
+    // Seeded standalone, then put in the Event as if it had been created there.
+    await db.tournament.update({ where: { id: tournament.id }, data: { eventId: event.id } });
+    await db.$transaction((tx) => syncRegistrationsOfTournament(tx, event.id, tournament.id));
     const other = await createInEvent(event.id, admin.id, "Tekken");
     const player1 = await db.player.findFirstOrThrow({
       where: { name: "Player 1", participants: { some: { tournamentId: tournament.id } } },
@@ -272,8 +218,8 @@ describe("The Event page's Players", () => {
     await playStage(tournament.id, 1, organizer.id);
 
     const page = await eventPage(db, null, { slug: event.slug });
-    const placementsOf = (name: string) =>
-      page.players.find((p) => p.name === name)!.entries.map((e) => [e.tournamentName, e.placement]);
+    const placementsOf = (label: string) =>
+      page.players.find((p) => p.label === label)!.entries.map((e) => [e.tournamentName, e.placement]);
     // Participant A wins every Match, so Seed 1 wins and Seed 2 is knocked out first of the finalists.
     expect(placementsOf("Player 1")).toEqual([
       [tournament.name, 1],
@@ -300,7 +246,7 @@ describe("The Event dashboard's Players", () => {
     for (const userId of [admin.id, organizer.id]) {
       const { players } = await eventPlayersSection(db, userId, { eventId: event.id });
       expect(players).toMatchObject([
-        { name: "Alex", hasAccount: false, entries: [{ tournamentName: "SF6", published: false }] },
+        { label: "Alex", hasAccount: false, entries: [{ tournamentName: "SF6", published: false }] },
       ]);
     }
     expect(await rejectionOf(eventPlayersSection(db, outsider.id, { eventId: event.id }))).toBeInstanceOf(

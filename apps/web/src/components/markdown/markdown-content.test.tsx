@@ -85,6 +85,14 @@ describe("MarkdownContent", () => {
     expect(c.querySelectorAll("p")[0]?.innerHTML).toBe("Line one<br>\nLine two");
   });
 
+  it("styles a fenced code block as a block, not as inline code", () => {
+    const container = html("Inline `code` here.\n\n```\nline one\nline two\n```");
+    const pre = container.querySelector("pre")!;
+    expect(pre).toHaveClass("overflow-x-auto");
+    expect(pre.querySelector("code")).toHaveTextContent(/line one\s+line two/);
+    expect(container.querySelector("p code")).toHaveClass("bg-muted");
+  });
+
   it("shows plain text unchanged", () => {
     html("Bring a setup.");
     expect(screen.getByText("Bring a setup.")).toBeInTheDocument();

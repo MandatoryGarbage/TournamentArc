@@ -160,6 +160,36 @@ describe("PublishControl", () => {
 
     expect(act).not.toHaveBeenCalled();
   });
+
+  it("has no Publish button while its Event is Unpublished, and says it's Published with the Event", () => {
+    renderWithTheme(
+      <PublishControl
+        {...props}
+        published={false}
+        status="DRAFT"
+        event={{ published: false }}
+        action={action()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Published when an Event Admin Publishes the Event/)).toBeInTheDocument();
+  });
+
+  it("can be Published on its own in a Published Event", async () => {
+    const act = action();
+    const { user } = renderWithTheme(
+      <PublishControl {...props} published={false} status="DRAFT" event={{ published: true }} action={act} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(act).toHaveBeenCalledWith({ ...props, published: true });
+  });
+
+  it("can still be Unpublished in an Unpublished Event", () => {
+    renderWithTheme(
+      <PublishControl {...props} published status="DRAFT" event={{ published: false }} action={action()} />,
+    );
+    expect(screen.getByRole("button", { name: "Unpublish" })).toBeInTheDocument();
+  });
 });
 
 describe("RegistrationControl", () => {
@@ -202,6 +232,28 @@ describe("RegistrationControl", () => {
     );
     expect(screen.queryByRole("button", { name: /registration/ })).not.toBeInTheDocument();
     expect(screen.getByText("Closed for good: the Tournament has started.")).toBeVisible();
+  });
+
+  it("can't be opened while check-in is open, and says why", () => {
+    renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft checkInOpen action={action()} />,
+    );
+    expect(screen.queryByRole("button", { name: "Open registration" })).not.toBeInTheDocument();
+    expect(screen.getByText("Closed while check-in is open.")).toBeVisible();
+  });
+
+  it("drops a saved status that something else has since overtaken", async () => {
+    const act = action();
+    const { user, rerender } = renderWithTheme(
+      <RegistrationControl {...props} open={false} published draft action={act} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Open registration" }));
+    rerender(<RegistrationControl {...props} open published draft action={act} />);
+    expect(await screen.findByText("Registration is open")).toBeVisible();
+
+    // Opening check-in closed it.
+    rerender(<RegistrationControl {...props} open={false} published draft checkInOpen action={act} />);
+    expect(screen.queryByText("Registration is open")).not.toBeInTheDocument();
   });
 });
 

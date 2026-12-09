@@ -38,12 +38,12 @@ Until now, every Participant was added by an Admin typing a name. This spec lets
 - **Registration** is a toggle on the setup dashboard (UI core §5.2), next to Publish. It's **closed** by default.
 - An Admin can open it only while the Tournament is **Published** and in **Draft**. Unpublishing closes it.
 - Starting Stage 1 **closes it for good**, because the Participants are locked (Tournament core §4.2).
-- An Admin can close it and open it again any time before that.
+- An Admin can close it and open it again any time before that, except while check-in is open: **opening check-in closes registration** (§6.1).
 
 ### 3.2 Tournaments in an Event
 
 - Registration is **one switch for the whole Event**, on the Event dashboard, opened by an Event Admin. The Event must be Published.
-- While it's open, Players can register for any of the Event's **Published Tournaments still in Draft**. A Tournament that starts drops out of registration on its own; the others stay open.
+- While it's open, Players can register for any of the Event's **Published Tournaments still in Draft**. A Tournament drops out of registration on its own while its check-in is open (§6.1), and for good once it starts; the others stay open.
 - A Tournament in an Event has no registration toggle of its own.
 
 ### 3.3 No approval, no cap
@@ -80,7 +80,8 @@ Check-in is how a Tournament confirms who's actually there before it starts.
 ### 6.1 Turning it on, opening and closing
 
 - **Check-in** is a per-Tournament option on the setup dashboard, **off by default**. In an Event, each Tournament has its own.
-- With it on, an Admin **opens** and **closes** check-in by hand, while the Tournament is in **Draft**. It doesn't depend on registration being open or closed.
+- With it on, an Admin **opens** and **closes** check-in by hand, while the Tournament is in **Draft**.
+- **Opening check-in closes registration**, so nobody registers into a check-in that's under way and is then removed as a no-show (§6.3). A standalone Tournament's registration closes and can't be opened again while check-in is open. A Tournament in an Event drops out of the Event's registration while its check-in is open.
 - Starting Stage 1 ends check-in.
 
 ### 6.2 Checking in

@@ -1,6 +1,7 @@
 import type { LiveUpdateEvent } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
 import { ForbiddenError, NotFoundError } from "./errors";
+import { publishEvent } from "./events";
 import type { LiveUpdatePublisher } from "./live-updates";
 import { addParticipant, removeParticipant } from "./participants";
 import { dropEntry, editEntryName, registerForTournament, setRegistrationOpen } from "./self-registration";
@@ -98,9 +99,9 @@ describe("setRegistrationOpen", () => {
   });
 
   it("is only for a standalone Tournament", async () => {
-    const { event } = await setUpEvent();
+    const { event, admin: eventAdmin } = await setUpEvent();
     const { tournament, admin } = await setUpTournament({ eventId: event.id });
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await publishEvent(db, eventAdmin.id, { eventId: event.id });
 
     await expectRuleViolation(
       setRegistrationOpen(db, admin.id, { tournamentId: tournament.id, open: true }),

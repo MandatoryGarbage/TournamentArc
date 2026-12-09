@@ -107,6 +107,7 @@ describe("eventPage", () => {
         format: "DOUBLE_ELIMINATION",
         status: "DRAFT",
         participantCount: 0,
+        takesRegistrations: true,
         progress: null,
         top8: [],
       },

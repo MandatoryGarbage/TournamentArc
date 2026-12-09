@@ -47,6 +47,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
               slug={setup.slug}
               published={setup.published}
               status={setup.status}
+              event={setup.event}
               action={setPublishedAction}
             />
             {/* A Tournament in an Event has no switch of its own: the Event has one (registration spec §3.2). */}
@@ -56,6 +57,7 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
                 open={setup.registrationOpen}
                 published={setup.published}
                 draft={setup.status === "DRAFT"}
+                checkInOpen={setup.checkIn.enabled && setup.checkIn.open}
                 action={setRegistrationOpenAction}
               />
             )}

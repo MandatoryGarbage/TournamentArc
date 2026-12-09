@@ -77,6 +77,13 @@ const components: Components = {
   td: (p) => <td className="border px-2 py-1" {...strip(p)} />,
   blockquote: (p) => <blockquote className="border-l-2 pl-3 text-muted-foreground" {...strip(p)} />,
   code: (p) => <code className="rounded bg-muted px-1 font-mono text-sm" {...strip(p)} />,
+  // A fenced block: the block carries the background, so its `code` drops the inline pill styling.
+  pre: (p) => (
+    <pre
+      className="overflow-x-auto rounded bg-muted p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0"
+      {...strip(p)}
+    />
+  ),
 };
 
 /**
