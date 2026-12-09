@@ -15,7 +15,7 @@ import {
 } from "@tournamentarc/shared";
 import { requireUnderCreationLimit } from "./creation-limit";
 import { NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
-import { lockEvent, publishEventOfTournament } from "./event-operation";
+import { lockEvent } from "./event-operation";
 import { syncRegistrationsOfTournament } from "./event-registrations";
 import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
@@ -179,7 +179,8 @@ export async function editTournamentSettings(
 /**
  * Admin only (ui-core spec §5.3). Makes the Tournament visible to everyone. Publishing a Tournament
  * that's already Published changes nothing. Allowed from any state, and it's how an Unpublished
- * Tournament in progress gets its results going again.
+ * Tournament in progress gets its results going again. A Tournament in an Unpublished Event can't be
+ * Published on its own (RuleViolationError EVENT_NOT_PUBLISHED): Publishing the Event publishes it.
  */
 export async function publishTournament(
   db: Db,
@@ -190,10 +191,20 @@ export async function publishTournament(
 
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
-    const tournament = await tx.tournament.update({ where: { id: tournamentId }, data: { published: true } });
-    // A Tournament in an Event announces the Event too (docs/specs/events.md §2.3).
-    await publishEventOfTournament(tx, tournamentId);
-    return tournament;
+    // A Tournament in an Unpublished Event is Published with its Event, by an Event Admin
+    // (docs/specs/events.md §2.3). The Tournament's lock is enough: publishing or unpublishing the
+    // Event locks every one of its Tournaments first (lockEventWithTournaments).
+    const { event } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { event: { select: { published: true } } },
+    });
+    if (event && !event.published) {
+      throw new RuleViolationError(
+        "EVENT_NOT_PUBLISHED",
+        "This Tournament's Event is Unpublished. Publishing the Event publishes its Tournaments with it",
+      );
+    }
+    return tx.tournament.update({ where: { id: tournamentId }, data: { published: true } });
   });
 }
 
@@ -246,7 +257,7 @@ export async function deleteTournament(
       select: { eventId: true },
     });
     await tx.tournament.update({ where: { id: tournamentId }, data: { deletedAt: new Date() } });
-    // Like moving it out of its Event: it leaves every Registration, which is removed if left empty.
+    // It leaves every Registration of its Event, which is removed if left empty (events spec §5.3).
     if (eventId !== null) await syncRegistrationsOfTournament(tx, eventId, tournamentId);
   });
 }

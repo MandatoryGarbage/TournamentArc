@@ -125,8 +125,11 @@ export interface SetupPage {
   participants: SetupParticipant[];
   stages: SetupStage[];
   staff: SetupStaff[];
-  /** The Event the Tournament is in, if any. Its Event staff count as staff here (events spec §3). */
-  event: { name: string; slug: string } | null;
+  /**
+   * The Event the Tournament is in, if any. Its Event staff count as staff here (events spec §3). While
+   * it's Unpublished the Tournament can't be Published on its own: it's Published with its Event.
+   */
+  event: { name: string; slug: string; published: boolean } | null;
   eventStaff: SetupEventStaff[];
   checklist: ReadinessChecklist;
 }
@@ -154,6 +157,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
               select: {
                 name: true,
                 slug: true,
+                published: true,
                 deletedAt: true,
                 roles: {
                   select: { userId: true, role: true, user: { select: { name: true } } },
@@ -246,7 +250,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         firstToOverrides: s.firstToOverrides,
       })),
       staff: roles.map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
-      event: event && { name: event.name, slug: event.slug },
+      event: event && { name: event.name, slug: event.slug, published: event.published },
       eventStaff: (event?.roles ?? []).map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
       checklist: {
         participantCount,

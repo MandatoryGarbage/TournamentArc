@@ -80,6 +80,7 @@ describe("EventView", () => {
               format: "SINGLE_ELIMINATION",
               status: "DRAFT",
               participantCount: 12,
+              takesRegistrations: true,
               progress: null,
               top8: [],
             },
@@ -111,8 +112,7 @@ describe("EventView", () => {
           players: [
             {
               playerId: "p1",
-              name: "Alex",
-              hasAccount: false,
+              label: "Alex",
               entries: [
                 { ...entry, tournamentId: "t1", tournamentName: "SF6", placement: 3 },
                 { ...entry, tournamentId: "t2", tournamentName: "Tekken", placement: 9 },
@@ -138,6 +138,7 @@ describe("EventView", () => {
       title: "Street Fighter 6",
       format: "DOUBLE_ELIMINATION" as const,
       participantCount: 12,
+      takesRegistrations: false,
       progress: null,
       top8: [],
     };

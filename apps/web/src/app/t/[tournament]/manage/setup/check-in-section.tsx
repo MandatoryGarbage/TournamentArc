@@ -36,7 +36,7 @@ export function CheckInSection({ setup, actions }: SetupSectionProps & { actions
       title="Check-in"
       description={
         draft
-          ? "Confirm who's actually there before the Tournament starts. Closing check-in removes nobody."
+          ? "Confirm who's actually there before the Tournament starts. Opening check-in closes registration, and closing it removes nobody."
           : "Check-in ended when the Tournament started."
       }
     >

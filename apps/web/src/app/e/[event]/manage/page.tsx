@@ -22,11 +22,7 @@ import { EventRegistrationSection } from "./registration-section";
 import { EventReadOnlySettings } from "./readonly-settings";
 import { EventSettingsSection } from "./settings-section";
 import { EventStaffSection } from "./staff-section";
-import {
-  deleteEventTournamentAction,
-  moveTournamentInAction,
-  moveTournamentOutAction,
-} from "./tournaments-actions";
+import { deleteEventTournamentAction } from "./tournaments-actions";
 import { TournamentsSection } from "./tournaments-section";
 
 export const metadata: Metadata = { title: "Manage Event" };
@@ -95,8 +91,6 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
         section={tournaments}
         eventSlug={event.slug}
         actions={{
-          moveIn: moveTournamentInAction,
-          moveOut: moveTournamentOutAction,
           remove: deleteEventTournamentAction,
         }}
       />

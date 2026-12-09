@@ -10,7 +10,11 @@ import {
   undoCheckIn,
 } from "@/server/check-in";
 import { getDb } from "@/server/db";
-import { revalidateEventPages, revalidateManage } from "@/server/revalidate-tournament";
+import {
+  revalidateEventPages,
+  revalidateManage,
+  revalidatePublicPages,
+} from "@/server/revalidate-tournament";
 
 // Server Actions for check-in on the Participants screen (registration spec §6). Each revalidates the
 // staff area, so the screen it's on comes back fresh. The other devices hear about it from the live update.
@@ -22,17 +26,21 @@ interface ParticipantInput extends TournamentInput {
   participantId: string;
 }
 
+/** Opening check-in closes registration, so the public Tournament and Event pages (and with them the staff area) are revalidated. */
 export async function openCheckInAction(input: TournamentInput) {
   return runOperation(async () => {
     await openCheckIn(getDb(), (await requireUser()).id, input);
-    revalidateManage();
+    revalidatePublicPages();
+    revalidateEventPages();
   });
 }
 
+/** A Tournament in an Event takes registrations again once its check-in closes. */
 export async function closeCheckInAction(input: TournamentInput) {
   return runOperation(async () => {
     await closeCheckIn(getDb(), (await requireUser()).id, input);
-    revalidateManage();
+    revalidatePublicPages();
+    revalidateEventPages();
   });
 }
 

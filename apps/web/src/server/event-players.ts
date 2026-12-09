@@ -20,25 +20,33 @@ export interface EventPlayerEntry {
   placement: number | null;
 }
 
-/** One Registration: a Player and the Tournaments of the Event they entered, in the Tournaments' order. */
+/**
+ * One Registration: a Player and the Tournaments of the Event they entered, in the Tournaments' order.
+ *
+ * Only Entry Names are shown, never the Player's own name: a self-registered Player is named after the
+ * User's Discord display name, which they may not want shown next to a tag they entered under.
+ */
 export interface EventPlayer {
   playerId: string;
-  name: string;
-  /** Whether the Player is linked to a User. An Admin-typed Player isn't. */
-  hasAccount: boolean;
+  /** What the row is labelled with: the Entry Name of the Player's first entry listed. */
+  label: string;
+  /** Whether the Player is linked to a User (an Admin-typed Player isn't). Only for staff. */
+  hasAccount?: boolean;
   entries: EventPlayerEntry[];
 }
 
 /**
- * The Event's Registrations as rows, by Player name. Only the Event's non-deleted Tournaments matching
- * `tournaments` count (the page passes just the Published ones), and a Registration with none of them
- * left is left out. Placements are only given for Completed Tournaments. Takes no lock, and no
- * permission check: callers decide who may see which Tournaments.
+ * The Event's Registrations as rows, by label (see EventPlayer). Only the Event's non-deleted
+ * Tournaments matching `tournaments` count (the page passes just the Published ones), and a
+ * Registration with none of them left is left out. Placements are only given for Completed Tournaments.
+ * `staff` adds `hasAccount`. Takes no lock, and no permission check: callers decide who may see which
+ * Tournaments.
  */
 export async function eventPlayers(
   db: Db,
   eventId: string,
   tournaments: Prisma.TournamentWhereInput = {},
+  { staff = false }: { staff?: boolean } = {},
 ): Promise<EventPlayer[]> {
   const registrations = await db.registration.findMany({
     where: { eventId },
@@ -46,7 +54,6 @@ export async function eventPlayers(
       player: {
         select: {
           id: true,
-          name: true,
           userId: true,
           participants: {
             where: { tournament: { AND: [{ eventId, deletedAt: null }, tournaments] } },
@@ -64,11 +71,8 @@ export async function eventPlayers(
   });
 
   return registrations
-    .map(({ player }) => ({
-      playerId: player.id,
-      name: player.name,
-      hasAccount: player.userId !== null,
-      entries: player.participants
+    .flatMap(({ player }): EventPlayer[] => {
+      const entries = player.participants
         .toSorted(
           (a, b) =>
             a.tournament.createdAt.getTime() - b.tournament.createdAt.getTime() ||
@@ -81,10 +85,19 @@ export async function eventPlayers(
           published: t.published,
           entryName,
           placement: t.status === "COMPLETED" ? (placement?.number ?? null) : null,
-        })),
-    }))
-    .filter((p) => p.entries.length > 0)
-    .sort((a, b) => a.name.localeCompare(b.name) || a.playerId.localeCompare(b.playerId));
+        }));
+      const [first] = entries;
+      if (!first) return [];
+      return [
+        {
+          playerId: player.id,
+          label: first.entryName,
+          ...(staff && { hasAccount: player.userId !== null }),
+          entries,
+        },
+      ];
+    })
+    .sort((a, b) => a.label.localeCompare(b.label) || a.playerId.localeCompare(b.playerId));
 }
 
 /**
@@ -98,5 +111,5 @@ export async function eventPlayersSection(
 ): Promise<{ eventId: string; players: EventPlayer[] }> {
   const { eventId } = parseInput(eventPlayersSectionInput, input);
   requireEventRole(await eventRoleOf(db, eventId, actingUserId), "EVENT_ORGANIZER");
-  return { eventId, players: await eventPlayers(db, eventId) };
+  return { eventId, players: await eventPlayers(db, eventId, {}, { staff: true }) };
 }

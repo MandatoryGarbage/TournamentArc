@@ -48,7 +48,13 @@ export async function setRegistrationOpen(
     const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
     const current = await tx.tournament.findUniqueOrThrow({
       where: { id: tournamentId },
-      select: { published: true, eventId: true, registrationOpen: true },
+      select: {
+        published: true,
+        eventId: true,
+        registrationOpen: true,
+        checkInEnabled: true,
+        checkInOpen: true,
+      },
     });
     if (open) {
       if (current.eventId !== null) throw notStandalone();
@@ -59,6 +65,14 @@ export async function setRegistrationOpen(
         );
       }
       requireDraft(locked);
+      // Opening check-in closes registration (registration spec §6.1), so nobody registers into a
+      // check-in already under way.
+      if (current.checkInEnabled && current.checkInOpen) {
+        throw new RuleViolationError(
+          "CHECK_IN_OPEN",
+          "Registration can't be opened while check-in is open. Close check-in first",
+        );
+      }
     }
     if (current.registrationOpen === open) return { registrationOpen: open };
     await tx.tournament.update({ where: { id: tournamentId }, data: { registrationOpen: open } });
@@ -198,6 +212,14 @@ export async function registerForEvent(
         `Registration for ${started.name} is closed: it has started`,
       );
     }
+    // Opening a Tournament's check-in closes registration for it (registration spec §6.1).
+    const checkingIn = tournaments.find((t) => t.checkInEnabled && t.checkInOpen);
+    if (checkingIn) {
+      throw new RuleViolationError(
+        "REGISTRATION_CLOSED",
+        `Registration for ${checkingIn.name} is closed: its check-in has started`,
+      );
+    }
 
     const { player, created } = await playerOf(tx, actingUserId);
     const already = await tx.participant.findFirst({
@@ -285,12 +307,15 @@ interface LockedForPlayer {
   published: boolean;
   eventId: string | null;
   registrationOpen: boolean;
+  checkInEnabled: boolean;
+  checkInOpen: boolean;
 }
 
 /** Locks the Tournament row for the transaction, like `lockTournament` but for any User. */
 export async function lockTournamentOfPlayer(tx: Tx, tournamentId: string): Promise<LockedForPlayer> {
   const [tournament] = await tx.$queryRaw<LockedForPlayer[]>`
-    SELECT id, name, status, published, "eventId", "registrationOpen" FROM "Tournament"
+    SELECT id, name, status, published, "eventId", "registrationOpen", "checkInEnabled", "checkInOpen"
+    FROM "Tournament"
     WHERE id = ${tournamentId} AND "deletedAt" IS NULL FOR UPDATE`;
   if (!tournament) throw new NotFoundError("Tournament", tournamentId);
   return tournament;

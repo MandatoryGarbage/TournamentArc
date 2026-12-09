@@ -1,7 +1,7 @@
 -- Check-in (docs/specs/registration.md §6): a per-Tournament option, opened and closed by hand, and on
 -- each Participant when they checked in and who checked them in.
 --
--- Additive only (ADR-0005): new columns with defaults (or nullable), which the code already deployed
+-- Additive only (ADR-0004): new columns with defaults (or nullable), which the code already deployed
 -- never reads or writes, so it's safe to run against it.
 
 -- AlterTable

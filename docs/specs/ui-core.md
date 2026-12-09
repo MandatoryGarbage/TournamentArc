@@ -282,7 +282,7 @@ Events aren't built in v1. These decisions are settled so v1 doesn't get in thei
 
 - An **Event** is a collection of Tournaments, for example a monthly with five or six Tournaments. Many Tournaments stay standalone.
 - **URLs:** standalone Tournaments stay at `/t/{tournament}`. Tournaments in an Event are at `/e/{event}/{tournament}`, with slugs unique within the Event. The Event page is `/e/{event}`.
-- A Tournament can be **moved into or out of an Event only while it's Unpublished**, so no shared link ever moves.
+- A Tournament is in an Event only if it was **created there**, and it never moves out of it.
 - **Registration:** a Player registers once for the Event and picks which Tournaments to enter, becoming one Participant in each, with its own Seed and Entry Name.
 - **Staff:** an Event has Admins who are Admins of every Tournament in it. Each Tournament can also have staff of its own, so one person can run one game without managing the rest.
 - The **scheduling conflict resolver** belongs here: it flags a Player whose Matches in different Tournaments of the same Event would hold each other up.

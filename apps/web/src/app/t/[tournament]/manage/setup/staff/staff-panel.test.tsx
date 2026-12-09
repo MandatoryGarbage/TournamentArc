@@ -74,7 +74,7 @@ describe("StaffPanel", () => {
   });
 
   it("shows both levels for someone with an Event role, and lists Event staff who have no role here", () => {
-    const setup = makeSetup(staff, { name: "FGC Monthly", slug: "fgc-monthly" }, [
+    const setup = makeSetup(staff, { name: "FGC Monthly", slug: "fgc-monthly", published: true }, [
       { userId: "u2", name: "Bo", role: "EVENT_ORGANIZER" },
       { userId: "u9", name: "Eve", role: "EVENT_ADMIN" },
     ]);
@@ -94,7 +94,7 @@ describe("StaffPanel", () => {
   });
 
   it("lets the only Admin of a Tournament in an Event change or leave, since Event Admins cover it", () => {
-    const setup = makeSetup(staff, { name: "FGC Monthly", slug: "fgc-monthly" });
+    const setup = makeSetup(staff, { name: "FGC Monthly", slug: "fgc-monthly", published: true });
     renderWithTheme(<StaffPanel setup={setup} currentUserId="u1" invites={[]} actions={fakeActions()} />);
 
     const ann = screen.getByRole("listitem", { name: "Ann (you)" });

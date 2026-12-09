@@ -3,16 +3,17 @@ import { ordinal } from "@/lib/ordinal";
 import type { EventPlayer } from "@/server/event-players";
 
 /**
- * One row per Registration (events spec §6.2 item 3, §7): the Player, then each Tournament they
- * entered with their Placement in it once it's known, like "Alex: 3rd in SF6, 9th in Tekken". On the
- * dashboard (`staff`) it also marks Unpublished Tournaments and Players with no account.
+ * One row per Registration (events spec §6.2 item 3, §7): the Player, by their first Entry Name, then
+ * each Tournament they entered with their Placement in it once it's known, like "Alex: 3rd in SF6, 9th
+ * in Tekken". Only Entry Names are shown, never the Player's own name. On the dashboard (`staff`) it
+ * also marks Unpublished Tournaments and Players with no account.
  */
 export function PlayersList({ players, staff = false }: { players: EventPlayer[]; staff?: boolean }) {
   return (
     <ul className="divide-y rounded-lg border">
       {players.map((player) => (
         <li key={player.playerId} className="px-3 py-2 leading-7">
-          <span className="font-medium">{player.name}</span>
+          <span className="font-medium">{player.label}</span>
           <span aria-hidden>: </span>
           <ul className="inline">
             {player.entries.map((entry, i) => (
@@ -23,7 +24,7 @@ export function PlayersList({ players, staff = false }: { players: EventPlayer[]
                   </>
                 )}
                 {entry.tournamentName}
-                {entry.entryName !== player.name && (
+                {entry.entryName !== player.label && (
                   <span className="text-muted-foreground"> (as {entry.entryName})</span>
                 )}
                 {staff && !entry.published && (
@@ -35,7 +36,7 @@ export function PlayersList({ players, staff = false }: { players: EventPlayer[]
               </li>
             ))}
           </ul>
-          {staff && !player.hasAccount && (
+          {staff && player.hasAccount === false && (
             <Badge variant="secondary" className="ml-2">
               No account
             </Badge>

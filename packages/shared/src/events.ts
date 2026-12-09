@@ -114,28 +114,6 @@ export type RevokeEventStaffInviteInput = z.input<typeof revokeEventStaffInviteI
 export const listPendingEventStaffInvitesInput = z.object({ eventId: id });
 export type ListPendingEventStaffInvitesInput = z.input<typeof listPendingEventStaffInvitesInput>;
 
-/** Move a standalone, Unpublished Tournament into an Event (spec §2.5). Its Admin must be an Event Admin too. */
-export const moveTournamentIntoEventInput = z.object({
-  tournamentId: id,
-  eventId: id,
-  /** A new slug for it in the Event, needed when its own is taken there. */
-  slug: slug.optional(),
-});
-export type MoveTournamentIntoEventInput = z.input<typeof moveTournamentIntoEventInput>;
-
-/** Move an Unpublished Tournament out of its Event, to be standalone (spec §2.5). */
-export const moveTournamentOutOfEventInput = z.object({
-  tournamentId: id,
-  /** A new slug for it among standalone Tournaments, needed when its own is taken there. */
-  slug: slug.optional(),
-  /**
-   * The Event Admin who stays on as its Admin. Only used when it has no Admin of its own, and
-   * defaults to the Event Admin moving it.
-   */
-  adminUserId: id.optional(),
-});
-export type MoveTournamentOutOfEventInput = z.input<typeof moveTournamentOutOfEventInput>;
-
 /** The Tournaments section of the Event dashboard (spec §6.3), by the Event's id. */
 export const eventTournamentsSectionInput = z.object({ eventId: id });
 export type EventTournamentsSectionInput = z.input<typeof eventTournamentsSectionInput>;

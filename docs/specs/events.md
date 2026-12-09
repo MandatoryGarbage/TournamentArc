@@ -51,7 +51,7 @@ An Event has no Title, Format or First To. Those stay on each Tournament. Two To
 - **Publishing an Event publishes all its Tournaments with it**, in the same transaction: every Tournament in it that still exists (not deleted or taken down) becomes Published, and one that already was stays as it is. The Event Admin is the actor for all of them and needs no role in each Tournament. Publishing an Event that's already Published changes nothing.
 - An Unpublished Event's Tournaments can't be seen, whatever their own state. **Publishing a Tournament, or starting its Stage 1, publishes its Event automatically.**
 - **An Event Admin can Unpublish the Event from any state**, including while Tournaments in it are in progress or Completed. It cascades: in the same transaction every Tournament in it that still exists is Unpublished too and its registration closed. Publishing the Event again restores everything intact. A Tournament in progress that's Unpublished has its results paused (UI core §5.3).
-- A Published Event can hold Unpublished Tournaments: one **created in, or moved into,** an already-Published Event stays Unpublished until its own Admin Publishes it (for example a side bracket added late). They stay hidden until they're Published.
+- A Published Event can hold Unpublished Tournaments: one **created in** an already-Published Event stays Unpublished until its own Admin Publishes it (for example a side bracket added late). They stay hidden until they're Published.
 
 ### 2.4 Status
 
@@ -65,18 +65,16 @@ It's shown as a badge and used for ordering on Home (§6.4). It never gates an a
 
 ### 2.5 Operations
 
-| Operation                            | Who                                                 | Rules                                                                                                                                                                                                                                                                          |
-| ------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Create Event**                     | any User                                            | The creator becomes its first Event Admin. It starts Unpublished.                                                                                                                                                                                                              |
-| **Edit Event**                       | Event Admin                                         | Any time. The slug only while Unpublished.                                                                                                                                                                                                                                     |
-| **Publish / Unpublish**              | Event Admin                                         | §2.3. Both cascade to every Tournament in the Event, in one transaction. Unpublish works from any state.                                                                                                                                                                       |
-| **Create a Tournament in the Event** | Event Admin                                         | The usual fields (UI core §5.1). It starts Unpublished. Its slug must be unique within the Event.                                                                                                                                                                              |
-| **Move a Tournament in**             | Event Admin who is also an Admin of that Tournament | The Tournament must be standalone and Unpublished. If its slug is taken in the Event, the move asks for a new one. Registrations follow (§5.3).                                                                                                                                |
-| **Move a Tournament out**            | Event Admin                                         | The Tournament must be Unpublished. It needs an Admin of its own afterwards: if it has none, the move asks which Event Admin stays on as its Admin, defaulting to the person moving it. Its slug must be free among standalone Tournaments. Registrations follow (§5.3).       |
-| **Delete a Tournament in the Event** | Event Admin, or an Admin of that Tournament         | From any state, as for a standalone Tournament (UI core §5.2): a soft delete, and its slug stays reserved within the Event. It's removed from every Registration, and Registrations left empty are removed (§5.3).                                                             |
-| **Delete Event**                     | Event Admin                                         | From any state: Published or not, with or without Tournaments, in progress or Completed. A soft delete (`deletedAt`) that cascades: in the same transaction every Tournament in it that still exists is soft deleted too. The slugs stay reserved. There's no undo in the app. |
+| Operation                            | Who                                         | Rules                                                                                                                                                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Create Event**                     | any User                                    | The creator becomes its first Event Admin. It starts Unpublished.                                                                                                                                                                                                              |
+| **Edit Event**                       | Event Admin                                 | Any time. The slug only while Unpublished.                                                                                                                                                                                                                                     |
+| **Publish / Unpublish**              | Event Admin                                 | §2.3. Both cascade to every Tournament in the Event, in one transaction. Unpublish works from any state.                                                                                                                                                                       |
+| **Create a Tournament in the Event** | Event Admin                                 | The usual fields (UI core §5.1). It starts Unpublished. Its slug must be unique within the Event.                                                                                                                                                                              |
+| **Delete a Tournament in the Event** | Event Admin, or an Admin of that Tournament | From any state, as for a standalone Tournament (UI core §5.2): a soft delete, and its slug stays reserved within the Event. It's removed from every Registration, and Registrations left empty are removed (§5.3).                                                             |
+| **Delete Event**                     | Event Admin                                 | From any state: Published or not, with or without Tournaments, in progress or Completed. A soft delete (`deletedAt`) that cascades: in the same transaction every Tournament in it that still exists is soft deleted too. The slugs stay reserved. There's no undo in the app. |
 
-Tournaments only move in or out of an Event while Unpublished, so no shared link ever moves.
+Tournaments never move between an Event and standalone: a Tournament is in an Event only if it was created there, and stays in it. Moving them in and out was dropped before v0.2.0 shipped, because once Unpublish worked from any state it let a Tournament that had already been shared change its URL, and moving them isn't needed.
 
 The confirmations in the dashboard (UI core §5.2, §5.3): Publish and Unpublish of the Event each ask first, in one combined confirm that says its Tournaments are Published or Unpublished too and, for Unpublish, how many of them are in progress. Delete Event is a simple confirm when none of its Tournaments has started. Once any is in progress or Completed, the Event Admin has to type its name, and the dialog spells out what's lost.
 
@@ -130,9 +128,7 @@ Only the parts that Events decide. How Players register themselves is in the [re
 
 - **The Player registers** ([registration spec](registration.md) §4.2).
 - **An Admin adds a Participant** to one of the Event's Tournaments (UI core §5.4). This creates the Player's Registration, or adds the Tournament to it.
-- **A Tournament is moved in:** each Participant's Tournament is added to their Player's Registration, which is created if needed.
-- **A Tournament is moved out:** it's removed from every Registration, and its Participants stay in the Tournament untouched. Registrations left empty are removed.
-- **A Tournament is deleted** (§2.5): the same as moving it out.
+- **A Tournament is deleted** (§2.5): it's removed from every Registration. Registrations left empty are removed.
 - **A Participant is removed or drops out:** that Tournament leaves the Registration, which is removed if it's left empty.
 
 So every Participant in one of an Event's Tournaments has a Registration.
@@ -156,14 +152,14 @@ From top to bottom:
 
 1. **Header:** banner, name, dates, location, description and status.
 2. **Tournaments:** a card for each Published Tournament, with Title, Format, status and number of Participants. While it's running, the card shows where it is, for example "Top 8 · 3 on now". Once it's Completed, the card shows its top 8 Placements.
-3. **Players:** one row per Registration, with the Player's name and the Tournaments they entered. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
+3. **Players:** one row per Registration, with the Tournaments they entered. Only **Entry Names** are shown, never the Player's own name (for a self-registered Player that's their Discord display name): the row is labelled with the Entry Name of their first Tournament, and an entry under a different Entry Name says so. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
 4. **Register:** while the Event's registration is open ([registration spec](registration.md) §4.2).
 
 It updates live from its Tournaments' live updates.
 
 ### 6.3 The Event dashboard
 
-Sections for **Settings** (§2.1), **Branding** (§2.2), **Registration** (one switch for the whole Event, [registration spec](registration.md) §3.2), **Tournaments** (create, move in, move out, and each one's status, linking to its `/manage`), **Staff** (§3) and **Players** (Registrations). Like Tournament setup, each section saves on its own and isn't live.
+Sections for **Settings** (§2.1), **Branding** (§2.2), **Registration** (one switch for the whole Event, [registration spec](registration.md) §3.2), **Tournaments** (create, delete, and each one's status, linking to its `/manage`), **Staff** (§3) and **Players** (Registrations). Like Tournament setup, each section saves on its own and isn't live.
 
 ### 6.4 Navigation
 

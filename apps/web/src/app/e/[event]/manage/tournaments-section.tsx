@@ -7,30 +7,21 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { tournamentManageHref } from "@/lib/tournament-paths";
 import type { EventTournamentRow, EventTournamentsSection } from "@/server/event-tournaments-section";
 import { EventSection } from "./event-section";
-import type { MoveInInput, MoveOutInput } from "./tournaments-actions";
 
 const statusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
 
-const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
-
 export interface TournamentsSectionActions {
-  moveIn: (input: MoveInInput) => Promise<ActionResult<{ slug: string }>>;
-  moveOut: (input: MoveOutInput) => Promise<ActionResult<{ slug: string }>>;
   remove: (input: { tournamentId: string }) => Promise<ActionResult<void>>;
 }
 
 /**
- * The Tournaments section of the Event dashboard (events spec §6.3): create one in the Event, move a
- * standalone Unpublished one in, move one out, delete one, and each one's status linking to its
- * `/manage`. The actions are passed in so tests can fake them.
+ * The Tournaments section of the Event dashboard (events spec §6.3): create one in the Event, delete
+ * one, and each one's status linking to its `/manage`. The actions are passed in so tests can fake them.
  */
 export function TournamentsSection({
   section,
@@ -45,7 +36,7 @@ export function TournamentsSection({
     <EventSection
       id="tournaments"
       title="Tournaments"
-      description="Create Tournaments here, or move in a standalone Unpublished one. Tournaments move out only while Unpublished, and can be deleted from any state."
+      description="Create this Event's Tournaments here. They can be deleted from any state."
     >
       <div className="flex flex-col gap-5">
         {section.tournaments.length === 0 ? (
@@ -53,13 +44,7 @@ export function TournamentsSection({
         ) : (
           <ul className="divide-y rounded-lg border">
             {section.tournaments.map((t) => (
-              <TournamentRow
-                key={t.tournamentId}
-                t={t}
-                eventSlug={eventSlug}
-                section={section}
-                actions={actions}
-              />
+              <TournamentRow key={t.tournamentId} t={t} eventSlug={eventSlug} actions={actions} />
             ))}
           </ul>
         )}
@@ -68,7 +53,6 @@ export function TournamentsSection({
             Create Tournament
           </Link>
         </div>
-        <MoveIn section={section} action={actions.moveIn} />
       </div>
     </EventSection>
   );
@@ -77,12 +61,10 @@ export function TournamentsSection({
 function TournamentRow({
   t,
   eventSlug,
-  section,
   actions,
 }: {
   t: EventTournamentRow;
   eventSlug: string;
-  section: EventTournamentsSection;
   actions: TournamentsSectionActions;
 }) {
   return (
@@ -103,184 +85,8 @@ function TournamentRow({
           {t.title} · {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
         </span>
       </div>
-      <div className="flex flex-col gap-3">
-        {t.published ? (
-          <p className="text-sm text-muted-foreground">Published Tournaments can&rsquo;t be moved out.</p>
-        ) : (
-          <MoveOut t={t} section={section} action={actions.moveOut} />
-        )}
-        <DeleteTournament t={t} action={actions.remove} />
-      </div>
+      <DeleteTournament t={t} action={actions.remove} />
     </li>
-  );
-}
-
-function MoveIn({
-  section,
-  action,
-}: {
-  section: EventTournamentsSection;
-  action: TournamentsSectionActions["moveIn"];
-}) {
-  const router = useRouter();
-  const [tournamentId, setTournamentId] = useState("");
-  const [slug, setSlug] = useState<string | null>(null);
-  const { state, run, retry, saving } = useOperation(action, {
-    onSaved: () => {
-      setTournamentId("");
-      setSlug(null);
-      router.refresh();
-    },
-  });
-  const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
-  const chosen = section.movableIn.find((m) => m.tournamentId === tournamentId);
-
-  return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!chosen || saving) return;
-        void run({ eventId: section.eventId, tournamentId, ...(slug !== null && { slug }) });
-      }}
-    >
-      <Label htmlFor="move-in-tournament">Move a Tournament in</Label>
-      {section.movableIn.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          You have no standalone Unpublished Tournament you&rsquo;re an Admin of.
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            id="move-in-tournament"
-            className={selectClass}
-            value={tournamentId}
-            onChange={(e) => {
-              setTournamentId(e.target.value);
-              setSlug(null);
-            }}
-          >
-            <option value="">Choose a Tournament…</option>
-            {section.movableIn.map((m) => (
-              <option key={m.tournamentId} value={m.tournamentId}>
-                {m.name} ({m.slug})
-              </option>
-            ))}
-          </select>
-          <Button type="submit" size="sm" disabled={!chosen || saving}>
-            Move in
-          </Button>
-        </div>
-      )}
-      {taken && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="move-in-slug">New slug in this Event</Label>
-          <Input
-            id="move-in-slug"
-            value={slug ?? taken.suggestion}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            onChange={(e) => setSlug(e.target.value)}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="self-start"
-            disabled={saving}
-            onClick={() =>
-              chosen && void run({ eventId: section.eventId, tournamentId, slug: slug ?? taken.suggestion })
-            }
-          >
-            Move in with this slug
-          </Button>
-        </div>
-      )}
-      <SaveStatus state={state} onRetry={retry} savedLabel="Moved in" />
-    </form>
-  );
-}
-
-function MoveOut({
-  t,
-  section,
-  action,
-}: {
-  t: EventTournamentRow;
-  section: EventTournamentsSection;
-  action: TournamentsSectionActions["moveOut"];
-}) {
-  const router = useRouter();
-  const [adminUserId, setAdminUserId] = useState("");
-  const [slug, setSlug] = useState<string | null>(null);
-  const { state, run, retry, saving } = useOperation(action, { onSaved: () => router.refresh() });
-  const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
-  const input = (newSlug?: string): MoveOutInput => ({
-    tournamentId: t.tournamentId,
-    ...(newSlug !== undefined && { slug: newSlug }),
-    ...(!t.hasOwnAdmin && adminUserId !== "" && { adminUserId }),
-  });
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {!t.hasOwnAdmin && (
-          <>
-            <Label htmlFor={`stay-admin-${t.tournamentId}`} className="text-sm">
-              Admin who stays on
-            </Label>
-            <select
-              id={`stay-admin-${t.tournamentId}`}
-              className={selectClass}
-              value={adminUserId}
-              onChange={(e) => setAdminUserId(e.target.value)}
-            >
-              {section.eventAdmins.map((a) => (
-                // The acting User is the default, so they're the empty value; each Admin is listed once.
-                <option key={a.userId} value={a.you ? "" : a.userId}>
-                  {a.you ? `${a.name} (you)` : a.name}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={saving}
-          aria-label={`Move ${t.name} out`}
-          onClick={() => void run(input())}
-        >
-          Move out
-        </Button>
-      </div>
-      {taken && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`out-slug-${t.tournamentId}`}>New slug among standalone Tournaments</Label>
-          <Input
-            id={`out-slug-${t.tournamentId}`}
-            value={slug ?? taken.suggestion}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            onChange={(e) => setSlug(e.target.value)}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="self-start"
-            disabled={saving}
-            onClick={() => void run(input(slug ?? taken.suggestion))}
-          >
-            Move out with this slug
-          </Button>
-        </div>
-      )}
-      <SaveStatus state={state} onRetry={retry} savedLabel="Moved out" />
-    </div>
   );
 }
 

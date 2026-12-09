@@ -1,5 +1,6 @@
 import type { LiveUpdateEvent } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
+import { closeCheckIn, openCheckIn, setCheckInEnabled } from "./check-in";
 import type { LiveUpdatePublisher } from "./live-updates";
 import { EventForbiddenError, NotFoundError, RuleViolationError } from "./errors";
 import { publishEvent, unpublishEvent } from "./events";
@@ -38,10 +39,10 @@ async function openEvent(count = 2, { open = true }: { open?: boolean } = {}) {
   for (let i = 0; i < count; i++) {
     const setup = await setUpTournament({ eventId: event.id });
     await db.tournament.update({ where: { id: setup.tournament.id }, data: { name: `Tournament ${i + 1}` } });
-    await publishTournament(db, setup.admin.id, { tournamentId: setup.tournament.id });
     tournaments.push(setup.tournament);
   }
-  // Publishing a Tournament published its Event too.
+  // Publishing the Event publishes its Tournaments with it.
+  await publishEvent(db, admin.id, { eventId: event.id });
   if (open) await setEventRegistrationOpen(db, admin.id, { eventId: event.id, open: true });
   return { event, admin, outsider, tournaments };
 }
@@ -143,8 +144,25 @@ describe("registerForEvent", () => {
     expect(events).toHaveLength(2);
     // It shows in the Event page's Players list, and the Tournament not ticked has nobody new.
     const page = await eventPage(db, null, { slug: event.slug });
-    expect(page.players.map((p) => p.name)).toContain("Alex Kim");
+    expect(page.players.map((p) => p.label)).toContain("AK | Marth");
     expect(await db.participant.count({ where: { tournamentId: c.id } })).toBe(0);
+  });
+
+  it("shows only Entry Names on the Event page, never the Player's own (Discord) name", async () => {
+    const { event, tournaments } = await openEvent(1);
+    const user = await createUser("Real Name From Discord");
+
+    await registerForEvent(
+      db,
+      user.id,
+      { eventId: event.id, entries: [{ tournamentId: tournaments[0]!.id, entryName: "Tag" }] },
+      quiet,
+    );
+
+    const page = await eventPage(db, null, { slug: event.slug });
+    expect(page.players).toMatchObject([{ label: "Tag", entries: [{ entryName: "Tag" }] }]);
+    expect(page.players[0]).not.toHaveProperty("hasAccount");
+    expect(JSON.stringify(page)).not.toContain("Real Name From Discord");
   });
 
   it("adds more Tournaments to the same Registration later", async () => {
@@ -209,6 +227,33 @@ describe("registerForEvent", () => {
       quiet,
     );
     expect(await registrationsOf(event.id)).toHaveLength(1);
+  });
+
+  it("refuses a Tournament while its check-in is open, and takes it back once check-in closes", async () => {
+    const { event, admin, tournaments } = await openEvent(2);
+    const checkingIn = { tournamentId: tournaments[1]!.id };
+    await setCheckInEnabled(db, admin.id, { ...checkingIn, enabled: true });
+    await openCheckIn(db, admin.id, checkingIn, quiet);
+    const user = await createUser();
+    const both = {
+      eventId: event.id,
+      entries: [{ tournamentId: tournaments[0]!.id }, checkingIn],
+    };
+
+    await expect(registerForEvent(db, user.id, both, quiet)).rejects.toMatchObject({
+      rule: "REGISTRATION_CLOSED",
+      message: expect.stringMatching(/check-in has started/),
+    });
+    expect(await registrationsOf(event.id)).toEqual([]);
+    // The Event page offers only the other one.
+    const page = await eventPage(db, null, { slug: event.slug });
+    expect(page.tournaments.filter((t) => t.takesRegistrations).map((t) => t.tournamentId)).toEqual([
+      tournaments[0]!.id,
+    ]);
+
+    await closeCheckIn(db, admin.id, checkingIn, quiet);
+    await registerForEvent(db, user.id, both, quiet);
+    expect(await db.participant.count({ where: { tournamentId: checkingIn.tournamentId } })).toBe(1);
   });
 
   it("refuses everything while the Event's registration is closed, and shows the Event as closed", async () => {

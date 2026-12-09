@@ -260,13 +260,17 @@ export type SetEventRegistrationOpenInput = z.input<typeof setEventRegistrationO
 
 /**
  * The acting User registers for the ticked Tournaments of an Event, each with an optional Entry Name
- * (their Player's name without one). At least one, and no Tournament twice.
+ * (their Player's name without one). At least one, at most REGISTER_FOR_EVENT_MAX_ENTRIES, and no
+ * Tournament twice.
  */
+export const REGISTER_FOR_EVENT_MAX_ENTRIES = 50;
 export const registerForEventInput = z.object({
   eventId: id,
   entries: z
     .array(z.object({ tournamentId: id, entryName: name.optional() }))
     .min(1)
+    // Far more than any Event has: each entry locks a row, so a request can't ask for thousands.
+    .max(REGISTER_FOR_EVENT_MAX_ENTRIES)
     .refine((entries) => new Set(entries.map((e) => e.tournamentId)).size === entries.length, {
       message: "Each Tournament can only be ticked once",
     }),

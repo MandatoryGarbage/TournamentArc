@@ -226,8 +226,9 @@ model Tournament {
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
   /// Published: anyone can see it. Unpublished: only its staff can (ui-core spec §5.3). A new
-  /// Tournament starts Unpublished. Starting Stage 1 publishes it, and it can go back to
-  /// Unpublished only while it's in Draft.
+  /// Tournament starts Unpublished. Starting Stage 1 publishes it, and an Admin can Unpublish it
+  /// from any state; a Started one that's Unpublished has its results paused. In an Unpublished
+  /// Event it's Published with the Event, not on its own (docs/specs/events.md §2.3).
   published        Boolean          @default(false)
   /// Whether this Tournament has check-in at all (docs/specs/registration.md §6.1). Off by default.
   checkInEnabled   Boolean          @default(false)
@@ -236,10 +237,10 @@ model Tournament {
   checkInOpen      Boolean          @default(false)
   /// Whether Players can register themselves (docs/specs/registration.md §3.1). Standalone
   /// Tournaments only. Closed by default. Opened by an Admin only while Published and in Draft, and
-  /// closed again by unpublishing, by moving the Tournament into an Event and by starting Stage 1.
+  /// closed again by unpublishing, by opening check-in and by starting Stage 1.
   registrationOpen Boolean          @default(false)
-  /// Soft delete (ui-core spec §5.2): set when an Admin deletes an Unpublished Tournament. The row
-  /// and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
+  /// Soft delete (ui-core spec §5.2): set when an Admin deletes the Tournament, from any state, or
+  /// when its Event is deleted or it's taken down. The row and its slug stay, but the app treats a Tournament with a `deletedAt` as not existing. During
   /// the beta it's restored by hand, by clearing this.
   deletedAt        DateTime?
   /// Set with `deletedAt` when a site admin takes the Tournament down (ADR-0005, Moderation): the id of
@@ -297,8 +298,8 @@ model Event {
   /// default look.
   mainColor        String?
   accentColor      String?
-  /// Soft delete, like Tournament's: set when an Event Admin deletes an Unpublished, empty Event. The
-  /// row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
+  /// Soft delete, like Tournament's: set when an Event Admin deletes the Event, from any state, with
+  /// its Tournaments (or a site admin takes it down). The row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
   deletedAt        DateTime?
   /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
   /// User's id. See Tournament.takenDownById.

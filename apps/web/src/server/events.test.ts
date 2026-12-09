@@ -12,7 +12,6 @@ import {
   setUpEvent,
   setUpTournament,
 } from "./testing/fixtures";
-import { moveTournamentIntoEvent } from "./event-tournaments";
 import type { Db } from "./operation";
 import { createTournament, publishTournament } from "./tournaments";
 
@@ -53,11 +52,16 @@ function failingEventUpdate(): Db {
   );
 }
 
-/** Puts a Tournament into the Event. Moving Tournaments in is a later operation: write the link directly. */
+/**
+ * Puts a Tournament into the Event, writing the link (and `published`) directly: a Tournament can't be
+ * moved into an Event, and one in an Unpublished Event can't be Published on its own.
+ */
 async function addTournament(eventId: string, options: { published?: boolean } = {}) {
   const setup = await setUpTournament();
-  await db.tournament.update({ where: { id: setup.tournament.id }, data: { eventId } });
-  if (options.published) await publishTournament(db, setup.admin.id, { tournamentId: setup.tournament.id });
+  await db.tournament.update({
+    where: { id: setup.tournament.id },
+    data: { eventId, ...(options.published && { published: true }) },
+  });
   return setup;
 }
 
@@ -355,8 +359,7 @@ describe("publishEvent", () => {
       await addTournament(event.id),
       await addTournament(event.id),
     ];
-    await publishTournament(db, c.admin.id, { tournamentId: c.tournament.id });
-    await db.event.update({ where: { id: event.id }, data: { published: false } });
+    await db.tournament.update({ where: { id: c.tournament.id }, data: { published: true } });
 
     await publishEvent(db, admin.id, { eventId: event.id });
 
@@ -417,23 +420,6 @@ describe("publishEvent", () => {
 
     expect(created.published).toBe(false);
     expect(await tournamentRow(created.id)).toMatchObject({ published: false });
-  });
-
-  it("leaves a Tournament moved into an already-Published Event Unpublished", async () => {
-    const { event, admin } = await setUpEvent();
-    await publishEvent(db, admin.id, { eventId: event.id });
-    const standalone = await setUpTournament();
-    await giveEventRole(event.id, standalone.admin.id, "EVENT_ADMIN");
-
-    await moveTournamentIntoEvent(db, standalone.admin.id, {
-      eventId: event.id,
-      tournamentId: standalone.tournament.id,
-    });
-
-    expect(await tournamentRow(standalone.tournament.id)).toMatchObject({
-      eventId: event.id,
-      published: false,
-    });
   });
 
   it("changes nothing when the transaction fails part way", async () => {

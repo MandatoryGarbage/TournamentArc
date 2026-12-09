@@ -112,7 +112,7 @@ export async function editEvent(db: Db, actingUserId: string, input: EditEventIn
  * transaction it Publishes every Tournament in the Event that still exists (deleted and taken-down
  * ones aren't touched; one that's already Published stays as it is). The Event Admin is the actor for
  * all of them, with no need for a role in each Tournament. Publishing an Event that's already
- * Published changes nothing: Tournaments created in, or moved into, a Published Event later stay
+ * Published changes nothing: Tournaments created in a Published Event later stay
  * Unpublished until their own Admin Publishes them.
  */
 export async function publishEvent(db: Db, actingUserId: string, input: PublishEventInput): Promise<Event> {

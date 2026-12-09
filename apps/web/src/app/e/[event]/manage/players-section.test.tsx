@@ -11,8 +11,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const players: EventPlayer[] = [
   {
     playerId: "p1",
-    name: "Alex",
-    hasAccount: true,
+    label: "Alex",
+    hasAccount: false,
     entries: [
       {
         tournamentId: "t1",
@@ -32,7 +32,6 @@ const players: EventPlayer[] = [
       },
     ],
   },
-  { playerId: "p2", name: "Bo", hasAccount: false, entries: [] },
 ];
 
 describe("PlayersSection", () => {
@@ -44,6 +43,7 @@ describe("PlayersSection", () => {
     expect(row).toHaveTextContent("3rd in SF6");
     expect(row).toHaveTextContent("Tekken (as Alx)");
     expect(within(row).getByText("Unpublished")).toBeVisible();
+    expect(within(row).getByText("No account")).toBeVisible();
   });
 
   it("says so when nobody has entered, and has no controls to change anything", () => {
@@ -54,8 +54,8 @@ describe("PlayersSection", () => {
   });
 });
 
-describe("TournamentsSection's Admin who stays on", () => {
-  it("lists each Event Admin once, the acting User as the default", () => {
+describe("TournamentsSection", () => {
+  it("lists each Tournament with a link to its staff area and Delete, and nothing to move it out", () => {
     const section: EventTournamentsSection = {
       eventId: "e1",
       tournaments: [
@@ -68,26 +68,13 @@ describe("TournamentsSection's Admin who stays on", () => {
           status: "DRAFT",
           published: false,
           participantCount: 0,
-          hasOwnAdmin: false,
         },
       ],
-      movableIn: [],
-      eventAdmins: [
-        { userId: "u1", name: "Casey", you: true },
-        { userId: "u2", name: "Dana", you: false },
-      ],
     };
-    const noop = vi.fn();
-    renderWithTheme(
-      <TournamentsSection
-        section={section}
-        eventSlug="fgc"
-        actions={{ moveIn: noop, moveOut: noop, remove: noop }}
-      />,
-    );
+    renderWithTheme(<TournamentsSection section={section} eventSlug="fgc" actions={{ remove: vi.fn() }} />);
 
-    const options = within(screen.getByLabelText("Admin who stays on")).getAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["Casey (you)", "Dana"]);
-    expect(options.map((o) => (o as HTMLOptionElement).value)).toEqual(["", "u2"]);
+    expect(screen.getByRole("link", { name: "SF6" })).toHaveAttribute("href", "/e/fgc/sf6/manage");
+    expect(screen.getByRole("button", { name: "Delete SF6" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /move/i })).toBeNull();
   });
 });

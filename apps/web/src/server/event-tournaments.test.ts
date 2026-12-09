@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { EventForbiddenError, ForbiddenError, NotFoundError, SlugTakenError } from "./errors";
 import { eventPage } from "./event-page";
 import { eventTournamentsSection } from "./event-tournaments-section";
-import { moveTournamentIntoEvent, moveTournamentOutOfEvent } from "./event-tournaments";
 import { createEvent, publishEvent, unpublishEvent } from "./events";
 import { effectiveRoleOf } from "./effective-role";
 import { findStaffArea } from "./staff-area";
@@ -137,161 +136,6 @@ describe("Tournament slugs", () => {
   });
 });
 
-describe("Move a Tournament in", () => {
-  it("moves a standalone Unpublished Tournament into the Event, keeping its staff", async () => {
-    const { event, admin } = await setUpEvent();
-    const setup = await setUpTournament();
-    await db.tournamentRole.create({
-      data: { tournamentId: setup.tournament.id, userId: admin.id, role: "ADMIN" },
-    });
-
-    const moved = await moveTournamentIntoEvent(db, admin.id, {
-      tournamentId: setup.tournament.id,
-      eventId: event.id,
-    });
-
-    expect(moved).toMatchObject({ eventId: event.id, slug: setup.tournament.slug });
-    expect(await effectiveRoleOf(db, moved.id, setup.organizer.id)).toBe("ORGANIZER");
-  });
-
-  it("needs an Event Admin who is also an Admin of the Tournament", async () => {
-    const { event, admin, outsider } = await setUpEvent();
-    const setup = await setUpTournament();
-    const input = { tournamentId: setup.tournament.id, eventId: event.id };
-
-    // An Event Admin who isn't its Admin.
-    expect(await rejectionOf(moveTournamentIntoEvent(db, admin.id, input))).toBeInstanceOf(ForbiddenError);
-    // Its Admin who isn't an Event Admin.
-    expect(await rejectionOf(moveTournamentIntoEvent(db, setup.admin.id, input))).toBeInstanceOf(
-      EventForbiddenError,
-    );
-    expect(await rejectionOf(moveTournamentIntoEvent(db, outsider.id, input))).toBeInstanceOf(ForbiddenError);
-  });
-
-  it("is refused for a Published Tournament, and one already in an Event", async () => {
-    const { event, admin } = await setUpEvent();
-    const setup = await setUpTournament();
-    await db.tournamentRole.create({
-      data: { tournamentId: setup.tournament.id, userId: admin.id, role: "ADMIN" },
-    });
-    const input = { tournamentId: setup.tournament.id, eventId: event.id };
-
-    await publishTournament(db, setup.admin.id, { tournamentId: setup.tournament.id });
-    await expectRuleViolation(moveTournamentIntoEvent(db, admin.id, input), "TOURNAMENT_PUBLISHED");
-
-    await unpublishTournament(db, setup.admin.id, { tournamentId: setup.tournament.id });
-    await moveTournamentIntoEvent(db, admin.id, input);
-    await expectRuleViolation(moveTournamentIntoEvent(db, admin.id, input), "TOURNAMENT_NOT_STANDALONE");
-  });
-
-  it("asks for a new slug when its own is taken in the Event", async () => {
-    const { event, admin } = await setUpEvent();
-    const setup = await setUpTournament();
-    await db.tournamentRole.create({
-      data: { tournamentId: setup.tournament.id, userId: admin.id, role: "ADMIN" },
-    });
-    await createInEvent(event.id, admin.id, setup.tournament.slug);
-    const input = { tournamentId: setup.tournament.id, eventId: event.id };
-
-    const taken = await rejectionOf(moveTournamentIntoEvent(db, admin.id, input));
-    expect(taken).toBeInstanceOf(SlugTakenError);
-    expect(
-      (await db.tournament.findUniqueOrThrow({ where: { id: setup.tournament.id } })).eventId,
-    ).toBeNull();
-
-    const moved = await moveTournamentIntoEvent(db, admin.id, { ...input, slug: "my-new-slug" });
-    expect(moved).toMatchObject({ eventId: event.id, slug: "my-new-slug" });
-  });
-});
-
-describe("Move a Tournament out", () => {
-  it("makes the moving Event Admin its Admin when it has none, and keeps the slug", async () => {
-    const { event, admin } = await setUpEvent();
-    const tournament = await createInEvent(event.id, admin.id);
-
-    const moved = await moveTournamentOutOfEvent(db, admin.id, { tournamentId: tournament.id });
-
-    expect(moved).toMatchObject({ eventId: null, slug: tournament.slug });
-    expect(await db.tournamentRole.findMany({ where: { tournamentId: tournament.id } })).toMatchObject([
-      { userId: admin.id, role: "ADMIN" },
-    ]);
-  });
-
-  it("lets the Event Admin choose which Event Admin stays on, who has to be one", async () => {
-    const { event, admin, outsider } = await setUpEvent();
-    const second = await createUser("Second Admin");
-    await db.eventRole.create({ data: { eventId: event.id, userId: second.id, role: "EVENT_ADMIN" } });
-    const tournament = await createInEvent(event.id, admin.id);
-
-    await expectRuleViolation(
-      moveTournamentOutOfEvent(db, admin.id, { tournamentId: tournament.id, adminUserId: outsider.id }),
-      "NOT_AN_EVENT_ADMIN",
-    );
-    await moveTournamentOutOfEvent(db, admin.id, { tournamentId: tournament.id, adminUserId: second.id });
-
-    expect(await db.tournamentRole.findMany({ where: { tournamentId: tournament.id } })).toMatchObject([
-      { userId: second.id, role: "ADMIN" },
-    ]);
-  });
-
-  it("keeps the Admins it already has", async () => {
-    const { event, admin } = await setUpEvent();
-    const setup = await setUpTournament();
-    await db.tournamentRole.create({
-      data: { tournamentId: setup.tournament.id, userId: admin.id, role: "ADMIN" },
-    });
-    await moveTournamentIntoEvent(db, admin.id, { tournamentId: setup.tournament.id, eventId: event.id });
-
-    await moveTournamentOutOfEvent(db, admin.id, { tournamentId: setup.tournament.id });
-
-    const roles = await db.tournamentRole.findMany({ where: { tournamentId: setup.tournament.id } });
-    expect(roles.map((r) => r.userId).sort()).toEqual([admin.id, setup.admin.id, setup.organizer.id].sort());
-  });
-
-  it("is for Event Admins only, Unpublished Tournaments only, and standalone slugs that are free", async () => {
-    const { event, admin, outsider } = await setUpEvent();
-    const tournament = await createInEvent(event.id, admin.id);
-    const standalone = await setUpTournament();
-
-    expect(
-      await rejectionOf(moveTournamentOutOfEvent(db, outsider.id, { tournamentId: tournament.id })),
-    ).toBeInstanceOf(ForbiddenError);
-    await expectRuleViolation(
-      moveTournamentOutOfEvent(db, standalone.admin.id, { tournamentId: standalone.tournament.id }),
-      "TOURNAMENT_NOT_IN_EVENT",
-    );
-
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
-    await expectRuleViolation(
-      moveTournamentOutOfEvent(db, admin.id, { tournamentId: tournament.id }),
-      "TOURNAMENT_PUBLISHED",
-    );
-    await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
-
-    // Its slug is taken among standalone Tournaments: asks for a new one.
-    await db.tournament.update({ where: { id: tournament.id }, data: { slug: standalone.tournament.slug } });
-    expect(
-      await rejectionOf(moveTournamentOutOfEvent(db, admin.id, { tournamentId: tournament.id })),
-    ).toBeInstanceOf(SlugTakenError);
-    const moved = await moveTournamentOutOfEvent(db, admin.id, {
-      tournamentId: tournament.id,
-      slug: `out-${randomUUID()}`,
-    });
-    expect(moved.eventId).toBeNull();
-  });
-
-  it("refuses an Admin of the Tournament who isn't an Event Admin", async () => {
-    const { event, admin } = await setUpEvent();
-    const tournament = await createInEvent(event.id, admin.id);
-    const own = await createUser("Own Admin");
-    await db.tournamentRole.create({ data: { tournamentId: tournament.id, userId: own.id, role: "ADMIN" } });
-
-    expect(
-      await rejectionOf(moveTournamentOutOfEvent(db, own.id, { tournamentId: tournament.id })),
-    ).toBeInstanceOf(EventForbiddenError);
-  });
-});
-
 describe("Delete a Tournament in the Event", () => {
   it("lets an Event Admin delete an Unpublished one, soft, keeping its slug reserved", async () => {
     const { event, admin } = await setUpEvent();
@@ -315,7 +159,7 @@ describe("Delete a Tournament in the Event", () => {
     expect(
       await rejectionOf(deleteTournament(db, outsider.id, { tournamentId: tournament.id })),
     ).toBeInstanceOf(ForbiddenError);
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await publishEvent(db, admin.id, { eventId: event.id });
     await deleteTournament(db, admin.id, { tournamentId: tournament.id });
     expect(
       (await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).deletedAt,
@@ -336,14 +180,23 @@ describe("Delete a Tournament in the Event", () => {
   });
 });
 
-describe("Publishing a Tournament publishes its Event", () => {
-  it("does, and so does starting its Stage 1", async () => {
+describe("Publishing a Tournament in an Event", () => {
+  it("is refused while the Event is Unpublished, and leaves both as they were", async () => {
     const { event, admin } = await setUpEvent();
     const tournament = await createInEvent(event.id, admin.id);
-    expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(false);
 
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
-    expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(true);
+    await expectRuleViolation(
+      publishTournament(db, admin.id, { tournamentId: tournament.id }),
+      "EVENT_NOT_PUBLISHED",
+    );
+    expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).published).toBe(false);
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).published).toBe(false);
+  });
+
+  it("works on its own once the Event is Published, and starting Stage 1 publishes the Event", async () => {
+    const { event, admin } = await setUpEvent();
+    const tournament = await createInEvent(event.id, admin.id);
+    await publishEvent(db, admin.id, { eventId: event.id });
 
     // Unpublishing the Tournament leaves the Event as it is; unpublishing the Event takes its Tournaments too.
     await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
@@ -379,7 +232,7 @@ describe("An Unpublished Event hides its Tournaments", () => {
   async function publishedInUnpublishedEvent() {
     const { event, admin, outsider } = await setUpEvent();
     const tournament = await createInEvent(event.id, admin.id);
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await publishEvent(db, admin.id, { eventId: event.id });
     // The Event goes back to Unpublished underneath it, as only a hand-edit could do.
     await db.event.update({ where: { id: event.id }, data: { published: false } });
     return { event, admin, outsider, tournament };
@@ -434,7 +287,7 @@ describe("Where a Tournament is served", () => {
   it("serves one in an Event only at /e/{event}/{tournament}, and a standalone one only at /t/{tournament}", async () => {
     const { event, admin } = await setUpEvent();
     const inEvent = await createInEvent(event.id, admin.id, "sf6");
-    await publishTournament(db, admin.id, { tournamentId: inEvent.id });
+    await publishEvent(db, admin.id, { eventId: event.id });
     const standalone = await setUpTournament();
     await publishTournament(db, standalone.admin.id, { tournamentId: standalone.tournament.id });
     const visitor = async (input: { slug: string; eventSlug?: string }) =>
@@ -458,14 +311,9 @@ describe("Where a Tournament is served", () => {
 });
 
 describe("The Event's Tournaments section", () => {
-  it("lists the Event's Tournaments, the standalone ones the Event Admin could move in, and the Event's Admins", async () => {
+  it("lists the Event's Tournaments", async () => {
     const { event, admin, outsider } = await setUpEvent();
     const inEvent = await createInEvent(event.id, admin.id);
-    const mine = await setUpTournament();
-    await db.tournamentRole.create({
-      data: { tournamentId: mine.tournament.id, userId: admin.id, role: "ADMIN" },
-    });
-    const notMine = await setUpTournament();
 
     const section = await eventTournamentsSection(db, admin.id, { eventId: event.id });
 
@@ -475,12 +323,8 @@ describe("The Event's Tournaments section", () => {
         status: "DRAFT",
         published: false,
         participantCount: 0,
-        hasOwnAdmin: false,
       },
     ]);
-    expect(section.movableIn.map((t) => t.tournamentId)).toEqual([mine.tournament.id]);
-    expect(section.movableIn.map((t) => t.tournamentId)).not.toContain(notMine.tournament.id);
-    expect(section.eventAdmins).toEqual([{ userId: admin.id, name: "Event Admin", you: true }]);
     expect(await rejectionOf(eventTournamentsSection(db, outsider.id, { eventId: event.id }))).toBeInstanceOf(
       EventForbiddenError,
     );
@@ -489,7 +333,7 @@ describe("The Event's Tournaments section", () => {
   it("gives the Event page's cards their Title, Format, status and Participant count", async () => {
     const { event, admin } = await setUpEvent();
     const tournament = await createInEvent(event.id, admin.id);
-    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+    await publishEvent(db, admin.id, { eventId: event.id });
 
     const page = await eventPage(db, null, { slug: event.slug });
 

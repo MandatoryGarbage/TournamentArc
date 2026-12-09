@@ -64,6 +64,23 @@ describe("deleteUser", () => {
     ).toBe(0);
   });
 
+  it("counts the check-ins they made, and keeps them with the User cleared", async () => {
+    const { organizer, participants } = await completedTournamentWithLinkedPlayer();
+    const checkedIn = participants[1]!.id;
+    await db.participant.update({
+      where: { id: checkedIn },
+      data: { checkedInAt: new Date(), checkedInById: organizer.id },
+    });
+
+    expect((await planUserDeletion(db, organizer.id))!.kept.checkIns).toBe(1);
+    await deleteUser(db, organizer.id);
+
+    expect(await db.participant.findUniqueOrThrow({ where: { id: checkedIn } })).toMatchObject({
+      checkedInById: null,
+      checkedInAt: expect.any(Date),
+    });
+  });
+
   it("a dry run (planUserDeletion) says what would happen and changes nothing", async () => {
     const { organizer, player } = await completedTournamentWithLinkedPlayer();
 
