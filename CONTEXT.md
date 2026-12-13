@@ -137,7 +137,7 @@ One Player's entry into an Event, holding every Tournament of that Event they've
 _Avoid_: Sign-up, entry (a Participant is the entry in one Tournament), ticket
 
 **Check-in**:
-A Participant confirming they're actually there, before the Tournament starts. It's an option each Tournament can turn on, and an Admin opens and closes it by hand while the Tournament is in Draft. Opening it closes registration for that Tournament. A Player checks themselves in, or an Organizer checks them in. Closing check-in removes nobody: the Admin chooses to remove those who didn't check in.
+A Participant confirming they're actually there, before the Tournament starts. It's an option each Tournament can turn on (an Event can set the default its new Tournaments start with, which only applies when a Tournament is created), and an Admin opens and closes it by hand while the Tournament is in Draft. Opening it closes registration for that Tournament. A Player checks themselves in, or an Organizer checks them in. Closing check-in removes nobody: the Admin chooses to remove those who didn't check in.
 _Avoid_: Attendance, confirm, roll call
 
 **Entry Name**:

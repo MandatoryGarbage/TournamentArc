@@ -35,7 +35,10 @@ export async function createEvent(
   input: CreateEventInput,
   limit?: number,
 ): Promise<Event> {
-  const { name, slug, startDate, endDate, location, description } = parseInput(createEventInput, input);
+  const { name, slug, startDate, endDate, location, description, checkInEnabledDefault } = parseInput(
+    createEventInput,
+    input,
+  );
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
   return retryOnSlugConflict(db, slug, async () =>
@@ -53,6 +56,7 @@ export async function createEvent(
           endDate: endDate ? dateOnly(endDate) : null,
           location,
           description: description || null,
+          checkInEnabledDefault: checkInEnabledDefault ?? false,
           createdById: actingUserId,
           roles: { create: { userId: actingUserId, role: "EVENT_ADMIN" } },
         },

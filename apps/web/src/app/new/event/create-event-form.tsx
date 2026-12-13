@@ -17,6 +17,7 @@ export interface CreateEventFormInput {
   endDate?: string;
   location: string;
   description?: string;
+  checkInEnabledDefault?: boolean;
 }
 
 /** The Create Event form (events spec §2.5). `action` is the Server Action, passed in so tests can fake it. */
@@ -33,6 +34,7 @@ export function CreateEventForm({
     endDate: "",
     location: "",
     description: "",
+    checkInEnabledDefault: false,
   });
   // Once the slug has been typed in, it stops following the name. Emptying it and typing a name follows again.
   const [slugEdited, setSlugEdited] = useState(false);
@@ -58,6 +60,7 @@ export function CreateEventForm({
       ...(draft.endDate && { endDate: draft.endDate }),
       location: draft.location,
       ...(draft.description.trim() && { description: draft.description }),
+      ...(draft.checkInEnabledDefault && { checkInEnabledDefault: true }),
     });
   }
 

@@ -20,6 +20,7 @@ const event: EventPage = {
   description: "Bring a setup.",
   published: false,
   registrationOpen: false,
+  checkInEnabledDefault: false,
   mainColor: null,
   accentColor: null,
   status: "UPCOMING",

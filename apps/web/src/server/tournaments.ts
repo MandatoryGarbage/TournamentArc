@@ -41,7 +41,7 @@ export async function createTournament(
   input: CreateTournamentInput,
   limit?: number,
 ): Promise<Tournament> {
-  const { name, slug, titleId, format, grandFinalsReset, description, eventId } = parseInput(
+  const { name, slug, titleId, format, grandFinalsReset, description, eventId, checkInEnabled } = parseInput(
     createTournamentInput,
     input,
   );
@@ -53,6 +53,15 @@ export async function createTournament(
       if (!user) throw new NotFoundError("User", actingUserId);
       await requireUnderCreationLimit(tx, actingUserId, limit);
       if (eventId) await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+      // In an Event it starts from the Event's default, read now and never again (events spec §2.1).
+      const eventDefault = eventId
+        ? (
+            await tx.event.findUniqueOrThrow({
+              where: { id: eventId },
+              select: { checkInEnabledDefault: true },
+            })
+          ).checkInEnabledDefault
+        : false;
       const title = await requireTitle(tx, titleId);
       if (slug) await requireFreeSlug(tx, slug, eventId ?? null);
 
@@ -64,6 +73,7 @@ export async function createTournament(
           format,
           grandFinalsReset,
           description: description || null,
+          checkInEnabled: checkInEnabled ?? eventDefault,
           createdById: actingUserId,
           // The default Stage runs the whole Bracket: one Pool, no Cut.
           stages: {
