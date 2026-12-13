@@ -284,8 +284,10 @@ know what the database references. To run it by hand against a local setup: `pnp
 
 `sharp` is native. Next's standalone build traces the binary for the platform it is built on
 (`@img/sharp-linux-x64`, for the `node:26-slim` base), so the image must be built on the platform it runs on, as
-Railway and CI do. Check a new image with
-`docker run --rm --entrypoint node <image> -e "require('sharp')"`, run from `/app/apps/web`.
+Railway and CI do. Check a new image by running it and fetching an image (`curl -I http://localhost:3000/img/<id>/<size>` with the
+bucket's variables set), or by loading the binary directly: in the image, `/app/apps/web/.next/node_modules` has a
+`sharp-<hash>` link, and `node -e "require('./sharp-<hash>')"` from that directory loads it. Against a local S3
+server reached by a name other than `localhost` (such as `host.docker.internal`), set `FORCE_PATH_STYLE=true`.
 
 ## Off-site database backups (#144)
 
