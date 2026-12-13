@@ -10,6 +10,7 @@ const setup: SetupPage = {
   slug: "weekly-12",
   description: null,
   eventSlug: null,
+  schedule: null,
   title: { titleId: "title1", name: "Tekken 8" },
   titles: [{ titleId: "title1", name: "Tekken 8" }],
   format: "SINGLE_ELIMINATION",

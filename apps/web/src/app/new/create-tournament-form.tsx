@@ -7,14 +7,17 @@ import {
   SLUG_MAX_LENGTH,
   slugify,
   type CreateTitleInput,
+  type ScheduleInput,
 } from "@tournamentarc/shared";
 import { MarkdownField } from "@/components/markdown/markdown-field";
 import { SaveStatus } from "@/components/save-status";
+import { ScheduleField, useScheduleZone, type ScheduleEvent } from "@/components/schedule/schedule-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { NO_SCHEDULE, scheduleToCreate, type ScheduleDraft } from "@/lib/schedule/draft";
 import { tournamentHref, tournamentManageHref } from "@/lib/tournament-paths";
 import { TitlePicker, type TitleOption } from "./title-picker";
 
@@ -28,6 +31,8 @@ export interface CreateTournamentFormInput {
   grandFinalsReset: boolean;
   /** Markdown. Left out when empty. */
   description?: string;
+  /** Its start date and time: with a time zone, unless it's in an Event, which has one. */
+  schedule?: ScheduleInput;
   /** Set when creating it in an Event. */
   eventId?: string;
 }
@@ -45,7 +50,7 @@ export function CreateTournamentForm({
 }: {
   titles: TitleOption[];
   /** Create it in this Event instead of standalone: it gets no Admin of its own, the Event's Admins count. */
-  event?: { eventId: string; slug: string };
+  event?: ScheduleEvent & { eventId: string };
   /** A site admin can add a Title by typing its name. */
   canCreateTitle?: boolean;
   createTitle: (input: CreateTitleInput) => Promise<ActionResult<TitleOption>>;
@@ -60,13 +65,16 @@ export function CreateTournamentForm({
   const [format, setFormat] = useState<Format>("DOUBLE_ELIMINATION");
   const [grandFinalsReset, setGrandFinalsReset] = useState(true);
   const [description, setDescription] = useState("");
+  const [schedule, setSchedule] = useState<ScheduleDraft>(NO_SCHEDULE);
+  const zone = useScheduleZone(schedule);
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => router.push(tournamentManageHref({ slug, eventSlug: event?.slug ?? null })),
   });
 
   const slug = slugEdited ? slugText : name.trim() ? slugify(name, "tournament") : "";
-  const ready = name.trim() !== "" && slug !== "" && titleId !== "";
+  const ready =
+    name.trim() !== "" && slug !== "" && titleId !== "" && (schedule.startsAt === "" || zone !== "");
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(submitted: FormEvent) {
@@ -80,6 +88,7 @@ export function CreateTournamentForm({
       // The Reset only applies to Double Elimination, and is on by default.
       grandFinalsReset: format === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
       ...(description.trim() !== "" && { description }),
+      ...(schedule.startsAt !== "" && { schedule: scheduleToCreate(schedule, zone, event !== undefined) }),
       ...(event && { eventId: event.eventId }),
     });
   }
@@ -178,6 +187,8 @@ export function CreateTournamentForm({
           </div>
         </div>
       )}
+
+      <ScheduleField idPrefix="tournament" draft={schedule} onChange={setSchedule} event={event} />
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="tournament-description">Description (optional)</Label>

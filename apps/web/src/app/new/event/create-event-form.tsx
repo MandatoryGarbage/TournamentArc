@@ -7,6 +7,7 @@ import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { useBrowserTimeZone } from "@/lib/schedule/browser-time-zone";
 import { eventManageHref } from "@/lib/manage/event-sections";
 import { EventFields, type EventDraft } from "@/app/e/event-fields";
 
@@ -16,6 +17,7 @@ export interface CreateEventFormInput {
   startDate: string;
   endDate?: string;
   location: string;
+  timeZone?: string;
   description?: string;
 }
 
@@ -32,8 +34,11 @@ export function CreateEventForm({
     startDate: "",
     endDate: "",
     location: "",
+    timeZone: "",
     description: "",
   });
+  const browserZone = useBrowserTimeZone();
+  const timeZone = draft.timeZone || browserZone || "";
   // Once the slug has been typed in, it stops following the name. Emptying it and typing a name follows again.
   const [slugEdited, setSlugEdited] = useState(false);
 
@@ -57,6 +62,7 @@ export function CreateEventForm({
       startDate: draft.startDate,
       ...(draft.endDate && { endDate: draft.endDate }),
       location: draft.location,
+      ...(timeZone && { timeZone }),
       ...(draft.description.trim() && { description: draft.description }),
     });
   }
@@ -65,6 +71,7 @@ export function CreateEventForm({
     <form onSubmit={submit} className="grid gap-5 md:grid-cols-2">
       <EventFields
         idPrefix="event"
+        defaultToBrowserZone
         draft={{ ...draft, slug }}
         onChange={(next) => {
           setDraft(next);

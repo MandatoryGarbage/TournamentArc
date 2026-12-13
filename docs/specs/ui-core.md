@@ -22,7 +22,6 @@ This spec covers the first user interface on top of the tournament core: an Admi
 | Offline reporting beyond an open page          | Queued reports on an open page are specified in §6.9. The queue survives a reload (IndexedDB, §6.9). Still deferred: opening the app with no connection (a service worker). |
 | Generated Bracket images for link previews     | v1 has text-only Open Graph tags.                                                                                                                                           |
 | Player page and "my next Match"                | Needs Players linked to Users.                                                                                                                                              |
-| Tournament date and time                       | Belongs with registration and check-in.                                                                                                                                     |
 | Assigning Organizers to Pools                  | v1 uses a Pool filter instead.                                                                                                                                              |
 | Notifying Players when a Match is called       | Needs Players linked to Users.                                                                                                                                              |
 
@@ -61,7 +60,7 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 - **The Tournament slug** is suggested from its name. It's unique among standalone Tournaments, and the Admin can edit it only while the Tournament is Unpublished, so shared links never break.
 - **Stage slugs** come from Stage names and are fixed when the Tournament starts.
-- **Home** (`/`) lists Published Tournaments that are in progress or recent, sorted by when they started (Draft ones by when they were created). For a signed-in User, a "My Tournaments" list of everything they're staff on sits above it. For a signed-out visitor, a one-line banner sits at the top, above the list: what TournamentArc is and that the beta is invite-only (no request-access link). Signed-in Users don't see it. v1 has no search.
+- **Home** (`/`) lists Published Tournaments that are in progress or recent. **Published Tournaments that haven't started and have a start time come first, soonest first, and their cards show it.** The rest are sorted by when they started (Draft ones with no start time by when they were created). For a signed-in User, a "My Tournaments" list of everything they're staff on sits above it. For a signed-out visitor, a one-line banner sits at the top, above the list: what TournamentArc is and that the beta is invite-only (no request-access link). Signed-in Users don't see it. v1 has no search.
 - **Staff navigation:** on a phone, a bottom tab bar in `/manage` with **Queue · Bracket · Participants · Setup**. Setup is shown to Admins only. On desktop, the same sections sit in a sidebar. A Started Tournament opens on Queue, and a Draft one opens on Setup. _Re-evaluate this navigation once there's user feedback._
 - **Link previews:** every public page has Open Graph tags (Tournament and Stage name, Title, status and number of Participants), so links unfurl in Discord.
 - **Theme:** light and dark, following the system setting. Both are tested.
@@ -70,7 +69,15 @@ This spec covers the first user interface on top of the tournament core: an Admi
 
 ### 5.1 Creating it
 
-Name, slug, Title (type to search the list of Titles and pick one), Format, and Grand Finals Reset (on by default, shown only for Double Elimination). A new Tournament starts Unpublished and opens on the setup dashboard.
+Name, slug, Title (type to search the list of Titles and pick one), Format, and Grand Finals Reset (on by default, shown only for Double Elimination). An optional **start date and time** (below). A new Tournament starts Unpublished and opens on the setup dashboard.
+
+**Start date and time.** Stored as a UTC instant plus the **venue's IANA time zone**, and entered as the wall-clock time at the venue.
+
+- A **standalone Tournament** picks a date, a time and a time zone, which starts as the browser's. The zone is validated against the zones the runtime supports.
+- A **Tournament in an Event** picks a date and time only: its zone is the Event's ([events spec](events.md) §2.6), and the picker is limited to the Event's dates in that zone. If the Event has no time zone yet, the control says to set one in the Event's Settings first.
+- It can be set, changed and cleared in Setup while the Tournament is in Draft. Once it has started, its first Stage's `startedAt` is what pages show as when it started, and the scheduled time is no longer shown.
+- It's shown in the **venue's time zone** ("Sat, Mar 14 · 7:00 PM EST") with the **viewer's own time** beside it when their zone differs ("4:00 PM your time"). One formatter does it everywhere: the Tournament page header, the Event page's Tournament list, Home and My Tournaments cards, and the text Open Graph description (venue time only). The viewer's zone is only known in the browser, so the server renders venue time and the local time is added after mount, which keeps hydration consistent.
+- Out of scope: end times or durations, per-Stage or per-Match schedules, calendar export and reminders.
 
 **Adding a Title.** A **site admin** who types a name that no Title matches is offered **Add "…" as a new Title**, which adds it and picks it. Site admins are the Discord users listed in `SITE_ADMIN_DISCORD_IDS` (Discord is the only way to sign in). Anyone else sees "No Title matches. Ask a site admin to add it." Matching ignores case, Latin accents, spaces and punctuation (but not symbols like the + in "C++"), so "tekken8" finds "Tekken 8" and is never offered as new. The server applies the same rule, one add at a time so two admins can't add near-duplicates together, and refuses a near-duplicate, pointing at the existing Title. Review queues and merging Titles are not built: a misspelled Title that was added can be fixed in the database.
 
@@ -81,7 +88,7 @@ Setup isn't linear. Participants arrive until the deadline and Admins work in di
 > 24 Participants ✓ · Stages valid ✓ · 1 warning ⚠ · Seeds complete ✓ · **Start Stage 1**
 
 - The checklist re-runs the Stage checks (core §4.1) after every change to Participants, Stages, Seeds or Format.
-- **Settings** are name, slug, Title, Format, **Name Rounds from** (next to Format), **Round names** (a field per Round of the current Bracket, with the generated name as placeholder and a Reset per Round) and Grand Finals Reset. They lock once Stage 1 starts, except Name Rounds from and Round names: they're display only, so it can be changed at any time, and live pages pick up the change (§8).
+- **Settings** are name, slug, Title, Format, **Start date and time** (§5.1, Draft only), **Name Rounds from** (next to Format), **Round names** (a field per Round of the current Bracket, with the generated name as placeholder and a Reset per Round) and Grand Finals Reset. They lock once Stage 1 starts, except Name Rounds from and Round names: they're display only, so it can be changed at any time, and live pages pick up the change (§8).
 - **Blocking problems** are red and disable Start. **Warnings** are amber and are accepted at Start (§5.8).
 - **Saving:** each section saves on its own. Last save wins: there's no setup version in v1. After each save the section reloads the saved state from the server. Setup screens don't update live.
 - **Delete Tournament** is a control at the bottom of the dashboard, for Admins. It works from **any state**: Published or not, Draft, in progress or Completed, with no need to Unpublish first. A Tournament in **Draft** needs only a simple confirm. One that is **in progress or Completed** needs the Admin to **type its name**, and the dialog spells out what's lost (its Matches, results and Participants), that the slug stays reserved, and that it can't be undone from the app. The Admin then lands on `/`.
@@ -247,7 +254,7 @@ Reporting a result or a DQ in a Match keeps working when the connection drops on
 
 ### 7.1 The Tournament page
 
-- **Header:** name, Title, Format and status.
+- **Header:** name, Title, Format and status, and while it's in Draft its start date and time, if it has one (§5.1).
 - **Stage tabs.** A Stage with several Pools shows a **grid of Pools**, each with its progress and Qualifiers so far. A Stage with one Pool shows its Bracket directly.
 - **Placements** fill in live as people are knocked out, labelled "so far" until the Tournament is Completed. Shared Placements are shown as shared (core §4.6).
 - **A Published Tournament in Draft** shows the Participant list in Seed order and the **Projected Bracket**, marked "Projected, may change". It updates live when Participants register, drop out, or are added, removed or renamed ([registration spec](registration.md) §8), but not for other setup changes, because setup publishes no events.

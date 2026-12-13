@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getDb } from "@/server/db";
 import type { Db } from "@/server/operation";
 import { NotFoundError } from "@/server/errors";
+import { formatVenueTime } from "@/lib/schedule/format";
 import { findPool } from "@/server/stage-page";
 import { tournamentPage, type PagePool, type PageStage, type TournamentPage } from "@/server/tournament-page";
 
@@ -24,7 +25,12 @@ export function buildOgMetadata(
   const subject = stage ? (pool ? `${stage.name}, ${poolName(pool)}` : stage.name) : page.name;
   const status = statusNames[stage ? stage.status : page.status];
   const title = stage ? `${subject} · ${page.name}` : page.name;
-  const description = `${page.title.name} · ${status} · ${participants}`;
+  // Link previews are text for everyone, so the start is in the venue's time zone only.
+  const start =
+    !stage && page.status === "DRAFT" && page.schedule
+      ? ` · ${formatVenueTime(page.schedule.startsAt, page.schedule.timeZone)}`
+      : "";
+  const description = `${page.title.name} · ${status} · ${participants}${start}`;
   return {
     title,
     description,

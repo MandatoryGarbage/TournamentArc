@@ -14,7 +14,7 @@ vi.mock("../staff-actions", () => ({
 
 function makeSetup(
   staff: SetupPage["staff"],
-  event: SetupPage["event"] = null,
+  event: Pick<NonNullable<SetupPage["event"]>, "name" | "slug" | "published"> | null = null,
   eventStaff: SetupPage["eventStaff"] = [],
 ): SetupPage {
   return {

@@ -4,12 +4,14 @@ import {
   eventStatus,
   formatDateOnly,
   type EventPageInput,
+  type Schedule,
   type EventStatus,
 } from "@tournamentarc/shared";
 import { eventPlayers, type EventPlayer } from "./event-players";
 import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { scheduleOf } from "./schedule";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The Event page read (docs/specs/events.md §6.2): what `/e/{event}` draws from. The page is live: it
@@ -25,6 +27,8 @@ export interface EventPageTournament {
   format: Format;
   status: TournamentStatus;
   participantCount: number;
+  /** When it's scheduled to start, in the Event's time zone, while it's still in Draft. `null` otherwise. */
+  schedule: Schedule | null;
   /**
    * Whether it takes registrations while the Event's registration is open (registration spec §3.2): it's
    * in Draft and its check-in isn't open. Opening check-in closes registration for it.
@@ -53,6 +57,8 @@ export interface EventPage {
   /** `YYYY-MM-DD`: dates only, no times. */
   startDate: string;
   endDate: string | null;
+  /** The venue's IANA time zone, or `null` for an Event that hasn't had one set yet. */
+  timeZone: string | null;
   location: string;
   description: string | null;
   published: boolean;
@@ -96,6 +102,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
           name: true,
           slug: true,
           published: true,
+          startsAt: true,
+          timeZone: true,
           checkInEnabled: true,
           checkInOpen: true,
           title: { select: { name: true } },
@@ -128,6 +136,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     slug: event.slug,
     startDate: formatDateOnly(event.startDate),
     endDate: event.endDate && formatDateOnly(event.endDate),
+    timeZone: event.timeZone,
     location: event.location,
     description: event.description,
     published: event.published,
@@ -144,6 +153,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       format: t.format,
       status: t.status,
       participantCount: t._count.participants,
+      schedule: t.status === "DRAFT" ? scheduleOf({ ...t, event }) : null,
       takesRegistrations: t.status === "DRAFT" && !(t.checkInEnabled && t.checkInOpen),
       progress: progressOf(t),
       top8:

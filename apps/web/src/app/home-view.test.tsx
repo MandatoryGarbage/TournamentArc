@@ -21,6 +21,7 @@ const item = (n: number, extra: Partial<TournamentListItem> = {}): TournamentLis
   status: "STARTED",
   participantCount: 12,
   progress: null,
+  schedule: null,
   ...extra,
 });
 const entry = (n: number, extra: Partial<TournamentListItem> = {}): HomeEntry => ({
@@ -95,6 +96,27 @@ describe("HomeView", () => {
       "TournamentArc runs brackets for local tournaments, live from your phone. Closed beta: invite only.",
     );
     expect(screen.getByRole("note")).not.toHaveTextContent("Open beta");
+  });
+
+  it("shows an upcoming Tournament's start in the venue's time zone, and none once it has no schedule", () => {
+    const schedule = { startsAt: "2027-03-14T00:00:00.000Z", timeZone: "America/New_York" };
+    renderWithTheme(
+      <HomeView
+        tournaments={[
+          entry(1, { status: "DRAFT", schedule }),
+          entry(2, { status: "DRAFT" }),
+          eventEntry({
+            tournaments: [item(3, { status: "DRAFT", schedule, eventSlug: "fgc-monthly" })],
+          }),
+        ]}
+        mine={null}
+        entered={null}
+      />,
+    );
+
+    const starts = screen.getAllByTestId("tournament-start");
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toHaveTextContent("Sat, Mar 13 · 7:00 PM EST");
   });
 
   it("shows where a running Tournament is", () => {

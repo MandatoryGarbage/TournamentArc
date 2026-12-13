@@ -17,7 +17,7 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Registration and check-in**           | Now specced in [Self-registration and check-in](registration.md). §5 here stays the part Events decide.                                            |
 | **Entry fees**                          | Some Events charge one. It will limit when a Player can change their Registration (§5.2).                                                          |
-| **Scheduling conflict resolver**        | See §8 for what's settled. Brings Tournament start times, a number of setups per Tournament, and Match-length estimates.                           |
+| **Scheduling conflict resolver**        | See §8 for what's settled. Brings a number of setups per Tournament and Match-length estimates. Tournament start times exist already (§2.6).       |
 | **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                              |
 | **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                              |
 | **Event banner image**                  | Deferred to a later release on Event customization, with generated link-preview images (#73). v0.2.0 ships the main and accent colors only (§2.2). |
@@ -32,6 +32,7 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 - **Slug:** suggested from the name, unique among Events, editable only while the Event is Unpublished.
 - **Start date** and optional **end date** (for weekend Events). Dates only, no times.
 - **Location:** free text.
+- **Time zone:** the venue's IANA zone, which its Tournaments' start times are in (§2.6). Set when the Event is created (the form starts with the browser's zone) and editable in Settings. Events that existed before it was added have none until an Event Admin sets one.
 - **Description:** optional, short.
 - **Branding** (§2.2).
 
@@ -77,6 +78,15 @@ It's shown as a badge and used for ordering on Home (§6.4). It never gates an a
 Tournaments never move between an Event and standalone: a Tournament is in an Event only if it was created there, and stays in it. Moving them in and out was dropped before v0.2.0 shipped, because once Unpublish worked from any state it let a Tournament that had already been shared change its URL, and moving them isn't needed.
 
 The confirmations in the dashboard (UI core §5.2, §5.3): Publish and Unpublish of the Event each ask first, in one combined confirm that says its Tournaments are Published or Unpublished too and, for Unpublish, how many of them are in progress. Delete Event is a simple confirm when none of its Tournaments has started. Once any is in progress or Completed, the Event Admin has to type its name, and the dialog spells out what's lost.
+
+### 2.6 Tournament start times
+
+A Tournament can have a start date and time (UI core §5.1). Inside an Event:
+
+- **The Event has the time zone.** A Tournament in an Event stores no zone of its own: its start is a UTC instant, shown in the Event's zone.
+- **It must start within the Event's dates**, a day from the start date to the end date (or the start date alone), counted in the Event's zone. Setting one is refused with the dates in the message, and while the Event has no time zone it can't be scheduled at all.
+- **Changing the Event's dates or time zone is refused** if a scheduled Tournament (not deleted) would then start outside its dates, and the message names those Tournaments. Reschedule or clear them first.
+- The Event page's Tournament card shows the start while the Tournament is in Draft (§6.2).
 
 ## 3. Staff
 
@@ -151,7 +161,7 @@ So every Participant in one of an Event's Tournaments has a Registration.
 From top to bottom:
 
 1. **Header:** banner, name, dates, location, description and status.
-2. **Tournaments:** a card for each Published Tournament, with Title, Format, status and number of Participants. While it's running, the card shows where it is, for example "Top 8 · 3 on now". Once it's Completed, the card shows its top 8 Placements.
+2. **Tournaments:** a card for each Published Tournament, with Title, Format, status and number of Participants. While it's in Draft and has a start time, the card shows it (§2.6). While it's running, the card shows where it is, for example "Top 8 · 3 on now". Once it's Completed, the card shows its top 8 Placements.
 3. **Players:** one row per Registration, with the Tournaments they entered. Only **Entry Names** are shown, never the Player's own name (for a self-registered Player that's their Discord display name): the row is labelled with the Entry Name of their first Tournament, and an entry under a different Entry Name says so. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
 4. **Register:** while the Event's registration is open ([registration spec](registration.md) §4.2).
 
@@ -165,7 +175,7 @@ Sections for **Settings** (§2.1), **Branding** (§2.2), **Registration** (one s
 
 - **A Tournament page inside an Event** uses the Event's branding. Its header links back to the Event ("FGC Monthly #12 › SF6"), and a **switcher** jumps to the Event's other Published Tournaments. Otherwise it's the same as a standalone Tournament page.
 - **Staff:** the `/manage` navigation (UI core §4) has a **Tournament switcher** for staff with roles in more than one of the Event's Tournaments. It opens the same screen (Queue, Bracket, Participants, Setup) in the other Tournament.
-- **Home:** a Published Event is **one card**, with its Published Tournaments nested inside. It's ordered with standalone Tournaments by when its first Tournament started, or by its start date while Upcoming. Its Tournaments aren't listed again on their own.
+- **Home:** a Published Event is **one card**, with its Published Tournaments nested inside. It's ordered with standalone Tournaments by when its first Tournament started, or by its start date while Upcoming. Its Tournaments aren't listed again on their own. Standalone Tournaments that haven't started and have a start time come first (UI core §4), and the cards of an Event's Tournaments show their start.
 - **My Tournaments:** an Event where the User has an Event role shows as one card. A Tournament where they only have a Tournament role shows on its own, with the Event's name on it.
 
 ## 7. Placements across an Event
