@@ -72,7 +72,9 @@ function Header({ page }: { page: TournamentPage }) {
           <StartTime schedule={page.schedule} />
         </p>
       )}
-      {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
+      {page.description && (
+        <MarkdownContent images={page.descriptionImages}>{page.description}</MarkdownContent>
+      )}
       <div className="flex flex-wrap gap-2">
         <Badge variant={page.status === "STARTED" ? "default" : "secondary"}>
           <span className="sr-only">Status: </span>

@@ -22,7 +22,7 @@ export function EventReadOnlySettings({ event }: { event: EventPage }) {
           <div className="flex flex-col gap-0.5 md:col-span-2">
             <dt className="text-muted-foreground">Description</dt>
             <dd>
-              <MarkdownContent>{event.description}</MarkdownContent>
+              <MarkdownContent images={event.descriptionImages}>{event.description}</MarkdownContent>
             </dd>
           </div>
         )}

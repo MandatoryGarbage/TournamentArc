@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@tournamentarc/db";
-import { imageVariants } from "@tournamentarc/shared";
+import { descriptionImageReferences, imageVariants } from "@tournamentarc/shared";
 import type { ObjectStore } from "./storage";
 
 // The purge job's work (ADR-0006, Cleanup): bucket objects are deleted 7 days after their Image was
@@ -46,4 +46,62 @@ export async function purgeRemovedImages(
     }
   }
   return result;
+}
+
+export interface RetireResult {
+  /** Description images found in a saved description, whose `lastReferencedAt` is now. */
+  referenced: number;
+  /** Description images nothing referred to for 7 days, marked removed. */
+  removed: number;
+}
+
+/**
+ * Marks description images that no saved description has referred to for 7 days as removed, so the
+ * purge job deletes them 7 days after that (ADR-0006, Cleanup).
+ *
+ * A saved description is the `description` of an Event or Tournament that isn't deleted: deleting or
+ * taking down an Event or Tournament doesn't remove its images at once, but they stop counting as
+ * referenced, so the same 7 days run from then. Each run stamps `lastReferencedAt` on every image it
+ * finds referenced, and removes an unreferenced one once its stamp (or its upload, if it was never
+ * seen referenced, so an image just uploaded into a draft isn't lost) is 7 days old. Because the
+ * stamp is only refreshed when the job runs, an image is kept at least 7 days after it left the last
+ * description, and at most 7 days plus the interval between runs. Safe to run twice in a row.
+ */
+export async function retireUnreferencedDescriptionImages(
+  db: PrismaClient,
+  now: Date = new Date(),
+): Promise<RetireResult> {
+  const referenced = await referencedDescriptionImageIds(db);
+
+  const stamped = await db.image.updateMany({
+    where: { kind: "DESCRIPTION", removedAt: null, id: { in: [...referenced] } },
+    data: { lastReferencedAt: now },
+  });
+
+  const cutoff = new Date(now.getTime() - PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000);
+  const removed = await db.image.updateMany({
+    where: {
+      kind: "DESCRIPTION",
+      removedAt: null,
+      id: { notIn: [...referenced] },
+      OR: [{ lastReferencedAt: { lt: cutoff } }, { lastReferencedAt: null, createdAt: { lt: cutoff } }],
+    },
+    data: { removedAt: now },
+  });
+
+  return { referenced: stamped.count, removed: removed.count };
+}
+
+/** The ids of the images the saved Event and Tournament descriptions refer to. */
+async function referencedDescriptionImageIds(db: PrismaClient): Promise<Set<string>> {
+  const where = { deletedAt: null, description: { contains: "/img/" } };
+  const [events, tournaments] = await Promise.all([
+    db.event.findMany({ where, select: { description: true } }),
+    db.tournament.findMany({ where, select: { description: true } }),
+  ]);
+  const ids = new Set<string>();
+  for (const { description } of [...events, ...tournaments]) {
+    for (const ref of descriptionImageReferences(description ?? "")) ids.add(ref.id);
+  }
+  return ids;
 }

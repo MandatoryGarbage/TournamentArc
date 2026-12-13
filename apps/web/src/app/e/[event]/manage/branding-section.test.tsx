@@ -13,6 +13,7 @@ const event: EventPage = {
   location: "Community Hall",
   timeZone: "America/New_York",
   description: null,
+  descriptionImages: {},
   published: false,
   registrationOpen: false,
   checkInEnabledDefault: false,

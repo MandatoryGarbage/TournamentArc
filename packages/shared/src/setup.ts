@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DESCRIPTION_MAX_LENGTH } from "./events";
 import { scheduleInput } from "./schedule";
+import { hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES } from "./images";
 import { slug } from "./slugs";
 
 // Inputs to the setup operations (docs/specs/tournament-core.md §3.1). Shared so forms can validate
@@ -9,7 +10,11 @@ import { slug } from "./slugs";
 const id = z.string().min(1);
 const name = z.string().trim().min(1).max(100);
 /** Markdown. Empty after trimming means no description. */
-const description = z.string().trim().max(DESCRIPTION_MAX_LENGTH);
+const description = z
+  .string()
+  .trim()
+  .max(DESCRIPTION_MAX_LENGTH)
+  .refine(hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES);
 
 export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
 export const role = z.enum(["ADMIN", "ORGANIZER"]);

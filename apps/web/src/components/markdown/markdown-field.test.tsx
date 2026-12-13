@@ -1,9 +1,20 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActionResult } from "@/lib/operations/result";
+import type { UploadedImage } from "@tournamentarc/shared";
 import { MarkdownField } from "./markdown-field";
 import { applyFormat } from "./markdown-format";
+
+const upload = vi.hoisted(() => vi.fn());
+vi.mock("@/app/image-actions", () => ({ uploadImageAction: upload }));
+
+const uploaded = (id: string): ActionResult<UploadedImage> => ({
+  ok: true,
+  value: { id, kind: "DESCRIPTION", urls: { md: `/img/${id}/md` } },
+});
+const png = (name = "map.png") => new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
 
 function Harness({ initial = "", maxLength = 100 }: { initial?: string; maxLength?: number }) {
   const [value, setValue] = useState(initial);
@@ -88,5 +99,110 @@ describe("applyFormat", () => {
 
   it("wraps italic with a placeholder when nothing is selected", () => {
     expect(applyFormat("", 0, 0, "italic").value).toBe("*italic text*");
+  });
+
+  describe("images", () => {
+    beforeEach(() => upload.mockReset());
+
+    it("uploads a picked image and inserts it at the cursor with the alt text selected", async () => {
+      upload.mockResolvedValue(uploaded("img1"));
+      const user = userEvent.setup();
+      render(<Harness initial="Intro" maxLength={500} />);
+      const box = screen.getByLabelText<HTMLTextAreaElement>("Description");
+      box.setSelectionRange(5, 5);
+      await user.upload(screen.getByTestId("markdown-image-input"), png());
+
+      expect(box).toHaveValue("Intro\n\n![Describe the image](/img/img1/md)");
+      const form = upload.mock.calls[0]![0] as FormData;
+      expect(form.get("kind")).toBe("DESCRIPTION");
+      expect(form.get("file")).toBeInstanceOf(File);
+      expect(box.value.slice(box.selectionStart, box.selectionEnd)).toBe("Describe the image");
+    });
+
+    it("shows the inserted image in Preview", async () => {
+      upload.mockResolvedValue(uploaded("img2"));
+      const user = userEvent.setup();
+      render(<Harness maxLength={500} />);
+      await user.upload(screen.getByTestId("markdown-image-input"), png());
+      await user.click(screen.getByRole("tab", { name: "Preview" }));
+      expect(screen.getByRole("img", { name: "Describe the image" })).toHaveAttribute("src", "/img/img2/md");
+    });
+
+    it("uploads a pasted image and inserts it", async () => {
+      upload.mockResolvedValue(uploaded("img3"));
+      render(<Harness maxLength={500} />);
+      const box = screen.getByLabelText<HTMLTextAreaElement>("Description");
+      fireEvent.paste(box, { clipboardData: { files: [png("clip.png")], items: [], types: ["Files"] } });
+      await waitFor(() => expect(box).toHaveValue("![Describe the image](/img/img3/md)"));
+    });
+
+    it("uploads a dropped image", async () => {
+      upload.mockResolvedValue(uploaded("img4"));
+      render(<Harness maxLength={500} />);
+      const box = screen.getByLabelText<HTMLTextAreaElement>("Description");
+      fireEvent.drop(box, { dataTransfer: { files: [png()], items: [], types: ["Files"] } });
+      await waitFor(() => expect(box).toHaveValue("![Describe the image](/img/img4/md)"));
+    });
+
+    it("ignores a dropped file that isn't an image", () => {
+      render(<Harness maxLength={500} />);
+      const box = screen.getByLabelText<HTMLTextAreaElement>("Description");
+      fireEvent.drop(box, {
+        dataTransfer: {
+          files: [new File(["x"], "a.txt", { type: "text/plain" })],
+          items: [],
+          types: ["Files"],
+        },
+      });
+      expect(upload).not.toHaveBeenCalled();
+    });
+
+    it("shows the server's reason when the upload fails, and leaves the text alone", async () => {
+      upload.mockResolvedValue({
+        ok: false,
+        error: {
+          kind: "RuleViolationError",
+          rule: "IMAGE_NOT_SUPPORTED",
+          message: "Only JPEG, PNG and WebP images work.",
+        },
+      });
+      const user = userEvent.setup();
+      render(<Harness initial="Hi" maxLength={500} />);
+      await user.upload(screen.getByTestId("markdown-image-input"), png());
+      expect(await screen.findByRole("alert")).toHaveTextContent("Only JPEG, PNG and WebP images work.");
+      expect(screen.getByLabelText("Description")).toHaveValue("Hi");
+    });
+
+    it("says so when the request fails", async () => {
+      upload.mockResolvedValue({ ok: false, error: { kind: "NetworkError" } });
+      const user = userEvent.setup();
+      render(<Harness maxLength={500} />);
+      await user.upload(screen.getByTestId("markdown-image-input"), png());
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach the server");
+    });
+
+    it("refuses a file over 5 MB without uploading it", async () => {
+      const user = userEvent.setup();
+      render(<Harness maxLength={500} />);
+      const big = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" });
+      await user.upload(screen.getByTestId("markdown-image-input"), big);
+      expect(await screen.findByRole("alert")).toHaveTextContent("big.png is 5.0 MB. The limit is 5 MB.");
+      expect(upload).not.toHaveBeenCalled();
+    });
+
+    it("stops at 20 images", async () => {
+      const twenty = Array.from({ length: 20 }, (_, i) => `![x](/img/i${i}/md)`).join("\n\n");
+      const user = userEvent.setup();
+      render(<Harness initial={twenty} maxLength={5000} />);
+      await user.upload(screen.getByTestId("markdown-image-input"), png());
+      expect(await screen.findByRole("alert")).toHaveTextContent("at most 20 images");
+      expect(upload).not.toHaveBeenCalled();
+    });
+
+    it("warns while the text holds more than 20 images", () => {
+      const twentyOne = Array.from({ length: 21 }, (_, i) => `![x](/img/i${i}/md)`).join("\n\n");
+      render(<Harness initial={twentyOne} maxLength={5000} />);
+      expect(screen.getByRole("alert")).toHaveTextContent("at most 20 images");
+    });
   });
 });
