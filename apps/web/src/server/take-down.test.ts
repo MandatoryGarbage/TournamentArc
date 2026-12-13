@@ -17,7 +17,7 @@ import { matchQueue } from "./match-queue";
 import { findStaffArea } from "./staff-area";
 import { acceptStaffInvite, createStaffInvite } from "./staff-invites";
 import { startStage } from "./start-stage";
-import { takeDownEvent, takeDownTournament } from "./take-down";
+import { takeDownEvent, takeDownImage, takeDownTournament } from "./take-down";
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
 import {
@@ -316,3 +316,52 @@ describe("takeDownEvent", () => {
     expect(error).toBeInstanceOf(SlugTakenError);
   });
 });
+
+describe("takeDownImage", () => {
+  async function anImage() {
+    const user = await createUser();
+    return db.image.create({ data: { kind: "AVATAR", uploadedById: user.id, variants: {} } });
+  }
+
+  it("marks the Image removed at once, with who did it", async () => {
+    const image = await anImage();
+    const admin = await createUser("Site admin");
+
+    await takeDownImage(db, admin.id, { imageId: image.id }, [await discordIdOf(admin.id)]);
+
+    const row = await db.image.findUniqueOrThrow({ where: { id: image.id } });
+    expect(row.removedAt).toBeInstanceOf(Date);
+    expect(row.takenDownById).toBe(admin.id);
+  });
+
+  it("is for site admins only, whatever the input", async () => {
+    const image = await anImage();
+    const user = await createUser();
+
+    await expectRuleViolation(takeDownImage(db, user.id, { imageId: image.id }, []), "NOT_SITE_ADMIN");
+    await expectRuleViolation(takeDownImage(db, user.id, {} as { imageId: string }, []), "NOT_SITE_ADMIN");
+    expect((await db.image.findUniqueOrThrow({ where: { id: image.id } })).removedAt).toBeNull();
+  });
+
+  it("is NotFound for an Image that's missing, removed or already taken down, and keeps its removal date", async () => {
+    const image = await anImage();
+    const admin = await createUser("Site admin");
+    const ids = [await discordIdOf(admin.id)];
+    await takeDownImage(db, admin.id, { imageId: image.id }, ids);
+    const removedAt = (await db.image.findUniqueOrThrow({ where: { id: image.id } })).removedAt;
+
+    expect(await rejectionOf(takeDownImage(db, admin.id, { imageId: image.id }, ids))).toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(await rejectionOf(takeDownImage(db, admin.id, { imageId: "nope" }, ids))).toBeInstanceOf(
+      NotFoundError,
+    );
+    expect((await db.image.findUniqueOrThrow({ where: { id: image.id } })).removedAt).toEqual(removedAt);
+  });
+});
+
+async function discordIdOf(userId: string): Promise<string> {
+  const accountId = `discord-${userId}`;
+  await db.account.create({ data: { userId, providerId: "discord", accountId } });
+  return accountId;
+}

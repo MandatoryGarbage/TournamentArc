@@ -29,6 +29,9 @@ const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source, so Next compiles them.
   transpilePackages: ["@tournamentarc/bracket-engine", "@tournamentarc/shared"],
   experimental: {
+    // Image uploads are Server Actions (ADR-0006): the default limit is 1 MB, below the 5 MB an image
+    // may weigh. The upload checks the real limit itself.
+    serverActions: { bodySizeLimit: "6mb" },
     // Set by `next upgrade --agent=security`: the kind of upgrade this app takes.
     agentUpgrade: "security",
   },

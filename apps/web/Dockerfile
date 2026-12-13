@@ -12,6 +12,9 @@ RUN pnpm --filter @tournamentarc/db db:generate
 # The pre-deploy script, bundled with `seedTitles` and the generated client. Its Prisma packages are
 # installed in the migrate stage below.
 RUN pnpm --filter @tournamentarc/db build:predeploy
+# The scheduled job that purges removed images (ADR-0006), bundled the same way. Its packages are
+# installed in the migrate stage below.
+RUN pnpm --filter @tournamentarc/web build:purge-images
 # Build-time placeholders only: modules read these when they load, and none reaches the image's
 # runtime environment.
 RUN BETTER_AUTH_URL=http://localhost:3000 BETTER_AUTH_SECRET=build-only-placeholder-secret-0123456789 \
@@ -19,13 +22,16 @@ RUN BETTER_AUTH_URL=http://localhost:3000 BETTER_AUTH_SECRET=build-only-placehol
 
 # The pre-deploy step, run by Railway as `node /app/migrate/predeploy.mjs`: `prisma migrate deploy`,
 # then the Titles seed. Prisma's CLI and client, the migrations and the script live here. The
-# versions match packages/db/package.json.
+# versions match packages/db/package.json. The purge job (`node /app/migrate/purge-images.mjs`, a Railway
+# cron service on this same image) lives here too, with the AWS SDK and zod it needs (versions match
+# apps/web/package.json).
 FROM node:26-slim AS migrate
 WORKDIR /migrate
-RUN echo '{"type":"module"}' > package.json && npm install --no-audit --no-fund prisma@7.10.1 @prisma/client@7.10.1 @prisma/adapter-pg@7.10.1 dotenv@18.0.9
+RUN echo '{"type":"module"}' > package.json && npm install --no-audit --no-fund prisma@7.10.1 @prisma/client@7.10.1 @prisma/adapter-pg@7.10.1 dotenv@18.0.9 @aws-sdk/client-s3@3.1189.0 zod@4.6.7
 COPY packages/db/prisma ./prisma
 COPY packages/db/prisma.config.ts ./prisma.config.ts
 COPY --from=build /repo/packages/db/dist/predeploy.mjs ./predeploy.mjs
+COPY --from=build /repo/apps/web/dist/purge-images.mjs ./purge-images.mjs
 
 FROM node:26-slim AS run
 ENV NODE_ENV=production \
