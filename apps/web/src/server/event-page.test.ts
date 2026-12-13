@@ -57,6 +57,7 @@ describe("eventPage", () => {
       location: "Test Hall",
       timeZone: null,
       description: "Bring a setup.",
+      descriptionImages: {},
       published: true,
       registrationOpen: false,
       checkInEnabledDefault: false,
