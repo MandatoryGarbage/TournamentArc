@@ -102,3 +102,19 @@ export interface UploadedImage {
 
 export const takeDownImageInput = z.object({ imageId: z.string().min(1) });
 export type TakeDownImageInput = z.input<typeof takeDownImageInput>;
+
+/**
+ * The picture to show for a User (ADR-0006): their custom avatar at `size` if they have one, otherwise
+ * the Discord avatar URL, otherwise null (the caller shows the first letter of the name). Every place
+ * that shows a User's avatar goes through this.
+ */
+export function avatarSrc(
+  user: { avatarImageId?: string | null; image?: string | null },
+  size: ImageSizeName<"AVATAR">,
+): string | null {
+  if (user.avatarImageId) return imageUrl(user.avatarImageId, size);
+  return user.image || null;
+}
+
+export const setAvatarInput = z.object({ imageId: z.string().min(1) });
+export type SetAvatarInput = z.input<typeof setAvatarInput>;

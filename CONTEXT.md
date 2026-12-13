@@ -149,7 +149,7 @@ A real person who competes, the same Player across every Tournament they enter. 
 _Avoid_: Entrant, gamer, user
 
 **User**:
-Someone with a TournamentArc account. Anyone with a Discord account can become one (ADR-0005), and any User can create Tournaments and Events, up to a daily limit. A User can be linked to one Player, but a Player doesn't need a User.
+Someone with a TournamentArc account. Anyone with a Discord account can become one (ADR-0005), and any User can create Tournaments and Events, up to a daily limit. A User can be linked to one Player, but a Player doesn't need a User. A User's avatar is the picture they uploaded, or their Discord one if they haven't (or have removed theirs); signing in again never replaces an uploaded one.
 _Avoid_: Account, member, player
 
 **Admin**:
