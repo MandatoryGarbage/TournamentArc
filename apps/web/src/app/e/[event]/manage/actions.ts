@@ -21,6 +21,7 @@ export interface SaveEventSettingsInput {
   endDate?: string | null;
   location?: string;
   description?: string | null;
+  checkInEnabledDefault?: boolean;
 }
 
 /**

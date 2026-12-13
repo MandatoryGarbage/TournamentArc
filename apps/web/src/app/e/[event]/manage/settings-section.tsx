@@ -22,6 +22,7 @@ function savedSettings(event: EventPage): EventDraft {
     endDate: event.endDate ?? "",
     location: event.location,
     description: event.description ?? "",
+    checkInEnabledDefault: event.checkInEnabledDefault,
   };
 }
 
@@ -69,6 +70,9 @@ function SettingsForm({
     ...(draft.location !== saved.location && { location: draft.location }),
     ...(draft.description !== saved.description && {
       description: draft.description.trim() === "" ? null : draft.description,
+    }),
+    ...(draft.checkInEnabledDefault !== saved.checkInEnabledDefault && {
+      checkInEnabledDefault: draft.checkInEnabledDefault,
     }),
   };
   const dirty = Object.keys(changes).length > 0;

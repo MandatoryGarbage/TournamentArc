@@ -14,6 +14,8 @@ export interface EventDraft {
   endDate: string;
   location: string;
   description: string;
+  /** What check-in starts as on new Tournaments in the Event (registration spec §6.1). */
+  checkInEnabledDefault: boolean;
 }
 
 /**
@@ -121,6 +123,23 @@ export function EventFields({
           maxLength={EVENT_DESCRIPTION_MAX_LENGTH}
           onChange={(description) => set({ description })}
         />
+      </div>
+
+      <div className="flex items-start gap-3 md:col-span-2">
+        <input
+          id={`${idPrefix}-check-in-default`}
+          type="checkbox"
+          className="mt-1 size-4 accent-primary"
+          checked={draft.checkInEnabledDefault}
+          onChange={(e) => set({ checkInEnabledDefault: e.target.checked })}
+        />
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor={`${idPrefix}-check-in-default`}>Require check-in for new Tournaments</Label>
+          <p className="text-sm text-muted-foreground">
+            New Tournaments in this Event start with check-in turned on, not open. Each one can still turn it
+            off, and Tournaments already in the Event don&rsquo;t change.
+          </p>
+        </div>
       </div>
     </>
   );

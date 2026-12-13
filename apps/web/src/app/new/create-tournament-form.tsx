@@ -30,6 +30,8 @@ export interface CreateTournamentFormInput {
   description?: string;
   /** Set when creating it in an Event. */
   eventId?: string;
+  /** Sent in an Event, where it starts as the Event's default. */
+  checkInEnabled?: boolean;
 }
 
 const selectClass =
@@ -45,7 +47,7 @@ export function CreateTournamentForm({
 }: {
   titles: TitleOption[];
   /** Create it in this Event instead of standalone: it gets no Admin of its own, the Event's Admins count. */
-  event?: { eventId: string; slug: string };
+  event?: { eventId: string; slug: string; checkInEnabledDefault: boolean };
   /** A site admin can add a Title by typing its name. */
   canCreateTitle?: boolean;
   createTitle: (input: CreateTitleInput) => Promise<ActionResult<TitleOption>>;
@@ -60,6 +62,8 @@ export function CreateTournamentForm({
   const [format, setFormat] = useState<Format>("DOUBLE_ELIMINATION");
   const [grandFinalsReset, setGrandFinalsReset] = useState(true);
   const [description, setDescription] = useState("");
+  // In an Event it starts as the Event's default, so what will happen is visible.
+  const [checkInEnabled, setCheckInEnabled] = useState(event?.checkInEnabledDefault ?? false);
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => router.push(tournamentManageHref({ slug, eventSlug: event?.slug ?? null })),
@@ -80,7 +84,7 @@ export function CreateTournamentForm({
       // The Reset only applies to Double Elimination, and is on by default.
       grandFinalsReset: format === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
       ...(description.trim() !== "" && { description }),
-      ...(event && { eventId: event.eventId }),
+      ...(event && { eventId: event.eventId, checkInEnabled }),
     });
   }
 
@@ -174,6 +178,24 @@ export function CreateTournamentForm({
             <Label htmlFor="tournament-reset">Grand Finals Reset</Label>
             <p className="text-sm text-muted-foreground">
               If the Losers Bracket winner wins the first Grand Finals set, a second one decides it.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {event && (
+        <div className="flex items-start gap-3">
+          <input
+            id="tournament-check-in"
+            type="checkbox"
+            className="mt-1 size-4 accent-primary"
+            checked={checkInEnabled}
+            onChange={(e) => setCheckInEnabled(e.target.checked)}
+          />
+          <div className="flex flex-col gap-0.5">
+            <Label htmlFor="tournament-check-in">Use check-in for this Tournament</Label>
+            <p className="text-sm text-muted-foreground">
+              Starts as the Event&rsquo;s setting. Opening check-in is still up to you.
             </p>
           </div>
         </div>

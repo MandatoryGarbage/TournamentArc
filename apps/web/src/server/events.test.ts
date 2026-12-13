@@ -108,6 +108,17 @@ describe("createEvent", () => {
     expect(event.description).toBeNull();
   });
 
+  it("starts with check-in off for new Tournaments, unless it's set on creation", async () => {
+    const { admin } = await setUpEvent();
+    const base = { name: "Check-in", startDate: "2027-03-13", location: "Hall" };
+
+    const off = await createEvent(db, admin.id, { ...base, slug: slugOf() });
+    const on = await createEvent(db, admin.id, { ...base, slug: slugOf(), checkInEnabledDefault: true });
+
+    expect(off.checkInEnabledDefault).toBe(false);
+    expect(on.checkInEnabledDefault).toBe(true);
+  });
+
   it("suggests a slug from the name when none is given, numbering it if it's taken", async () => {
     const user = await createUser();
     const name = `Weekly ${randomUUID()}`;

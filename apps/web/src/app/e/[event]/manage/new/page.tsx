@@ -35,7 +35,11 @@ export default async function NewEventTournamentPage({ params }: PageProps<"/e/[
         action={createTournamentAction}
         canCreateTitle={canCreateTitle}
         createTitle={createTitleAction}
-        event={{ eventId: event.eventId, slug: event.slug }}
+        event={{
+          eventId: event.eventId,
+          slug: event.slug,
+          checkInEnabledDefault: event.checkInEnabledDefault,
+        }}
       />
     </div>
   );
