@@ -26,6 +26,8 @@ import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/compo
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
 import { effectiveRoleOf } from "./effective-role";
+import type { DescriptionImages } from "@/components/markdown/markdown-content";
+import { loadDescriptionImages } from "./description-images";
 import { NotFoundError } from "./errors";
 import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
@@ -136,6 +138,8 @@ export interface TournamentPage {
   slug: string;
   /** Markdown, or `null` when there is none. */
   description: string | null;
+  /** The sizes of the images in `description`, for `MarkdownContent`. */
+  descriptionImages: DescriptionImages;
   /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
   eventSlug: string | null;
   eventName: string | null;
@@ -349,6 +353,7 @@ export async function tournamentPage(
     name: tournament.name,
     slug: tournament.slug,
     description: tournament.description,
+    descriptionImages: await loadDescriptionImages(db, tournament.description),
     eventSlug: tournament.event?.slug ?? null,
     eventName: tournament.event?.name ?? null,
     eventLogoImageId: liveImageId(tournament.event?.logoImage),

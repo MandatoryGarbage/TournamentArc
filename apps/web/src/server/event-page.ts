@@ -8,6 +8,8 @@ import {
   type EventStatus,
 } from "@tournamentarc/shared";
 import { liveImageId } from "./event-images";
+import { loadDescriptionImages } from "./description-images";
+import type { DescriptionImages } from "@/components/markdown/markdown-content";
 import { eventPlayers, type EventPlayer } from "./event-players";
 import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
@@ -62,6 +64,8 @@ export interface EventPage {
   timeZone: string | null;
   location: string;
   description: string | null;
+  /** The sizes of the images in `description`, for `MarkdownContent`. */
+  descriptionImages: DescriptionImages;
   published: boolean;
   /**
    * Players can register for the Event's Published Tournaments still in Draft (registration spec
@@ -147,6 +151,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     timeZone: event.timeZone,
     location: event.location,
     description: event.description,
+    descriptionImages: await loadDescriptionImages(db, event.description),
     published: event.published,
     registrationOpen: event.published && event.registrationOpen,
     checkInEnabledDefault: event.checkInEnabledDefault,

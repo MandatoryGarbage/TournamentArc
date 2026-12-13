@@ -13,6 +13,7 @@ const page: EventPage = {
   location: "Community Hall",
   timeZone: "America/New_York",
   description: "Bring a setup.",
+  descriptionImages: {},
   published: true,
   registrationOpen: false,
   checkInEnabledDefault: false,

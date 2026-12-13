@@ -52,7 +52,9 @@ export function EventView({ page }: { page: EventPage }) {
           <span aria-hidden> · </span>
           {page.location}
         </p>
-        {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
+        {page.description && (
+          <MarkdownContent images={page.descriptionImages}>{page.description}</MarkdownContent>
+        )}
       </header>
 
       <section aria-labelledby="event-tournaments-heading" className="flex flex-col gap-3">
