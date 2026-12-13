@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timeZone } from "./schedule";
 import { slug } from "./slugs";
 
 // Events (docs/specs/events.md): the inputs to the Event operations, and how an Event's status is
@@ -55,6 +56,8 @@ export const createEventInput = z
     startDate: isoDate,
     endDate: isoDate.optional(),
     location,
+    /** The venue's time zone, which its Tournaments' start times are in. The form defaults it to the browser's. */
+    timeZone: timeZone.optional(),
     /** Left out when empty. */
     description: description.optional(),
     /** What new Tournaments in the Event start with for check-in. Off if left out. */
@@ -73,6 +76,8 @@ export const editEventInput = z
     startDate: isoDate.optional(),
     endDate: isoDate.nullable().optional(),
     location: location.optional(),
+    /** Changing it, or the dates, is refused if a scheduled Tournament would fall outside the dates. */
+    timeZone: timeZone.optional(),
     description: description.nullable().optional(),
     /** The Branding (spec §2.2). `null` goes back to the default look. */
     mainColor: hexColor.nullable().optional(),

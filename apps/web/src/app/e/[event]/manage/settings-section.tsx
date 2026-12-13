@@ -21,6 +21,7 @@ function savedSettings(event: EventPage): EventDraft {
     startDate: event.startDate,
     endDate: event.endDate ?? "",
     location: event.location,
+    timeZone: event.timeZone ?? "",
     description: event.description ?? "",
     checkInEnabledDefault: event.checkInEnabledDefault,
   };
@@ -68,6 +69,7 @@ function SettingsForm({
     ...(draft.startDate !== saved.startDate && { startDate: draft.startDate }),
     ...(draft.endDate !== saved.endDate && { endDate: draft.endDate === "" ? null : draft.endDate }),
     ...(draft.location !== saved.location && { location: draft.location }),
+    ...(draft.timeZone !== saved.timeZone && draft.timeZone !== "" && { timeZone: draft.timeZone }),
     ...(draft.description !== saved.description && {
       description: draft.description.trim() === "" ? null : draft.description,
     }),

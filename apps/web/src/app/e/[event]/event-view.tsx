@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { EventLogo } from "@/components/event-images";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { StartTime } from "@/components/schedule/start-time";
 import { isHexColor } from "@/lib/events/branding";
 import { ordinal } from "@/lib/ordinal";
 import { eventStatusNames, formatEventDates } from "@/lib/events/format";
@@ -118,6 +119,11 @@ function TournamentCard({
             {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
           </span>
         </span>
+        {t.schedule && (
+          <span className="text-sm font-medium" data-testid="tournament-start">
+            <StartTime schedule={t.schedule} />
+          </span>
+        )}
         {t.progress !== null && (
           <span className="text-sm font-medium" data-testid="tournament-progress">
             {t.progress}

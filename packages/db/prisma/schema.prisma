@@ -217,6 +217,12 @@ model Tournament {
   slug             String
   /// Markdown, shown on the Tournament's page and editable at any status. Null when there is none.
   description      String?
+  /// When it's scheduled to start (ui-core spec §5.1): a UTC instant, or null when it has no date and time.
+  /// Only an Admin sets it, while in Draft; once it starts, its first Stage's `startedAt` is when it started.
+  startsAt         DateTime?        @db.Timestamptz(3)
+  /// The venue's IANA time zone, which `startsAt` is shown in. Set with `startsAt` on a standalone
+  /// Tournament. Null inside an Event, which has the zone (`Event.timeZone`), and when there's no `startsAt`.
+  timeZone         String?
   titleId          String
   format           Format
   /// Only applies to Double Elimination.
@@ -290,6 +296,9 @@ model Event {
   endDate               DateTime? @db.Date
   /// Free text.
   location              String
+  /// The venue's IANA time zone (spec §2.1), which its Tournaments' start times are in. Null until an
+  /// Event Admin sets it, for Events created before it existed.
+  timeZone              String?
   description           String?
   /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
   published             Boolean   @default(false)

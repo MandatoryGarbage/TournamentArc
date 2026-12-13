@@ -64,6 +64,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     eventLogoImageId: null,
     eventBannerImageId: null,
     eventTournaments: [],
+    schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",
@@ -135,6 +136,16 @@ describe("TournamentView", () => {
     expect(screen.getByText("Double Elimination")).toBeInTheDocument();
     expect(screen.getByText("Status:").parentElement).toHaveTextContent("Started");
     expect(screen.queryByText("Unpublished")).not.toBeInTheDocument();
+  });
+
+  it("shows a Draft Tournament's start in the venue's time zone, and not once it has started", () => {
+    const schedule = { startsAt: "2027-03-14T00:00:00.000Z", timeZone: "America/New_York" };
+    const { unmount } = renderWithTheme(<TournamentView page={page({ status: "DRAFT", schedule })} />);
+    expect(screen.getByTestId("tournament-start")).toHaveTextContent("Sat, Mar 13 · 7:00 PM EST");
+    unmount();
+
+    renderWithTheme(<TournamentView page={page({ status: "STARTED", schedule })} />);
+    expect(screen.queryByTestId("tournament-start")).not.toBeInTheDocument();
   });
 
   it("shows the description as formatted Markdown, never as HTML", () => {

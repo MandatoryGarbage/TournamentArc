@@ -20,6 +20,8 @@ export interface SaveEventSettingsInput {
   startDate?: string;
   endDate?: string | null;
   location?: string;
+  /** IANA time zone. */
+  timeZone?: string;
   description?: string | null;
   checkInEnabledDefault?: boolean;
 }
@@ -38,6 +40,8 @@ export async function saveEventSettingsAction({ currentSlug, ...input }: SaveEve
   return runOperation(async () => {
     const event = await editEvent(getDb(), (await requireUser()).id, input);
     revalidateEvent(currentSlug);
+    // Its Tournaments' start times are shown in its zone.
+    if (input.timeZone !== undefined) revalidatePublicPages();
     if (event.slug !== currentSlug) revalidateEvent(event.slug);
     return { slug: event.slug };
   });

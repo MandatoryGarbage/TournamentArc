@@ -5,6 +5,7 @@ import { CreateEventForm } from "./create-event-form";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/lib/schedule/browser-time-zone", () => ({ useBrowserTimeZone: () => "America/Chicago" }));
 
 const ok = () => vi.fn(async () => ({ ok: true as const, value: { slug: "fgc-monthly-12" } }));
 
@@ -56,6 +57,8 @@ describe("CreateEventForm", () => {
       startDate: "2027-03-13",
       endDate: "2027-03-14",
       location: "Community Hall",
+      // Defaults to the browser's.
+      timeZone: "America/Chicago",
       description: "Bring a setup.",
     });
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/e/fgc-monthly-12/manage"));
@@ -89,7 +92,21 @@ describe("CreateEventForm", () => {
       slug: "one-day",
       startDate: "2027-03-13",
       location: "Hall",
+      timeZone: "America/Chicago",
     });
+  });
+
+  it("lets the time zone be chosen instead of the browser's", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+
+    await user.type(screen.getByLabelText("Name"), "Tokyo Cup");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Hall");
+    await user.selectOptions(screen.getByLabelText("Time zone"), "Asia/Tokyo");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ timeZone: "Asia/Tokyo" }));
   });
 
   it("offers a free slug when the one given is taken, and keeps what was typed", async () => {
