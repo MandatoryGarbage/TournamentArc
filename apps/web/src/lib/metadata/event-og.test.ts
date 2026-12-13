@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TournamentPage } from "@/server/tournament-page";
+import type { Card } from "@/lib/og/card";
 import { buildEventMetadata } from "./event-og";
 import { buildOgMetadata } from "./og";
 
@@ -63,13 +64,13 @@ describe("buildEventMetadata images", () => {
 
 describe("buildOgMetadata for a Tournament in an Event", () => {
   // The card is generated (src/lib/og/card.ts), branded with the Event, and it replaces the banner.
-  const card = {
+  const card: Card = {
     name: "Weekly #12",
     title: "Tekken 8",
     context: null,
     event: "FGC",
     body: { kind: "completed", podium: [] },
-  } as const;
+  };
   const image = { card, version: "abc123", path: "/og/e/monthly/weekly" };
 
   it("uses the generated card as a large image, not the Event's banner or logo", () => {
