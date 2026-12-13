@@ -1,25 +1,31 @@
 import type { Metadata } from "next";
-import { withEventImage } from "@/lib/metadata/event-og";
+import { CARD_HEIGHT, CARD_WIDTH, cardAlt } from "@/lib/og/card";
+import { siteUrl } from "@/lib/metadata/event-og";
 import { getDb } from "@/server/db";
 import type { Db } from "@/server/operation";
-import { NotFoundError } from "@/server/errors";
+import { readCard, type CardRead } from "@/server/og-card";
 import { formatVenueTime } from "@/lib/schedule/format";
-import { findPool } from "@/server/stage-page";
-import { tournamentPage, type PagePool, type PageStage, type TournamentPage } from "@/server/tournament-page";
+import type { PagePool, PageStage, TournamentPage } from "@/server/tournament-page";
 
-// Text-only Open Graph tags for the public pages (ui-core spec §4 Link previews), so a link
-// unfurls in Discord with the Tournament or Stage name, Title, status and Participant count.
-// Generated Bracket images are deferred (§1).
+// Open Graph tags for the public Tournament, Stage and Pool pages (ui-core spec §4 Link previews), so
+// a link unfurls in Discord with the Tournament or Stage name, Title, status and Participant count,
+// and a generated card (src/lib/og/card.ts, drawn at /og/…). On a Tournament page in an Event the card
+// takes the Event's colors, logo and banner (events spec §2.2), which replaces the plain banner the
+// Event page itself keeps.
 
 const statusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
 
 const poolName = (pool: Pick<PagePool, "label" | "number">) => pool.label ?? `Pool ${pool.number}`;
+
+/** The generated card as the page's image: the absolute URL with the version that makes it fresh. */
+export type OgImage = Pick<CardRead, "card" | "version" | "path">;
 
 /** The tags for a Tournament page, or for a Stage (or Pool) page when `stage` (and `pool`) is given. */
 export function buildOgMetadata(
   page: TournamentPage,
   stage?: PageStage | null,
   pool?: PagePool | null,
+  image?: OgImage,
 ): Metadata {
   const count = page.participants.length;
   const participants = `${count} ${count === 1 ? "Participant" : "Participants"}`;
@@ -32,16 +38,21 @@ export function buildOgMetadata(
       ? ` · ${formatVenueTime(page.schedule.startsAt, page.schedule.timeZone)}`
       : "";
   const description = `${page.title.name} · ${status} · ${participants}${start}`;
-  // A Tournament in an Event shows the Event's banner (or logo) in the preview (events spec §2.2).
-  return withEventImage(
-    {
-      title,
-      description,
-      openGraph: { type: "website", siteName: "TournamentArc", title, description },
-      twitter: { card: "summary", title, description },
-    },
-    { bannerImageId: page.eventBannerImageId, logoImageId: page.eventLogoImageId },
-  );
+  const metadata: Metadata = {
+    title,
+    description,
+    openGraph: { type: "website", siteName: "TournamentArc", title, description },
+    twitter: { card: "summary", title, description },
+  };
+  if (!image) return metadata;
+
+  const url = `${siteUrl()}${image.path}?v=${image.version}`;
+  const alt = cardAlt(image.card);
+  return {
+    ...metadata,
+    openGraph: { ...metadata.openGraph, images: [{ url, width: CARD_WIDTH, height: CARD_HEIGHT, alt }] },
+    twitter: { card: "summary_large_image", title, description, images: [{ url, alt }] },
+  };
 }
 
 /**
@@ -52,17 +63,7 @@ export async function ogMetadataFor(
   input: { event?: string; tournament: string; stage?: string; pool?: string },
   db: Db = getDb(),
 ): Promise<Metadata> {
-  let page: TournamentPage;
-  try {
-    page = await tournamentPage(db, null, { slug: input.tournament, eventSlug: input.event });
-  } catch (error) {
-    if (error instanceof NotFoundError) return {};
-    throw error;
-  }
-  if (input.stage === undefined) return buildOgMetadata(page);
-  const stage = page.stages.find((s) => s.slug === input.stage);
-  if (!stage) return {};
-  if (input.pool === undefined) return buildOgMetadata(page, stage);
-  const pool = findPool(stage, input.pool);
-  return pool ? buildOgMetadata(page, stage, pool) : {};
+  const read = await readCard(db, input);
+  if (!read) return {};
+  return buildOgMetadata(read.page, read.stage, read.pool, read);
 }

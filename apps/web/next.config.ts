@@ -26,6 +26,9 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: devHosts,
+  // The link-preview cards read their fonts from disk at run time (src/server/og/fonts), which the
+  // standalone build only keeps if told.
+  outputFileTracingIncludes: { "/og/**": ["./src/server/og/fonts/**"] },
   // Workspace packages ship TypeScript source, so Next compiles them.
   transpilePackages: ["@tournamentarc/bracket-engine", "@tournamentarc/shared"],
   experimental: {
