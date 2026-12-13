@@ -19,6 +19,8 @@ export async function loadImagePixels(url: string): Promise<Uint8ClampedArray> {
   canvas.height = height;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("No canvas");
+  // Nearest-neighbor, so the pixels are the image's own colors and not blends of them along edges.
+  context.imageSmoothingEnabled = false;
   context.drawImage(image, 0, 0, width, height);
   return context.getImageData(0, 0, width, height).data;
 }
