@@ -57,13 +57,13 @@ export async function requireUnderCreationLimit(
   );
 }
 
-function describeWait(ms: number): string {
+export function describeWait(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   if (minutes < 60) return `in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
   const hours = Math.ceil(minutes / 60);
   return `in about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
-function formatUtc(date: Date): string {
+export function formatUtc(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
