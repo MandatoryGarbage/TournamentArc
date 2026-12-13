@@ -67,13 +67,18 @@ export async function createEvent(
 
 /**
  * Event Admin only, at any time (spec §2.5), except the slug. The main and accent colors (Branding,
- * spec §2.2) are edited here too, and `null` clears one. The slug: it can only change while the Event is
+ * spec §2.2) are edited here too, and `null` clears one; so are the banner and logo (`bannerImageId`,
+ * `logoImageId`: an Image the Event Admin uploaded, of that kind), whose replaced or removed Image is
+ * marked removed. The slug: it can only change while the Event is
  * Unpublished, so no shared link breaks (RuleViolationError EVENT_PUBLISHED otherwise), and one
  * another Event has is refused with SlugTakenError. The end date can't end up before the start date
  * (InvalidInputError), whichever of the two changed.
  */
 export async function editEvent(db: Db, actingUserId: string, input: EditEventInput): Promise<Event> {
-  const { eventId, startDate, endDate, description, ...rest } = parseInput(editEventInput, input);
+  const { eventId, startDate, endDate, description, bannerImageId, logoImageId, ...rest } = parseInput(
+    editEventInput,
+    input,
+  );
 
   return retryOnSlugConflict(db, rest.slug, async () =>
     db.$transaction(async (tx) => {
@@ -98,10 +103,28 @@ export async function editEvent(db: Db, actingUserId: string, input: EditEventIn
         ]);
       }
 
+      // A replaced or removed banner or logo is marked removed: the purge job deletes it 7 days later.
+      const images = [
+        { kind: "EVENT_BANNER", field: "bannerImageId", next: bannerImageId },
+        { kind: "EVENT_LOGO", field: "logoImageId", next: logoImageId },
+      ] as const;
+      for (const { kind, field, next } of images) {
+        if (next === undefined || next === current[field]) continue;
+        if (next !== null) await requireOwnImage(tx, actingUserId, eventId, next, kind, field);
+        if (current[field]) {
+          await tx.image.updateMany({
+            where: { id: current[field], removedAt: null },
+            data: { removedAt: new Date() },
+          });
+        }
+      }
+
       return tx.event.update({
         where: { id: eventId },
         data: {
           ...rest,
+          ...(bannerImageId !== undefined && { bannerImageId }),
+          ...(logoImageId !== undefined && { logoImageId }),
           ...(startDate !== undefined && { startDate: dateOnly(startDate) }),
           ...(endDate !== undefined && { endDate: endDate === null ? null : dateOnly(endDate) }),
           ...(description !== undefined && { description: description || null }),
@@ -109,6 +132,33 @@ export async function editEvent(db: Db, actingUserId: string, input: EditEventIn
       });
     }),
   );
+}
+
+/**
+ * The Image an Event Admin wants as the Event's banner or logo must be one they uploaded themselves
+ * (so they can't point an Event at someone else's picture), of the right kind, not removed, and not
+ * already used by another Event (removing it there would blank it here). InvalidInputError otherwise.
+ */
+async function requireOwnImage(
+  tx: Tx,
+  actingUserId: string,
+  eventId: string,
+  imageId: string,
+  kind: "EVENT_BANNER" | "EVENT_LOGO",
+  field: "bannerImageId" | "logoImageId",
+): Promise<void> {
+  const image = await tx.image.findFirst({
+    where: { id: imageId, kind, uploadedById: actingUserId, removedAt: null },
+    select: { id: true },
+  });
+  const usedElsewhere = await tx.event.count({
+    where: { id: { not: eventId }, OR: [{ bannerImageId: imageId }, { logoImageId: imageId }] },
+  });
+  if (!image || usedElsewhere > 0) {
+    throw new InvalidInputError([
+      { path: [field], message: "Upload the image again: it can't be used for this Event" },
+    ]);
+  }
 }
 
 /**

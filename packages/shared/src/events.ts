@@ -77,6 +77,9 @@ export const editEventInput = z
     /** The Branding (spec §2.2). `null` goes back to the default look. */
     mainColor: hexColor.nullable().optional(),
     accentColor: hexColor.nullable().optional(),
+    /** The banner and logo (spec §2.2): the id of an Image the acting User uploaded, `null` to remove. */
+    bannerImageId: id.nullable().optional(),
+    logoImageId: id.nullable().optional(),
     /** Only new Tournaments read it: changing it touches no existing one. */
     checkInEnabledDefault: z.boolean().optional(),
   })

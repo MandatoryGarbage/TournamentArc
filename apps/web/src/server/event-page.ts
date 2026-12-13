@@ -6,6 +6,7 @@ import {
   type EventPageInput,
   type EventStatus,
 } from "@tournamentarc/shared";
+import { liveImageId } from "./event-images";
 import { eventPlayers, type EventPlayer } from "./event-players";
 import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
@@ -66,6 +67,9 @@ export interface EventPage {
   /** Branding (spec §2.2): `#rrggbb`, or `null` for the default look. */
   mainColor: string | null;
   accentColor: string | null;
+  /** The banner and logo (spec §2.2, ADR-0006): Image ids for `/img/<id>/<size>`, or `null`. Never a removed or taken-down Image. */
+  bannerImageId: string | null;
+  logoImageId: string | null;
   /** Worked out from its Tournaments, never stored (spec §2.4). */
   status: EventStatus;
   /** The viewer's Event role, or `null` (signed out, not Event staff, or only staff of a Tournament in it). */
@@ -89,6 +93,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
   const event = await db.event.findFirst({
     where: { AND: [{ slug }, eventVisibleTo(viewerId)] },
     include: {
+      bannerImage: { select: { id: true, removedAt: true } },
+      logoImage: { select: { id: true, removedAt: true } },
       roles: viewerId === null ? false : { where: { userId: viewerId }, select: { role: true } },
       // Status counts every Tournament in the Event, Published or not (spec §2.4).
       tournaments: {
@@ -137,6 +143,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     checkInEnabledDefault: event.checkInEnabledDefault,
     mainColor: event.mainColor,
     accentColor: event.accentColor,
+    bannerImageId: liveImageId(event.bannerImage),
+    logoImageId: liveImageId(event.logoImage),
     status: eventStatus((ownTournamentsOnly ? shown : event.tournaments).map((t) => t.status)),
     viewerRole: event.roles?.[0]?.role ?? null,
     tournaments: shown.map((t) => ({

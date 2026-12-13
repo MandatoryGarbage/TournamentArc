@@ -26,6 +26,7 @@ import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
 import { effectiveRoleOf } from "./effective-role";
 import { NotFoundError } from "./errors";
+import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
 import { tournamentAt } from "./slugs";
 import { visibleTo, type ViewerId } from "./visibility";
@@ -136,6 +137,9 @@ export interface TournamentPage {
   /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
   eventSlug: string | null;
   eventName: string | null;
+  /** The Event's logo and banner (Image ids, `null` for none), for the header and the link preview (events spec §2.2). */
+  eventLogoImageId: string | null;
+  eventBannerImageId: string | null;
   /**
    * The Event's Published Tournaments (this one too, if it is), oldest first, for the switcher on
    * a Tournament page inside an Event (events spec §6.4). Empty for a standalone Tournament.
@@ -201,6 +205,8 @@ export async function tournamentPage(
           select: {
             slug: true,
             name: true,
+            bannerImage: { select: { id: true, removedAt: true } },
+            logoImage: { select: { id: true, removedAt: true } },
             tournaments: {
               where: { deletedAt: null, published: true },
               select: { slug: true, name: true, status: true },
@@ -337,6 +343,8 @@ export async function tournamentPage(
     description: tournament.description,
     eventSlug: tournament.event?.slug ?? null,
     eventName: tournament.event?.name ?? null,
+    eventLogoImageId: liveImageId(tournament.event?.logoImage),
+    eventBannerImageId: liveImageId(tournament.event?.bannerImage),
     eventTournaments: tournament.event?.tournaments ?? [],
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournament.format,
