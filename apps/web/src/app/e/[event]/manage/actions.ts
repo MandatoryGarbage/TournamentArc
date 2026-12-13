@@ -54,9 +54,12 @@ export interface SaveEventBrandingInput {
   /** `null` goes back to the default look. */
   mainColor?: string | null;
   accentColor?: string | null;
+  /** The id of an Image the Event Admin uploaded; `null` removes it. */
+  bannerImageId?: string | null;
+  logoImageId?: string | null;
 }
 
-/** Saves the colors given (events spec §2.2). Revalidates the public page, and Tournament pages in the Event. */
+/** Saves the colors, banner and logo given (events spec §2.2). Revalidates the public page, and Tournament pages in the Event. */
 export async function saveEventBrandingAction({ currentSlug, ...input }: SaveEventBrandingInput) {
   return runOperation(async () => {
     const event = await editEvent(getDb(), (await requireUser()).id, input);

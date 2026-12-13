@@ -63,6 +63,8 @@ describe("eventPage", () => {
       checkInEnabledDefault: false,
       mainColor: null,
       accentColor: null,
+      bannerImageId: null,
+      logoImageId: null,
       status: "UPCOMING",
       viewerRole: null,
       tournaments: [],

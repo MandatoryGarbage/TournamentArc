@@ -19,6 +19,8 @@ const page: EventPage = {
   checkInEnabledDefault: false,
   mainColor: null,
   accentColor: null,
+  bannerImageId: null,
+  logoImageId: null,
   status: "UPCOMING",
   viewerRole: null,
   tournaments: [],
@@ -226,5 +228,19 @@ describe("EventView", () => {
       expect(screen.getByText("Upcoming")).toHaveClass("bg-primary");
       expect(screen.getByText("Upcoming")).not.toHaveClass("bg-secondary");
     });
+  });
+});
+
+describe("EventView branding images", () => {
+  it("shows the logo next to the name", () => {
+    const { container } = renderWithTheme(<EventView page={{ ...page, logoImageId: "logo1" }} />);
+
+    expect(container.querySelector("img[data-event-logo]")).toHaveAttribute("src", "/img/logo1/sm");
+  });
+
+  it("has no logo by default", () => {
+    const { container } = renderWithTheme(<EventView page={page} />);
+
+    expect(container.querySelector("img")).toBeNull();
   });
 });

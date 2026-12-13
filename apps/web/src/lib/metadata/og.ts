@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { withEventImage } from "@/lib/metadata/event-og";
 import { getDb } from "@/server/db";
 import type { Db } from "@/server/operation";
 import { NotFoundError } from "@/server/errors";
@@ -31,12 +32,16 @@ export function buildOgMetadata(
       ? ` · ${formatVenueTime(page.schedule.startsAt, page.schedule.timeZone)}`
       : "";
   const description = `${page.title.name} · ${status} · ${participants}${start}`;
-  return {
-    title,
-    description,
-    openGraph: { type: "website", siteName: "TournamentArc", title, description },
-    twitter: { card: "summary", title, description },
-  };
+  // A Tournament in an Event shows the Event's banner (or logo) in the preview (events spec §2.2).
+  return withEventImage(
+    {
+      title,
+      description,
+      openGraph: { type: "website", siteName: "TournamentArc", title, description },
+      twitter: { card: "summary", title, description },
+    },
+    { bannerImageId: page.eventBannerImageId, logoImageId: page.eventLogoImageId },
+  );
 }
 
 /**

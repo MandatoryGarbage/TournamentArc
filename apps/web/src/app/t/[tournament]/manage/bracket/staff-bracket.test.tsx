@@ -60,6 +60,8 @@ function page(stages: PageStage[]): TournamentPage {
     descriptionImages: {},
     eventSlug: null,
     eventName: null,
+    eventLogoImageId: null,
+    eventBannerImageId: null,
     eventTournaments: [],
     schedule: null,
     title: { titleId: "title-1", name: "SF6" },

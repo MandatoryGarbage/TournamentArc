@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EventLogo } from "@/components/event-images";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,9 @@ function Heading({ view }: { view: StagePage }) {
       >
         {page.eventSlug && (
           <>
+            {page.eventLogoImageId && (
+              <EventLogo imageId={page.eventLogoImageId} className="size-6 self-center" />
+            )}
             <Link href={eventHref(page.eventSlug)} className="hover:underline">
               {page.eventName}
             </Link>

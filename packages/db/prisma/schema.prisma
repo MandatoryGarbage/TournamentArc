@@ -315,6 +315,11 @@ model Event {
   /// default look.
   mainColor             String?
   accentColor           String?
+  /// Branding images (spec §2.2, ADR-0006): the wide banner and the square logo, or null for none.
+  /// The Image row is deleted by the purge job 7 days after it's replaced or removed, so these
+  /// are SET NULL, never a reason to keep an Image.
+  bannerImageId         String?
+  logoImageId           String?
   /// What `checkInEnabled` starts as on a Tournament created in this Event (registration spec §6.1).
   /// Read at creation only: changing it later changes no existing Tournament.
   checkInEnabledDefault Boolean   @default(false)
@@ -330,6 +335,8 @@ model Event {
   updatedAt             DateTime  @updatedAt
 
   createdBy     User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  bannerImage   Image?             @relation("EventBanner", fields: [bannerImageId], references: [id], onDelete: SetNull)
+  logoImage     Image?             @relation("EventLogo", fields: [logoImageId], references: [id], onDelete: SetNull)
   roles         EventRole[]
   tournaments   Tournament[]
   staffInvites  EventStaffInvite[]
@@ -648,9 +655,11 @@ model Image {
   /// Set with `removedAt` when a site admin takes the Image down: that User's id.
   takenDownById    String?
 
-  uploadedBy  User?  @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  takenDownBy User?  @relation("ImageTakenDownBy", fields: [takenDownById], references: [id], onDelete: SetNull)
-  avatarOf    User[] @relation("UserAvatar")
+  uploadedBy  User?   @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  takenDownBy User?   @relation("ImageTakenDownBy", fields: [takenDownById], references: [id], onDelete: SetNull)
+  avatarOf    User[]  @relation("UserAvatar")
+  bannerOf    Event[] @relation("EventBanner")
+  logoOf      Event[] @relation("EventLogo")
 
   @@index([uploadedById, createdAt])
   @@index([removedAt])

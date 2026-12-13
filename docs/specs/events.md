@@ -13,14 +13,14 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 
 **Deferred** (each needs its own requirements session):
 
-| Item                                    | Notes                                                                                                                                              |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Registration and check-in**           | Now specced in [Self-registration and check-in](registration.md). §5 here stays the part Events decide.                                            |
-| **Entry fees**                          | Some Events charge one. It will limit when a Player can change their Registration (§5.2).                                                          |
-| **Scheduling conflict resolver**        | See §8 for what's settled. Brings a number of setups per Tournament and Match-length estimates. Tournament start times exist already (§2.6).       |
-| **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                              |
-| **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                              |
-| **Event banner image**                  | Deferred to a later release on Event customization, with generated link-preview images (#73). v0.2.0 ships the main and accent colors only (§2.2). |
+| Item                                    | Notes                                                                                                                                        |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Registration and check-in**           | Now specced in [Self-registration and check-in](registration.md). §5 here stays the part Events decide.                                      |
+| **Entry fees**                          | Some Events charge one. It will limit when a Player can change their Registration (§5.2).                                                    |
+| **Scheduling conflict resolver**        | See §8 for what's settled. Brings a number of setups per Tournament and Match-length estimates. Tournament start times exist already (§2.6). |
+| **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                        |
+| **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                        |
+| **Generated link-preview images**       | A card branded with the Event's colors, logo and banner for its Tournaments' pages (#73). Until then they use the Event's banner (§2.2).     |
 
 **Not supported:** anything combined across an Event's Tournaments, such as points, standings or an Event champion. Rankings are a separate, later feature.
 
@@ -41,10 +41,13 @@ An Event has no Title, Format or First To. Those stay on each Tournament. Two To
 
 ### 2.2 Branding
 
-- A **banner image** (deferred, §1), a **main color** and an **accent color**.
+- A **banner image**, a **logo**, a **main color** and an **accent color**. Each can be left empty for the default look.
+- The banner is cropped by the Event Admin to a wide 1200 × 630 shape (about 1.9 to 1, the size of a link-preview image) and the logo to a square, before upload. Images are stored and served as described in [ADR-0006](../decisions/0006-image-storage.md). Replacing or removing one marks the old image removed.
+- Shown on the Event page: the banner across the top, under the color band, and the logo next to the name. On very wide screens the banner's height is capped, so its middle shows. On a Tournament page in an Event, the banner is across the top and the logo sits next to the Event's name in the header link back to the Event.
 - No contrast checks: Admins choose, see the result and change it if it doesn't look good. Light and dark themes both use the chosen colors.
 - Applies to **public pages only**: the Event page and every public page of its Tournaments. Staff screens (`/manage`) are never branded.
-- Once it exists, the banner is the Event's image in link previews (Open Graph), for the Event page and its Tournaments' pages.
+- **Link previews (Open Graph):** the banner is the image for the Event page and its Tournaments' pages (a large card, 1200 × 630). With no banner, the logo is the image (a small card). With neither, the preview is text only. The image URL is absolute, on our own domain. An Unpublished Event's images exist, but nothing public links them.
+- Only an Event Admin can set, replace or remove them (an Event Organizer can't), like the colors. They save at once from the Branding section.
 
 ### 2.3 Published and Unpublished
 
@@ -199,5 +202,6 @@ It's a separate, larger feature with its own requirements session. Settled alrea
 - **Event:** the fields in §2, Published / Unpublished, and an optional link from each Tournament to its Event. Tournament slugs unique per Event, and among standalone Tournaments.
 - **Event staff roles** (Event Admin, Event Organizer) and **Event Staff Invites**, and working out a User's effective role in a Tournament from both levels.
 - **Registration:** Player, Event, and the Tournaments it covers through their Participants, kept in step by §5.3.
-- **Image upload** for the banner, in a later release (§1).
+- **Image upload** for the banner and logo (§2.2, ADR-0006).
+- A **banner** and a **logo** on the Event, each pointing to an uploaded image that is cleared if the image is deleted.
 - **Reads:** the Event page (Tournaments, statuses, top 8s, Registrations with Placements), the Event dashboard, Home and My Tournaments with Event cards.

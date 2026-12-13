@@ -62,6 +62,36 @@ describe("EventBranding", () => {
     expect(preview.querySelector("[aria-hidden]")).toBeNull();
   });
 
+  it("draws the banner under the band (no band without colors), but not in a preview", () => {
+    const withColors = render(
+      <EventBranding branding={{ mainColor: "#6d28d9", accentColor: null, bannerImageId: "ban1" }}>
+        <p>Page</p>
+      </EventBranding>,
+    );
+    expect(withColors.container.querySelector("img[data-event-banner]")).toHaveAttribute(
+      "src",
+      "/img/ban1/lg",
+    );
+    withColors.unmount();
+
+    const bannerOnly = render(
+      <EventBranding branding={{ mainColor: null, accentColor: null, bannerImageId: "ban1" }}>
+        <p>Page</p>
+      </EventBranding>,
+    );
+    expect(bannerOnly.container.querySelector("img[data-event-banner]")).not.toBeNull();
+    expect(bannerOnly.container.textContent).toBe("Page");
+    expect(bannerOnly.container.querySelector("[aria-hidden]")).toBeNull();
+    bannerOnly.unmount();
+
+    const preview = render(
+      <EventBranding preview branding={{ mainColor: "#6d28d9", accentColor: null, bannerImageId: "ban1" }}>
+        <p>Sample</p>
+      </EventBranding>,
+    );
+    expect(preview.container.querySelector("img")).toBeNull();
+  });
+
   it("picks black or white text for a color, and ignores a malformed one", () => {
     expect(readableOn("#ffffff")).toBe("#000000");
     expect(readableOn("#000000")).toBe("#ffffff");
@@ -81,7 +111,10 @@ describe("staff screens", () => {
         if (statSync(file).isDirectory()) walk(file);
         else if (/\.tsx?$/.test(name) && !/\.test\./.test(name)) {
           const inManage = file.split(path.sep).includes("manage");
-          if (inManage && /components\/(tournament-)?event-branding/.test(readFileSync(file, "utf8"))) {
+          if (
+            inManage &&
+            /components\/(tournament-)?event-(branding|images)/.test(readFileSync(file, "utf8"))
+          ) {
             offenders.push(path.relative(app, file));
           }
         }

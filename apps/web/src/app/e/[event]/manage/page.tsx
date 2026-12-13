@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Card, CardContent } from "@/components/ui/card";
 import { eventStatusNames } from "@/lib/events/format";
 import { Badge } from "@/components/ui/badge";
+import { uploadImageAction } from "@/app/image-actions";
 import { getDb } from "@/server/db";
 import { eventPage } from "@/server/event-page";
 import { eventPlayersSection } from "@/server/event-players";
@@ -79,7 +80,7 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
         </CardContent>
       </Card>
       <EventSettingsSection event={event} action={saveEventSettingsAction} />
-      <EventBrandingSection event={event} action={saveEventBrandingAction} />
+      <EventBrandingSection event={event} action={saveEventBrandingAction} upload={uploadImageAction} />
       <EventRegistrationSection
         eventId={event.eventId}
         slug={event.slug}
