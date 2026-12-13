@@ -241,6 +241,52 @@ new schema. So every migration must be compatible with the release before it:
 A rename is those three steps. Never drop or rename something the previous release still uses in the same
 release that stops using it.
 
+## Image storage and the purge job (#235)
+
+Uploaded images (ADR-0006) live in a Railway **Storage Bucket**, one per environment: private, S3-compatible,
+reachable only over the public network, **with no backups or versioning**. Losing it loses every uploaded
+image, though the app keeps working. `.railway/railway.ts` declares it as `images` (region `iad`) and gives
+the `web` service its variables by reference:
+
+| Variable                             | Value in `.railway/railway.ts`      |
+| ------------------------------------ | ----------------------------------- |
+| `ENDPOINT`, `BUCKET`, `REGION`       | referenced from the `images` bucket |
+| `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` | referenced from the `images` bucket |
+
+`apps/web/src/server/storage.ts` reads those five names. Locally and in CI the same variables point at the
+RustFS server from `docker-compose.yml` (`pnpm db:up`, bucket `tournamentarc`); see `.env.example`. Images are
+served by the web service at `/img/<id>/<size>`, so the bucket's address never reaches a page. If a hosted
+bucket turns out to need path-style addressing, set `FORCE_PATH_STYLE=true` on `web` (a bucket on a local
+address gets it without being asked).
+
+### Setup (owner, once per environment)
+
+1. `railway config plan --show-values`, then `railway config apply`. It creates the bucket `images` and the
+   `purge-images` service, and adds the five variables to `web` and `purge-images`.
+2. In the Railway dashboard check that `web` has `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and
+   `REGION` (they show as references to the bucket).
+3. Set the `purge-images` service's **source** like `web`'s (staging: GitHub `main`; production: the same GHCR
+   image by SHA as `web`, which `promote.yml` has to move together with `web`), since `railway.ts` leaves sources to the
+   environment. It builds from `apps/web/Dockerfile`.
+4. After the next deploy of `web`, check an upload end to end: upload an avatar once the avatar feature (#236)
+   ships, or until then run the checks under "Checking a deploy" with `curl -I https://<host>/img/<id>/<size>`
+   on an Image created by hand.
+
+### The purge job
+
+`purge-images` is a Railway **cron service** on the web image: `node /app/migrate/purge-images.mjs` at 03:17 UTC
+every day (`deploy.cronSchedule`, never restarted). It deletes the bucket objects of every Image removed (replaced,
+removed or taken down) **more than 7 days ago**, then the row. One that fails is logged and left for the next
+run, and the run exits 1. Bucket lifecycle rules aren't used: their deletions can't be undone and they don't
+know what the database references. To run it by hand against a local setup: `pnpm --filter @tournamentarc/web purge-images`.
+
+### Images and the Docker image
+
+`sharp` is native. Next's standalone build traces the binary for the platform it is built on
+(`@img/sharp-linux-x64`, for the `node:26-slim` base), so the image must be built on the platform it runs on, as
+Railway and CI do. Check a new image with
+`docker run --rm --entrypoint node <image> -e "require('sharp')"`, run from `/app/apps/web`.
+
 ## Off-site database backups (#144)
 
 > **Not running.** No `backup` service exists in either Railway environment and no backup bucket has been set
