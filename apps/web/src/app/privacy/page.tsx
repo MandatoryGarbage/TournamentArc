@@ -28,6 +28,13 @@ export default function PrivacyPage() {
         <li>email address</li>
       </ul>
       <p>
+        <strong>If you upload your own avatar</strong>, TournamentArc keeps the picture instead of using your
+        Discord one. It&apos;s cropped by you, re-encoded as a smaller image, and all of its metadata (such as
+        the camera and where a photo was taken) is removed. The original file isn&apos;t kept. Anyone can see
+        an avatar by its link. Removing it, or deleting your account, stops it being shown straight away, and
+        the files are deleted from storage within about a week.
+      </p>
+      <p>
         TournamentArc doesn&apos;t send email. Discord includes your email address when you sign in, and
         it&apos;s stored with your account, but nothing uses it.
       </p>

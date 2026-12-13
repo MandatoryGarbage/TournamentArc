@@ -3,6 +3,8 @@
 //
 // What happens to everything that points at a User:
 //   deleted   the User, their Sessions and Accounts, and their Tournament and Event roles (all cascade);
+//   removed   their uploaded avatar Images are marked removed: `/img` stops serving them at once, and the
+//             purge job deletes the files and rows 7 days later (ADR-0006);
 //   unlinked  their Player (its `userId` is cleared), because Brackets can't lose people;
 //   kept      Staff Invites they created, used or revoked, Stages they started, Matches they reported
 //             and Participants they DQ'd or checked in, with the User cleared, which the schema already allows.
@@ -17,6 +19,8 @@ export interface UserDeletionPlan {
   /** Sessions and Accounts that will be deleted. */
   sessions: number;
   accounts: number;
+  /** Avatar Images, not yet removed, that will be marked removed. */
+  avatarImages: number;
   /** The Player that stays and is unlinked, with how many Tournaments and Registrations it has. */
   players: { id: string; name: string; participations: number; registrations: number }[];
   /** Roles that will be deleted. */
@@ -43,6 +47,7 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
   const [
     sessions,
     accounts,
+    avatarImages,
     players,
     tournamentRoles,
     eventRoles,
@@ -55,6 +60,7 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
   ] = await inSequence(
     () => db.session.count({ where: { userId } }),
     () => db.account.count({ where: { userId } }),
+    () => db.image.count({ where: { uploadedById: userId, kind: "AVATAR", removedAt: null } }),
     () =>
       db.player.findMany({
         where: { userId },
@@ -126,6 +132,7 @@ export async function planUserDeletion(db: Db, userId: string): Promise<UserDele
     user: { id: user.id, name: user.name, email: user.email },
     sessions,
     accounts,
+    avatarImages,
     players: players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -171,6 +178,11 @@ export async function deleteUser(
     await tx.verification.deleteMany({ where: { identifier: plan.user.email } });
     // Sessions, Accounts, Tournament and Event roles cascade. The Staff Invites, Stages, Matches and
     // Participants (DQs, check-ins) that mention the User have them cleared (ON DELETE SET NULL).
+    // Before the delete clears `uploadedById`, which is how an avatar Image is found.
+    await tx.image.updateMany({
+      where: { uploadedById: userId, kind: "AVATAR", removedAt: null },
+      data: { removedAt: new Date() },
+    });
     await tx.user.delete({ where: { id: userId } });
     return plan;
   });
@@ -180,6 +192,7 @@ export function describePlan(plan: UserDeletionPlan): string[] {
   const lines = [
     `User ${plan.user.name} <${plan.user.email}> (${plan.user.id})`,
     `  delete: the User, ${plan.sessions} session(s), ${plan.accounts} account(s)`,
+    `  remove: ${plan.avatarImages} uploaded avatar(s), deleted from storage by the purge job after 7 days`,
     `  delete: ${plan.tournamentRoles.length} Tournament role(s), ${plan.eventRoles.length} Event role(s)`,
   ];
   for (const r of plan.tournamentRoles) lines.push(`    ${r.role} of Tournament "${r.tournament}"`);

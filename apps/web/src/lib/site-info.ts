@@ -5,7 +5,7 @@
 export const CONTACT_DISCORD = "AshRaoFGC";
 
 /** When the privacy policy and terms last changed. Update it with any change to their wording. */
-export const POLICIES_UPDATED = "December 7, 2026";
+export const POLICIES_UPDATED = "December 12, 2026";
 
 export const PRIVACY_PATH = "/privacy";
 export const TERMS_PATH = "/terms";

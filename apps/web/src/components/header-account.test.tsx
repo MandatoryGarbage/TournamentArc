@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AVATAR_CHANGED_EVENT } from "@/lib/avatar-changed";
 import { setUnsent } from "@/lib/offline/unsent";
 import { renderWithTheme } from "@/test/render";
 import { AccountActions, HeaderAccount, signOutReturnPath } from "./header-account";
@@ -120,6 +121,25 @@ describe("HeaderAccount", () => {
 
     expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith("/api/auth/get-session", expect.anything());
+  });
+
+  it("shows the custom avatar over the Discord one, links to the account page, and looks again when it changes", async () => {
+    let user: object = { name: "Bob", image: "https://cdn.discordapp.com/a.png", avatarImageId: "img1" };
+    const fetch = vi.fn(async () => Response.json({ user, session: {} }));
+    vi.stubGlobal("fetch", fetch);
+    const { container } = renderWithTheme(<HeaderAccount />);
+
+    await screen.findByRole("button", { name: "Sign out" });
+    expect(container.querySelector("img")).toHaveAttribute("src", "/img/img1/sm");
+    expect(screen.getByRole("link", { name: /Your account/ })).toHaveAttribute("href", "/account");
+
+    user = { name: "Bob", image: "https://cdn.discordapp.com/a.png", avatarImageId: null };
+    act(() => {
+      window.dispatchEvent(new Event(AVATAR_CHANGED_EVENT));
+    });
+    await waitFor(() =>
+      expect(container.querySelector("img")).toHaveAttribute("src", "https://cdn.discordapp.com/a.png"),
+    );
   });
 
   it("shows Sign in when nobody is signed in, or the lookup fails", async () => {

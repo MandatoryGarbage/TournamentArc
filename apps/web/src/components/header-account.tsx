@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { avatarSrc } from "@tournamentarc/shared";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AVATAR_CHANGED_EVENT } from "@/lib/avatar-changed";
 import { useUnsent } from "@/lib/offline/unsent";
 import { SIGN_OUT_PATH, signInHref } from "@/lib/auth/return-path";
 
@@ -19,7 +22,7 @@ import { SIGN_OUT_PATH, signInHref } from "@/lib/auth/return-path";
 // shows Sign in, so the button is there even if the page's JavaScript never runs or the lookup hangs;
 // a signed-in User sees it swap for their avatar once the session loads.
 
-/** The signed-in User as the header shows them. */
+/** The signed-in User as the header shows them. `image` is the picture to show: the custom avatar or the Discord one. */
 export interface HeaderUser {
   name: string;
   image: string | null;
@@ -32,8 +35,10 @@ async function fetchHeaderUser(): Promise<HeaderUser | null> {
   try {
     const response = await fetch(SESSION_URL, { cache: "no-store", credentials: "same-origin" });
     if (!response.ok) return null;
-    const body = (await response.json()) as { user?: { name: string; image?: string | null } } | null;
-    return body?.user ? { name: body.user.name, image: body.user.image ?? null } : null;
+    const body = (await response.json()) as {
+      user?: { name: string; image?: string | null; avatarImageId?: string | null };
+    } | null;
+    return body?.user ? { name: body.user.name, image: avatarSrc(body.user, "sm") } : null;
   } catch {
     return null;
   }
@@ -47,11 +52,16 @@ export function HeaderAccount() {
 
   useEffect(() => {
     let live = true;
-    void fetchHeaderUser().then((found) => {
-      if (live) setUser(found);
-    });
+    const load = () =>
+      void fetchHeaderUser().then((found) => {
+        if (live) setUser(found);
+      });
+    load();
+    // The account page changes the avatar without reloading the header.
+    window.addEventListener(AVATAR_CHANGED_EVENT, load);
     return () => {
       live = false;
+      window.removeEventListener(AVATAR_CHANGED_EVENT, load);
     };
   }, []);
 
@@ -87,9 +97,14 @@ export function AccountActions({ user, pathname }: { user: HeaderUser | null; pa
 
   return (
     <>
-      <span className="flex items-center gap-2 text-sm">
+      <Link
+        href="/account"
+        title="Your account"
+        aria-label={`Your account, ${user.name}`}
+        className="flex items-center gap-2 rounded-md text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
         {user.image ? (
-          // A Discord avatar: next/image would need Discord's CDN in the config for a 32px picture.
+          // A custom avatar from /img or a Discord one: next/image would need Discord's CDN in the config for a 32px picture.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={user.image} alt="" className="size-7 rounded-full" />
         ) : (
@@ -101,7 +116,7 @@ export function AccountActions({ user, pathname }: { user: HeaderUser | null; pa
           </span>
         )}
         <span className="hidden max-w-40 truncate sm:inline">{user.name}</span>
-      </span>
+      </Link>
       <form
         ref={form}
         method="post"

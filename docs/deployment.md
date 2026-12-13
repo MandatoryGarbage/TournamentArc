@@ -390,15 +390,16 @@ people, so the User's Player **stays but is unlinked**. Everything else about th
 
 ### What happens to what
 
-| Data                                                                  | Result                                               |
-| --------------------------------------------------------------------- | ---------------------------------------------------- |
-| The User (name, email and avatar from Discord)                        | Deleted                                              |
-| Their Sessions, and their Account (the link to their Discord id)      | Deleted                                              |
-| Their Tournament and Event roles (Admin, Organizer, Event Admin, ...) | Deleted                                              |
-| Their Player, with its Participants, Registrations and Matches        | **Kept**, with the Player's link to the User cleared |
-| Staff Invites they created, used or revoked (Tournament and Event)    | Kept, with the User cleared                          |
-| Stages they started, Matches they reported, Participants they DQ'd    | Kept, with the User cleared                          |
-| Short-lived sign-in values (`Verification`) keyed by their email      | Deleted                                              |
+| Data                                                                  | Result                                                                                   |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The User (name, email and avatar from Discord)                        | Deleted                                                                                  |
+| Their Sessions, and their Account (the link to their Discord id)      | Deleted                                                                                  |
+| Their uploaded avatar (`Image`)                                       | Marked removed: `/img` 404s at once, the purge job deletes the file and row 7 days later |
+| Their Tournament and Event roles (Admin, Organizer, Event Admin, ...) | Deleted                                                                                  |
+| Their Player, with its Participants, Registrations and Matches        | **Kept**, with the Player's link to the User cleared                                     |
+| Staff Invites they created, used or revoked (Tournament and Event)    | Kept, with the User cleared                                                              |
+| Stages they started, Matches they reported, Participants they DQ'd    | Kept, with the User cleared                                                              |
+| Short-lived sign-in values (`Verification`) keyed by their email      | Deleted                                                                                  |
 
 That is already what the database's foreign keys do (cascade, or set to null). The script does it in one
 transaction, so it's all or nothing, and adds a dry run and the Admin check below. The Player keeps the name it

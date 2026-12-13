@@ -20,7 +20,13 @@ describe("userFromHeaders", () => {
 
     const signedIn = await userFromHeaders(testAuth, await signedInHeaders(user.id));
 
-    expect(signedIn).toEqual({ id: user.id, name: "Alice", email: user.email, image: null });
+    expect(signedIn).toEqual({
+      id: user.id,
+      name: "Alice",
+      email: user.email,
+      image: null,
+      avatarImageId: null,
+    });
   });
 
   it("returns null when signed out", async () => {
