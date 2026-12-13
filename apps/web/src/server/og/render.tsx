@@ -114,7 +114,14 @@ function Slot({ slot, theme, width }: { slot: CardSlot; theme: Theme; width: num
   const name = slot.name === null ? "" : slot.dq ? `${slot.name} (DQ)` : slot.name;
   return (
     <div
-      style={{ display: "flex", justifyContent: "space-between", alignItems: "center", height: 30, width }}
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        height: 28,
+        flexShrink: 0,
+        width,
+      }}
     >
       <div
         style={{
@@ -144,7 +151,8 @@ function MatchBox({ match, theme, width }: { match: CardMatch; theme: Theme; wid
         display: "flex",
         flexDirection: "column",
         width,
-        padding: "6px 12px",
+        flexShrink: 0,
+        padding: "4px 12px",
         borderRadius: 10,
         backgroundColor: theme.panel,
       }}
@@ -253,7 +261,7 @@ function Body({ card, theme }: { card: Card; theme: Theme }) {
       const gap = 20;
       const width = Math.floor((1104 - gap * (count - 1)) / count);
       return (
-        <div style={{ display: "flex", gap, width: 1104, height: 300 }}>
+        <div style={{ display: "flex", gap, width: 1104, height: 340 }}>
           {body.columns.map((column, i) => (
             <div
               key={i}
@@ -317,7 +325,7 @@ function CardView({
     >
       {banner ? (
         // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- drawn by the renderer, not a page
-        <img src={banner} width={CARD_WIDTH} height={96} style={{ objectFit: "cover" }} />
+        <img src={banner} width={CARD_WIDTH} height={80} style={{ objectFit: "cover" }} />
       ) : (
         <div style={{ display: "flex", width: CARD_WIDTH, height: 12, backgroundColor: theme.accent }} />
       )}
@@ -326,7 +334,7 @@ function CardView({
           display: "flex",
           alignItems: "center",
           gap: 24,
-          padding: "28px 48px 0 48px",
+          padding: "20px 48px 0 48px",
           width: CARD_WIDTH,
         }}
       >
@@ -351,7 +359,7 @@ function CardView({
           <div style={{ ...ellipsis, fontSize: 28, color: theme.muted }}>{subtitle}</div>
         </div>
       </div>
-      <div style={{ display: "flex", flexGrow: 1, padding: "28px 48px 0 48px" }}>
+      <div style={{ display: "flex", flexGrow: 1, padding: "16px 48px 0 48px" }}>
         <Body card={card} theme={theme} />
       </div>
       {card.event ? (
