@@ -23,6 +23,8 @@ const event: EventPage = {
   checkInEnabledDefault: false,
   mainColor: null,
   accentColor: null,
+  bannerImageId: null,
+  logoImageId: null,
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],

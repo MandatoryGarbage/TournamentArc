@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { EventLogo } from "@/components/event-images";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { isHexColor } from "@/lib/events/branding";
 import { ordinal } from "@/lib/ordinal";
@@ -41,7 +42,10 @@ export function EventView({ page }: { page: EventPage }) {
             </Link>
           )}
         </div>
-        <h1 className="text-3xl font-semibold tracking-tight break-words">{page.name}</h1>
+        <div className="flex items-center gap-3">
+          {page.logoImageId && <EventLogo imageId={page.logoImageId} className="size-12 sm:size-14" />}
+          <h1 className="min-w-0 text-3xl font-semibold tracking-tight break-words">{page.name}</h1>
+        </div>
         <p className="text-muted-foreground">
           <time>{formatEventDates(page.startDate, page.endDate)}</time>
           <span aria-hidden> · </span>

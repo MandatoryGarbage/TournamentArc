@@ -53,6 +53,8 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     description: null,
     eventSlug: null,
     eventName: null,
+    eventLogoImageId: null,
+    eventBannerImageId: null,
     eventTournaments: [],
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",

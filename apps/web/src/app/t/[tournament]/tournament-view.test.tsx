@@ -61,6 +61,8 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     description: null,
     eventSlug: null,
     eventName: null,
+    eventLogoImageId: null,
+    eventBannerImageId: null,
     eventTournaments: [],
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
@@ -195,6 +197,18 @@ describe("TournamentView", () => {
       expect(options[0]).toHaveAttribute("aria-selected", "true");
       await user.click(screen.getByRole("option", { name: /Tekken/ }));
       expect(push).toHaveBeenCalledWith("/e/fgc-monthly/tekken");
+    });
+
+    it("shows the Event's logo next to its name in the breadcrumb, when it has one", () => {
+      const { container, rerender } = renderWithTheme(<TournamentView page={inEvent()} />);
+      expect(container.querySelector("img")).toBeNull();
+
+      rerender(<TournamentView page={{ ...inEvent(), eventLogoImageId: "logo1" }} />);
+
+      expect(container.querySelector("nav[aria-label=Breadcrumb] img[data-event-logo]")).toHaveAttribute(
+        "src",
+        "/img/logo1/sm",
+      );
     });
 
     it("has no breadcrumb or switcher for a standalone Tournament", () => {

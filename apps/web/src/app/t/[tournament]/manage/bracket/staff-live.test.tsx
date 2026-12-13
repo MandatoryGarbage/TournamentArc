@@ -68,6 +68,8 @@ function page(stages: PageStage[], version = 1): TournamentPage {
     description: null,
     eventSlug: null,
     eventName: null,
+    eventLogoImageId: null,
+    eventBannerImageId: null,
     eventTournaments: [],
     title: { titleId: "title-1", name: "SF6" },
     format: "SINGLE_ELIMINATION",

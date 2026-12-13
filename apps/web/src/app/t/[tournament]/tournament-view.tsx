@@ -1,6 +1,7 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
+import { EventLogo } from "@/components/event-images";
 import { TournamentSwitcher } from "@/components/tournament-switcher";
 import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { LiveIndicator } from "@/components/live/live-indicator";
@@ -52,6 +53,9 @@ function Header({ page }: { page: TournamentPage }) {
           aria-label="Breadcrumb"
           className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground"
         >
+          {page.eventLogoImageId && (
+            <EventLogo imageId={page.eventLogoImageId} className="size-6 self-center" />
+          )}
           <Link href={eventHref(page.eventSlug)} className="hover:underline">
             {page.eventName}
           </Link>

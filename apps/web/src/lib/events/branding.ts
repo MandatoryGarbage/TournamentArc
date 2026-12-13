@@ -23,11 +23,21 @@ export function readableOn(hex: string): "#000000" | "#ffffff" {
   return luminance > 0.179 ? "#000000" : "#ffffff";
 }
 
-/** Whether there's anything to apply. */
-export function hasBranding(
-  branding: EventBrandingColors | null | undefined,
-): branding is EventBrandingColors {
-  return !!branding && (isHexColor(branding.mainColor) || isHexColor(branding.accentColor));
+/** The banner and logo (ADR-0006): Image ids, `null` for none. */
+export interface EventBrandingImages {
+  bannerImageId: string | null;
+  logoImageId: string | null;
+}
+
+/** Everything an Event's Branding can hold. The images are optional so color-only callers still fit. */
+export type EventBrandingData = EventBrandingColors & Partial<EventBrandingImages>;
+
+/** Whether there's anything to apply: a color, or a banner. (A logo alone has no wrapper to apply, it sits in the headers.) */
+export function hasBranding(branding: EventBrandingData | null | undefined): branding is EventBrandingData {
+  return (
+    !!branding &&
+    (isHexColor(branding.mainColor) || isHexColor(branding.accentColor) || !!branding.bannerImageId)
+  );
 }
 
 /**
@@ -36,7 +46,7 @@ export function hasBranding(
  * unset. The main color also takes over `--primary` (default buttons and badges), and the accent
  * color `--ring` (focus rings), inside the branded subtree. Same in light and dark.
  */
-export function brandingStyle(branding: EventBrandingColors): CSSProperties {
+export function brandingStyle(branding: EventBrandingData): CSSProperties {
   const vars: Record<string, string> = {};
   if (isHexColor(branding.mainColor)) {
     const text = readableOn(branding.mainColor);
