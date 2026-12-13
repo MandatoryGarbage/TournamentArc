@@ -20,7 +20,6 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 | **Scheduling conflict resolver**        | See §8 for what's settled. Brings a number of setups per Tournament and Match-length estimates. Tournament start times exist already (§2.6). |
 | **Event-wide Match queue**              | Every Tournament's queue in one list, for Event Organizers. Design it with the resolver's live flags.                                        |
 | **Branding for standalone Tournaments** | The fields in §2.2 could move onto Tournaments later.                                                                                        |
-| **Generated link-preview images**       | A card branded with the Event's colors, logo and banner for its Tournaments' pages (#73). Until then they use the Event's banner (§2.2).     |
 
 **Not supported:** anything combined across an Event's Tournaments, such as points, standings or an Event champion. Rankings are a separate, later feature.
 
@@ -46,7 +45,7 @@ An Event has no Title, Format or First To. Those stay on each Tournament. Two To
 - Shown on the Event page: the banner across the top, under the color band, and the logo next to the name. On very wide screens the banner's height is capped, so its middle shows. On a Tournament page in an Event, the banner is across the top and the logo sits next to the Event's name in the header link back to the Event.
 - No contrast checks: Admins choose, see the result and change it if it doesn't look good. Light and dark themes both use the chosen colors.
 - Applies to **public pages only**: the Event page and every public page of its Tournaments. Staff screens (`/manage`) are never branded.
-- **Link previews (Open Graph):** the banner is the image for the Event page and its Tournaments' pages (a large card, 1200 × 630). With no banner, the logo is the image (a small card). With neither, the preview is text only. The image URL is absolute, on our own domain. An Unpublished Event's images exist, but nothing public links them.
+- **Link previews (Open Graph):** the **Event page** uses the banner as its image (a large card, 1200 × 630). With no banner, the logo is the image (a small card). With neither, the preview is text only. A **Tournament page in an Event** (and its Stage and Pool pages) uses a generated card instead, in the Event's main and accent colors with its logo and a strip of its banner ([UI core](ui-core.md) §4 Link previews); a Tournament in an Event with no Branding gets the card in TournamentArc's own styling. Image URLs are absolute, on our own domain. An Unpublished Event's images exist, but nothing public links them.
 - Only an Event Admin can set, replace or remove them (an Event Organizer can't), like the colors. They save at once from the Branding section.
 
 ### 2.3 Published and Unpublished
