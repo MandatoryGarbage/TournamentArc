@@ -77,12 +77,15 @@ function CropBody({
 
   useEffect(() => {
     const objectUrl = URL.createObjectURL(file);
-    setUrl(objectUrl);
-    // A file that isn't a picture (or a broken one) can be told right away, before anything is cropped.
+    // Only a picture that decodes gets the cropper. A file that isn't one (or a broken one) is told
+    // right away, before anything is cropped.
     let current = true;
-    loadImage(objectUrl).catch(() => {
-      if (current) setError("This file isn't a picture we can read. Choose a JPEG, PNG or WebP image.");
-    });
+    loadImage(objectUrl).then(
+      () => current && setUrl(objectUrl),
+      () => {
+        if (current) setError("This file isn't a picture we can read. Choose a JPEG, PNG or WebP image.");
+      },
+    );
     return () => {
       current = false;
       URL.revokeObjectURL(objectUrl);

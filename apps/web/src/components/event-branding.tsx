@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { brandingStyle, hasBranding, type EventBrandingData } from "@/lib/events/branding";
+import { brandingStyle, hasBranding, isHexColor, type EventBrandingData } from "@/lib/events/branding";
 import { EventBanner } from "./event-images";
 
 /**
@@ -29,7 +29,9 @@ export function EventBranding({
       style={brandingStyle(branding)}
       className={className}
     >
-      {!preview && <div aria-hidden className="h-2 border-b-4 border-event-accent bg-event-main" />}
+      {!preview && (isHexColor(branding.mainColor) || isHexColor(branding.accentColor)) && (
+        <div aria-hidden className="h-2 border-b-4 border-event-accent bg-event-main" />
+      )}
       {!preview && branding.bannerImageId && <EventBanner imageId={branding.bannerImageId} />}
       {children}
     </div>

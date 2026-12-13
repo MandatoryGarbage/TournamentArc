@@ -62,7 +62,7 @@ describe("EventBranding", () => {
     expect(preview.querySelector("[aria-hidden]")).toBeNull();
   });
 
-  it("draws the banner under the band, with or without colors, but not in a preview", () => {
+  it("draws the banner under the band (no band without colors), but not in a preview", () => {
     const withColors = render(
       <EventBranding branding={{ mainColor: "#6d28d9", accentColor: null, bannerImageId: "ban1" }}>
         <p>Page</p>
@@ -81,6 +81,7 @@ describe("EventBranding", () => {
     );
     expect(bannerOnly.container.querySelector("img[data-event-banner]")).not.toBeNull();
     expect(bannerOnly.container.textContent).toBe("Page");
+    expect(bannerOnly.container.querySelector("[aria-hidden]")).toBeNull();
     bannerOnly.unmount();
 
     const preview = render(
