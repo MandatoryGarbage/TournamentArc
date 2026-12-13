@@ -103,8 +103,8 @@ updates a second, never-reloaded tab live.
 - **Setting `RAILWAY_DOCKERFILE_PATH` is what selects the Dockerfile.** The API's `Builder` enum has no
   `DOCKERFILE` value, and the service config still reads `RAILPACK` afterwards.
 - **Volume backups need a Pro workspace.** On the trial plan, `volumeInstanceBackupScheduleUpdate` fails with
-  "only available for Pro workspaces". The off-site `pg_dump` in ADR-0004 (#144) is therefore the only
-  backup for now.
+  "only available for Pro workspaces". The off-site `pg_dump` in ADR-0004 (#144) was meant to cover that, but it
+  isn't deployed, so **there are no database backups yet** (see "Off-site database backups").
 - **Migrations don't seed, the pre-deploy script does.** A fresh database had no Titles, so creating a Tournament
   offered none, and on the first staging deploy they were inserted by hand in the dashboard's Postgres Data tab
   (ids `seed_<md5 of the name>`). `predeploy.mjs` now seeds them on every deploy.
@@ -243,8 +243,13 @@ release that stops using it.
 
 ## Off-site database backups (#144)
 
-Railway's volume backups need a Pro workspace, so until the workspace is upgraded a nightly `pg_dump` to
-object storage with another provider is the only backup (ADR-0004). `ops/backup/` holds the job: a small
+> **Not running.** No `backup` service exists in either Railway environment and no backup bucket has been set
+> up, so **there are no database backups today**. The job below is built and was tested locally (see "Tried
+> locally"), but has never run against Railway. Until it does, take a dump by hand before anything risky. The
+> restore trial planned before the beta opened (ADR-0004) didn't happen either.
+
+Railway's volume backups need a Pro workspace, so ADR-0004 planned a nightly `pg_dump` to object storage as
+the backup until the workspace is upgraded. `ops/backup/` holds the job: a small
 Alpine image (`ops/backup/Dockerfile`, build context `ops/backup`) with `pg_dump` 18, the AWS CLI and
 `backup.sh`. Each run:
 
@@ -374,8 +379,8 @@ decides: run it with `--leave-without-admin`, and the Tournament carries on with
    WHERE a."providerId" = 'discord' AND a."accountId" = '<their Discord id>';
    ```
 
-2. **Backup.** The nightly dump is enough (see "Off-site database backups"). Take one by hand first only if
-   today's hasn't run.
+2. **Backup.** There are no nightly dumps yet (see "Off-site database backups"), so take one by hand first,
+   through the TCP proxy from step 3: `pg_dump --format=custom --dbname "<proxy URL>" -f before-delete.dump`.
 3. **Reach the database.** On Railway it is on the private network (ADR-0004), so add a temporary TCP proxy to
    the Postgres service in the dashboard (Settings, Networking, TCP Proxy) and build the URL from it. Delete the
    proxy afterwards. Locally, `DATABASE_URL` from `.env` is enough.
