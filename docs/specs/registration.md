@@ -79,7 +79,7 @@ Check-in is how a Tournament confirms who's actually there before it starts.
 
 ### 6.1 Turning it on, opening and closing
 
-- **Check-in** is a per-Tournament option on the setup dashboard, **off by default**. In an Event, each Tournament has its own.
+- **Check-in** is a per-Tournament option on the setup dashboard, **off by default**. In an Event, each Tournament has its own, which starts as the Event's check-in default when the Tournament is created there ([events spec](events.md) §2.1). It starts closed either way.
 - With it on, an Admin **opens** and **closes** check-in by hand, while the Tournament is in **Draft**.
 - **Opening check-in closes registration**, so nobody registers into a check-in that's under way and is then removed as a no-show (§6.3). A standalone Tournament's registration closes and can't be opened again while check-in is open. A Tournament in an Event drops out of the Event's registration while its check-in is open.
 - Starting Stage 1 ends check-in.

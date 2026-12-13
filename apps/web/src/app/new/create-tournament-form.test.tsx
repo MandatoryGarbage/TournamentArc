@@ -14,7 +14,56 @@ const titles = [
 
 const createTitle = vi.fn();
 
+const eventDates = { timeZone: "America/New_York", startDate: "2027-03-13", endDate: null };
+
 const ok = () => vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-12" } }));
+
+describe("CreateTournamentForm in an Event", () => {
+  async function fill(user: ReturnType<typeof renderWithTheme>["user"]) {
+    await user.type(screen.getByLabelText("Name"), "Bracket");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+  }
+
+  it.each([true, false])("shows the Event's check-in default (%s) pre-set and sends it", async (preset) => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm
+        titles={titles}
+        action={action}
+        createTitle={createTitle}
+        event={{ eventId: "e1", slug: "monthly", ...eventDates, checkInEnabledDefault: preset }}
+      />,
+    );
+    const box = screen.getByLabelText("Use check-in for this Tournament");
+    if (preset) expect(box).toBeChecked();
+    else expect(box).not.toBeChecked();
+
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ eventId: "e1", checkInEnabled: preset }));
+  });
+
+  it("lets it be changed for this Tournament, and has no check-in control when standalone", async () => {
+    const action = ok();
+    const { user, unmount } = renderWithTheme(
+      <CreateTournamentForm
+        titles={titles}
+        action={action}
+        createTitle={createTitle}
+        event={{ eventId: "e1", slug: "monthly", ...eventDates, checkInEnabledDefault: true }}
+      />,
+    );
+    await user.click(screen.getByLabelText("Use check-in for this Tournament"));
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ checkInEnabled: false }));
+    unmount();
+
+    renderWithTheme(<CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />);
+    expect(screen.queryByLabelText("Use check-in for this Tournament")).toBeNull();
+  });
+});
 
 describe("CreateTournamentForm", () => {
   it("suggests the slug from the name until the slug is edited", async () => {
@@ -113,9 +162,8 @@ describe("CreateTournamentForm", () => {
         event={{
           eventId: "e1",
           slug: "monthly",
-          timeZone: "America/New_York",
-          startDate: "2027-03-13",
-          endDate: null,
+          ...eventDates,
+          checkInEnabledDefault: false,
         }}
       />,
     );

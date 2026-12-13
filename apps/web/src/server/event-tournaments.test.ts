@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EventForbiddenError, ForbiddenError, NotFoundError, SlugTakenError } from "./errors";
 import { eventPage } from "./event-page";
 import { eventTournamentsSection } from "./event-tournaments-section";
-import { createEvent, publishEvent, unpublishEvent } from "./events";
+import { createEvent, editEvent, publishEvent, unpublishEvent } from "./events";
 import { effectiveRoleOf } from "./effective-role";
 import { findStaffArea } from "./staff-area";
 import { startStage } from "./start-stage";
@@ -54,6 +54,61 @@ describe("Create a Tournament in the Event", () => {
     expect(await db.tournamentRole.count({ where: { tournamentId: tournament.id } })).toBe(0);
     // The Event's Admin counts as its Admin.
     expect(await effectiveRoleOf(db, tournament.id, admin.id)).toBe("ADMIN");
+  });
+
+  it("starts with check-in off, and closed, unless the Event's default is on", async () => {
+    const { event, admin } = await setUpEvent();
+    expect(await createInEvent(event.id, admin.id)).toMatchObject({
+      checkInEnabled: false,
+      checkInOpen: false,
+    });
+  });
+
+  it("starts with check-in on, not open, when the Event's default is on, and later changes touch no existing one", async () => {
+    const { event, admin } = await setUpEvent();
+    await editEvent(db, admin.id, { eventId: event.id, checkInEnabledDefault: true });
+
+    const first = await createInEvent(event.id, admin.id);
+    const second = await createInEvent(event.id, admin.id);
+    expect(first).toMatchObject({ checkInEnabled: true, checkInOpen: false });
+    expect(second).toMatchObject({ checkInEnabled: true, checkInOpen: false });
+
+    // Each Tournament's own setting stays independent.
+    await db.tournament.update({ where: { id: first.id }, data: { checkInEnabled: false } });
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: second.id } })).checkInEnabled).toBe(true);
+
+    // Turning the default off leaves the existing ones as they were, and new ones start off.
+    await editEvent(db, admin.id, { eventId: event.id, checkInEnabledDefault: false });
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: second.id } })).checkInEnabled).toBe(true);
+    expect(await createInEvent(event.id, admin.id)).toMatchObject({ checkInEnabled: false });
+  });
+
+  it("lets the creator override the Event's default for this Tournament", async () => {
+    const { event, admin } = await setUpEvent();
+    await editEvent(db, admin.id, { eventId: event.id, checkInEnabledDefault: true });
+    const title = await createTitle();
+
+    const off = await createTournament(db, admin.id, {
+      name: "Bracket",
+      slug: `bracket-${randomUUID()}`,
+      titleId: title.id,
+      format: "SINGLE_ELIMINATION",
+      eventId: event.id,
+      checkInEnabled: false,
+    });
+    expect(off.checkInEnabled).toBe(false);
+  });
+
+  it("leaves a standalone Tournament's check-in off", async () => {
+    const { admin } = await setUpEvent();
+    const title = await createTitle();
+    const standalone = await createTournament(db, admin.id, {
+      name: "Solo",
+      slug: `solo-${randomUUID()}`,
+      titleId: title.id,
+      format: "SINGLE_ELIMINATION",
+    });
+    expect(standalone.checkInEnabled).toBe(false);
   });
 
   it("is for Event Admins only", async () => {

@@ -23,6 +23,7 @@ function savedSettings(event: EventPage): EventDraft {
     location: event.location,
     timeZone: event.timeZone ?? "",
     description: event.description ?? "",
+    checkInEnabledDefault: event.checkInEnabledDefault,
   };
 }
 
@@ -71,6 +72,9 @@ function SettingsForm({
     ...(draft.timeZone !== saved.timeZone && draft.timeZone !== "" && { timeZone: draft.timeZone }),
     ...(draft.description !== saved.description && {
       description: draft.description.trim() === "" ? null : draft.description,
+    }),
+    ...(draft.checkInEnabledDefault !== saved.checkInEnabledDefault && {
+      checkInEnabledDefault: draft.checkInEnabledDefault,
     }),
   };
   const dirty = Object.keys(changes).length > 0;

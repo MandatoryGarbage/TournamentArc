@@ -15,6 +15,7 @@ const event: EventPage = {
   description: null,
   published: false,
   registrationOpen: false,
+  checkInEnabledDefault: false,
   mainColor: null,
   accentColor: null,
   status: "UPCOMING",

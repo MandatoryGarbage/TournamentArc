@@ -23,6 +23,7 @@ export interface SaveEventSettingsInput {
   /** IANA time zone. */
   timeZone?: string;
   description?: string | null;
+  checkInEnabledDefault?: boolean;
 }
 
 /**

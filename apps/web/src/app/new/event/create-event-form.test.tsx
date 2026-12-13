@@ -64,6 +64,20 @@ describe("CreateEventForm", () => {
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/e/fgc-monthly-12/manage"));
   });
 
+  it("sends the check-in default only when it's ticked", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+
+    await user.type(screen.getByLabelText("Name"), "One Day");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Hall");
+    expect(screen.getByLabelText("Require check-in for new Tournaments")).not.toBeChecked();
+    await user.click(screen.getByLabelText("Require check-in for new Tournaments"));
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({ checkInEnabledDefault: true }));
+  });
+
   it("leaves the end date and description out when they're empty", async () => {
     const action = ok();
     const { user } = renderWithTheme(<CreateEventForm action={action} />);

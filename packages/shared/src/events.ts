@@ -60,6 +60,8 @@ export const createEventInput = z
     timeZone: timeZone.optional(),
     /** Left out when empty. */
     description: description.optional(),
+    /** What new Tournaments in the Event start with for check-in. Off if left out. */
+    checkInEnabledDefault: z.boolean().optional(),
   })
   .refine(endNotBeforeStart, endNotBeforeStartMessage);
 export type CreateEventInput = z.input<typeof createEventInput>;
@@ -80,6 +82,8 @@ export const editEventInput = z
     /** The Branding (spec §2.2). `null` goes back to the default look. */
     mainColor: hexColor.nullable().optional(),
     accentColor: hexColor.nullable().optional(),
+    /** Only new Tournaments read it: changing it touches no existing one. */
+    checkInEnabledDefault: z.boolean().optional(),
   })
   .refine(endNotBeforeStart, endNotBeforeStartMessage);
 export type EditEventInput = z.input<typeof editEventInput>;

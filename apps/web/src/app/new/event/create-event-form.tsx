@@ -19,6 +19,7 @@ export interface CreateEventFormInput {
   location: string;
   timeZone?: string;
   description?: string;
+  checkInEnabledDefault?: boolean;
 }
 
 /** The Create Event form (events spec §2.5). `action` is the Server Action, passed in so tests can fake it. */
@@ -36,6 +37,7 @@ export function CreateEventForm({
     location: "",
     timeZone: "",
     description: "",
+    checkInEnabledDefault: false,
   });
   const browserZone = useBrowserTimeZone();
   const timeZone = draft.timeZone || browserZone || "";
@@ -64,6 +66,7 @@ export function CreateEventForm({
       location: draft.location,
       ...(timeZone && { timeZone }),
       ...(draft.description.trim() && { description: draft.description }),
+      ...(draft.checkInEnabledDefault && { checkInEnabledDefault: true }),
     });
   }
 

@@ -46,6 +46,11 @@ export const createTournamentInput = z.object({
    * Tournament and the creator becomes its Admin.
    */
   eventId: id.optional(),
+  /**
+   * Whether check-in is on from the start. Left out, a Tournament in an Event takes the Event's
+   * default and a standalone one starts with it off. It starts closed either way.
+   */
+  checkInEnabled: z.boolean().optional(),
 });
 export type CreateTournamentInput = z.input<typeof createTournamentInput>;
 
