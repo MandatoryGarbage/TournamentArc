@@ -134,6 +134,20 @@ describe("signing in with Discord", () => {
     expect((await userFromHeaders(testAuth, signedInHeadersFrom(second)))?.id).toBe(users[0]!.id);
   });
 
+  it("keeps a custom avatar when they sign in again", async () => {
+    await signInWithDiscord();
+    const user = await db.user.findUniqueOrThrow({ where: { email: discord.profile.email } });
+    const avatar = await db.image.create({ data: { kind: "AVATAR", uploadedById: user.id, variants: {} } });
+    await db.user.update({ where: { id: user.id }, data: { avatarImageId: avatar.id } });
+
+    const again = await signInWithDiscord();
+
+    const after = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.avatarImageId).toBe(avatar.id);
+    const signedIn = await userFromHeaders(testAuth, signedInHeadersFrom(again));
+    expect(signedIn?.avatarImageId).toBe(avatar.id);
+  });
+
   it("uses the username when there's no display name", async () => {
     discord.profile = discordProfile({ global_name: null, username: "bob_42", avatar: null });
 

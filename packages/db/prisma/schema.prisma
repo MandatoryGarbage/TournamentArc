@@ -87,8 +87,12 @@ model User {
   name          String
   email         String   @unique
   emailVerified Boolean  @default(false)
-  /// Discord avatar URL.
+  /// Discord avatar URL. Better Auth rewrites it at every sign-in.
   image         String?
+  /// The custom avatar the User uploaded (ADR-0006). Shown instead of `image` while set. Better Auth never
+  /// writes it, so signing in again keeps it. Cleared by removing it, or by the purge job's row delete
+  /// (ON DELETE SET NULL).
+  avatarImageId String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -115,6 +119,7 @@ model User {
   eventStaffInvitesUsed    EventStaffInvite[] @relation("EventStaffInviteUsedBy")
   eventStaffInvitesRevoked EventStaffInvite[] @relation("EventStaffInviteRevokedBy")
 
+  avatarImage     Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
   uploadedImages  Image[] @relation("ImageUploader")
   takenDownImages Image[] @relation("ImageTakenDownBy")
 }
@@ -630,8 +635,9 @@ model Image {
   /// Set with `removedAt` when a site admin takes the Image down: that User's id.
   takenDownById String?
 
-  uploadedBy  User? @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  takenDownBy User? @relation("ImageTakenDownBy", fields: [takenDownById], references: [id], onDelete: SetNull)
+  uploadedBy  User?  @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  takenDownBy User?  @relation("ImageTakenDownBy", fields: [takenDownById], references: [id], onDelete: SetNull)
+  avatarOf    User[] @relation("UserAvatar")
 
   @@index([uploadedById, createdAt])
   @@index([removedAt])

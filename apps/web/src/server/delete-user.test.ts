@@ -37,6 +37,24 @@ async function completedTournamentWithLinkedPlayer() {
 }
 
 describe("deleteUser", () => {
+  it("marks the User's avatar removed, so /img stops serving it, and leaves other people's", async () => {
+    const user = await createUser();
+    const other = await createUser();
+    const avatar = await db.image.create({ data: { kind: "AVATAR", uploadedById: user.id, variants: {} } });
+    const othersAvatar = await db.image.create({
+      data: { kind: "AVATAR", uploadedById: other.id, variants: {} },
+    });
+    await db.user.update({ where: { id: user.id }, data: { avatarImageId: avatar.id } });
+
+    expect((await planUserDeletion(db, user.id))!.avatarImages).toBe(1);
+    await deleteUser(db, user.id);
+
+    const removed = await db.image.findUniqueOrThrow({ where: { id: avatar.id } });
+    expect(removed.removedAt).not.toBeNull();
+    expect(removed.uploadedById).toBeNull();
+    expect((await db.image.findUniqueOrThrow({ where: { id: othersAvatar.id } })).removedAt).toBeNull();
+  });
+
   it("deletes the User, Sessions, Accounts and roles, and unlinks the Player", async () => {
     const { tournament, organizer, player } = await completedTournamentWithLinkedPlayer();
     const matchesBefore = await db.match.count({ where: { tournamentId: tournament.id } });
