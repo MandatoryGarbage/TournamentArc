@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DESCRIPTION_MAX_LENGTH } from "./events";
+import { scheduleInput } from "./schedule";
 import { slug } from "./slugs";
 
 // Inputs to the setup operations (docs/specs/tournament-core.md §3.1). Shared so forms can validate
@@ -38,6 +39,8 @@ export const createTournamentInput = z.object({
   format,
   grandFinalsReset: z.boolean().default(true),
   description: description.optional(),
+  /** An optional start date and time (ui-core spec §5.1). Needs its `timeZone`, unless it's in an Event. */
+  schedule: scheduleInput.optional(),
   /**
    * Create it in this Event (docs/specs/events.md §2.5): Event Admin only. Left out, it's a standalone
    * Tournament and the creator becomes its Admin.
@@ -62,6 +65,8 @@ export const editTournamentSettingsInput = z.object({
   grandFinalsReset: z.boolean().optional(),
   /** Markdown, display only, so it can be changed at any time. `null` or empty clears it. */
   description: description.nullable().optional(),
+  /** Only while in Draft. `null` clears the start date and time. */
+  schedule: scheduleInput.nullable().optional(),
   /** Display only, so it can be changed at any time, unlike the rest. */
   nameRoundsFrom: nameRoundsFrom.optional(),
   /** Replaces every custom Round name. Display only, so also changeable at any time. */

@@ -14,15 +14,15 @@ Until now, every Participant was added by an Admin typing a name. This spec lets
 
 **Deferred:**
 
-| Item                              | Notes                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Caps and waitlists**            | No limit on how many Participants can register. If caps come later, a waitlist comes with them.                          |
-| **Claiming a Player**             | A User taking over a Player an Admin typed in earlier, with its history. Until then a duplicate is removed by the Admin. |
-| **Scheduled opening and closing** | Needs Tournament dates and times (#75). Until then registration and check-in are opened and closed by hand.              |
-| **Approval**                      | Registering never waits for an Admin.                                                                                    |
-| **Event-wide check-in**           | Check-in is per Tournament, because an Event's Tournaments start at different times.                                     |
-| **Entry fees**                    | As in the events spec. They will limit when a Player can drop out.                                                       |
-| **Adding Participants in bulk**   | #69. Separate from self-registration.                                                                                    |
+| Item                              | Notes                                                                                                                                |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Caps and waitlists**            | No limit on how many Participants can register. If caps come later, a waitlist comes with them.                                      |
+| **Claiming a Player**             | A User taking over a Player an Admin typed in earlier, with its history. Until then a duplicate is removed by the Admin.             |
+| **Scheduled opening and closing** | Builds on Tournament start times (#75), which exist now. Until it is built, registration and check-in are opened and closed by hand. |
+| **Approval**                      | Registering never waits for an Admin.                                                                                                |
+| **Event-wide check-in**           | Check-in is per Tournament, because an Event's Tournaments start at different times.                                                 |
+| **Entry fees**                    | As in the events spec. They will limit when a Player can drop out.                                                                   |
+| **Adding Participants in bulk**   | #69. Separate from self-registration.                                                                                                |
 
 ## 2. A User's Player
 

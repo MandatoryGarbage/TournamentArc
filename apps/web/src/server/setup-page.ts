@@ -15,12 +15,15 @@ import {
 } from "@tournamentarc/db";
 import {
   activeRoundNames,
+  formatDateOnly,
   roundNamingThreshold,
   setupPageInput,
   type RoundNames,
+  type Schedule,
   type SetupPageInput,
 } from "@tournamentarc/shared";
 import { lockTournament, parseInput, type Db } from "./operation";
+import { scheduleOf } from "./schedule";
 import { storedStages, toEngineFormat } from "./stage-checks";
 
 // The setup dashboard's read (ui-core spec §5.2): the Tournament's settings, its Participants, Stages
@@ -106,6 +109,11 @@ export interface SetupPage {
   description: string | null;
   /** The Event it's in, or `null` for a standalone Tournament. */
   eventSlug: string | null;
+  /**
+   * The scheduled start, in the zone it's shown in (its Event's, in an Event). `null` when it has none.
+   * Editable while in Draft.
+   */
+  schedule: Schedule | null;
   title: { titleId: string; name: string };
   /** The fixed list of Titles, for the Settings picker. */
   titles: { titleId: string; name: string }[];
@@ -129,7 +137,16 @@ export interface SetupPage {
    * The Event the Tournament is in, if any. Its Event staff count as staff here (events spec §3). While
    * it's Unpublished the Tournament can't be Published on its own: it's Published with its Event.
    */
-  event: { name: string; slug: string; published: boolean } | null;
+  event: {
+    name: string;
+    slug: string;
+    published: boolean;
+    /** The zone its Tournaments start in, or `null` until an Event Admin sets one. */
+    timeZone: string | null;
+    /** `YYYY-MM-DD`: its Tournaments have to start within these dates. */
+    startDate: string;
+    endDate: string | null;
+  } | null;
   eventStaff: SetupEventStaff[];
   checklist: ReadinessChecklist;
 }
@@ -158,6 +175,9 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
                 name: true,
                 slug: true,
                 published: true,
+                timeZone: true,
+                startDate: true,
+                endDate: true,
                 deletedAt: true,
                 roles: {
                   select: { userId: true, role: true, user: { select: { name: true } } },
@@ -215,6 +235,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       slug: tournament.slug,
       description: tournament.description,
       eventSlug: tournament.event?.slug ?? null,
+      schedule: scheduleOf({ ...tournament, event }),
       title: { titleId: tournament.title.id, name: tournament.title.name },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
       format: tournament.format,
@@ -250,7 +271,14 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         firstToOverrides: s.firstToOverrides,
       })),
       staff: roles.map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
-      event: event && { name: event.name, slug: event.slug, published: event.published },
+      event: event && {
+        name: event.name,
+        slug: event.slug,
+        published: event.published,
+        timeZone: event.timeZone,
+        startDate: formatDateOnly(event.startDate),
+        endDate: event.endDate && formatDateOnly(event.endDate),
+      },
       eventStaff: (event?.roles ?? []).map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
       checklist: {
         participantCount,

@@ -38,6 +38,9 @@ export default async function NewEventTournamentPage({ params }: PageProps<"/e/[
         event={{
           eventId: event.eventId,
           slug: event.slug,
+          timeZone: event.timeZone,
+          startDate: event.startDate,
+          endDate: event.endDate,
           checkInEnabledDefault: event.checkInEnabledDefault,
         }}
       />

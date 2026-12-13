@@ -19,6 +19,7 @@ import {
   activeRoundNames,
   roundNamingThreshold,
   tournamentPageInput,
+  type Schedule,
   type TournamentPageInput,
 } from "@tournamentarc/shared";
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
@@ -27,6 +28,7 @@ import { loadBracket, toMatchState, seedMap } from "./bracket-state";
 import { effectiveRoleOf } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
 import { visibleTo, type ViewerId } from "./visibility";
 
@@ -144,6 +146,11 @@ export interface TournamentPage {
   title: { titleId: string; name: string };
   format: Format;
   status: TournamentStatus;
+  /**
+   * When it's scheduled to start, in its venue's time zone (its Event's, in an Event), or `null`. Kept
+   * after it starts, but pages only show it while it's in Draft: then `startedAt` is when it started.
+   */
+  schedule: Schedule | null;
   published: boolean;
   /** Registration is open: Players can register themselves (registration spec §3.1). Standalone only. */
   registrationOpen: boolean;
@@ -201,6 +208,7 @@ export async function tournamentPage(
           select: {
             slug: true,
             name: true,
+            timeZone: true,
             tournaments: {
               where: { deletedAt: null, published: true },
               select: { slug: true, name: true, status: true },
@@ -341,6 +349,7 @@ export async function tournamentPage(
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournament.format,
     status: tournament.status,
+    schedule: scheduleOf(tournament),
     published: tournament.published,
     registrationOpen: tournament.registrationOpen,
     grandFinalsReset: tournament.grandFinalsReset,

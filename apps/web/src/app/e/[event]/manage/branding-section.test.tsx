@@ -11,6 +11,7 @@ const event: EventPage = {
   startDate: "2027-03-13",
   endDate: null,
   location: "Community Hall",
+  timeZone: "America/New_York",
   description: null,
   published: false,
   registrationOpen: false,

@@ -26,6 +26,7 @@ function entry(overrides: Partial<EnteredItem> = {}): EnteredItem {
     status: "DRAFT",
     participantCount: 9,
     progress: null,
+    schedule: null,
     participantId: "p1",
     entryName: "AK",
     published: true,

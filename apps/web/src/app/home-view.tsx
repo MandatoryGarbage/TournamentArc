@@ -2,6 +2,7 @@ import type { EventStaffRole, Format } from "@tournamentarc/db";
 import type { HomeEntry, MyEntry, TournamentListItem } from "@tournamentarc/shared";
 import Link from "next/link";
 import { SignInAgreement } from "@/components/site-footer";
+import { StartTime } from "@/components/schedule/start-time";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { eventStatusNames, formatEventDates } from "@/lib/events/format";
@@ -270,6 +271,11 @@ function TournamentRow({
           <span aria-hidden> · </span>
           {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
         </span>
+        {t.schedule && (
+          <span className="block text-sm font-medium" data-testid="tournament-start">
+            <StartTime schedule={t.schedule} />
+          </span>
+        )}
         {t.progress !== null && <span className="block text-sm font-medium">{t.progress}</span>}
       </span>
       <span className="flex flex-wrap gap-2">

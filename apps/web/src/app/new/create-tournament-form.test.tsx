@@ -5,6 +5,7 @@ import { CreateTournamentForm } from "./create-tournament-form";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/lib/schedule/browser-time-zone", () => ({ useBrowserTimeZone: () => "America/Chicago" }));
 
 const titles = [
   { id: "t1", name: "Street Fighter 6" },
@@ -12,6 +13,8 @@ const titles = [
 ];
 
 const createTitle = vi.fn();
+
+const eventDates = { timeZone: "America/New_York", startDate: "2027-03-13", endDate: null };
 
 const ok = () => vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-12" } }));
 
@@ -28,7 +31,7 @@ describe("CreateTournamentForm in an Event", () => {
         titles={titles}
         action={action}
         createTitle={createTitle}
-        event={{ eventId: "e1", slug: "monthly", checkInEnabledDefault: preset }}
+        event={{ eventId: "e1", slug: "monthly", ...eventDates, checkInEnabledDefault: preset }}
       />,
     );
     const box = screen.getByLabelText("Use check-in for this Tournament");
@@ -48,7 +51,7 @@ describe("CreateTournamentForm in an Event", () => {
         titles={titles}
         action={action}
         createTitle={createTitle}
-        event={{ eventId: "e1", slug: "monthly", checkInEnabledDefault: true }}
+        event={{ eventId: "e1", slug: "monthly", ...eventDates, checkInEnabledDefault: true }}
       />,
     );
     await user.click(screen.getByLabelText("Use check-in for this Tournament"));
@@ -132,6 +135,45 @@ describe("CreateTournamentForm", () => {
     expect(screen.getByRole("tab", { name: "Preview" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
     expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ description: "Bring a setup." }));
+  });
+
+  it("sends a start date and time with the time zone, which starts as the browser's", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Weekly 12");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.type(screen.getByLabelText("Start date and time"), "2027-03-14T19:00");
+    expect(screen.getByLabelText("Time zone")).toHaveValue("America/Chicago");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenLastCalledWith(
+      expect.objectContaining({ schedule: { startsAt: "2027-03-14T19:00", timeZone: "America/Chicago" } }),
+    );
+  });
+
+  it("in an Event sends the time only, as the Event has the zone", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm
+        titles={titles}
+        action={action}
+        createTitle={createTitle}
+        event={{
+          eventId: "e1",
+          slug: "monthly",
+          ...eventDates,
+          checkInEnabledDefault: false,
+        }}
+      />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Weekly 12");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.type(screen.getByLabelText("Start date and time"), "2027-03-13T19:00");
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+    expect(action).toHaveBeenLastCalledWith(
+      expect.objectContaining({ schedule: { startsAt: "2027-03-13T19:00" }, eventId: "e1" }),
+    );
   });
 
   it("creates the Tournament and opens its staff area", async () => {
@@ -222,7 +264,7 @@ describe("Title field", () => {
       <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
     );
     await user.type(screen.getByLabelText("Title"), "Brand New Game");
-    expect(screen.queryByRole("option", { name: /Add/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /^Add "/ })).not.toBeInTheDocument();
     expect(screen.getByText("No Title matches. Ask a site admin to add it.")).toBeInTheDocument();
   });
 
@@ -248,7 +290,7 @@ describe("Title field", () => {
       <CreateTournamentForm titles={titles} action={ok()} canCreateTitle createTitle={createTitle} />,
     );
     await user.type(screen.getByLabelText("Title"), "street fighter6");
-    expect(screen.queryByRole("option", { name: /Add/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /^Add "/ })).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Street Fighter 6" })).toBeInTheDocument();
   });
 
@@ -266,7 +308,7 @@ describe("Title field", () => {
       <CreateTournamentForm titles={titles} action={action} canCreateTitle createTitle={add} />,
     );
     await user.type(screen.getByLabelText("Title"), "fresh-game");
-    await user.click(screen.getByRole("option", { name: /Add/ }));
+    await user.click(screen.getByRole("option", { name: /^Add "/ }));
     expect(screen.getByLabelText("Title")).toHaveValue("Fresh Game");
     // It's picked, so no error or Retry contradicts the field.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -311,7 +353,7 @@ describe("Title field", () => {
       <CreateTournamentForm titles={titles} action={ok()} canCreateTitle createTitle={add} />,
     );
     await user.type(screen.getByLabelText("Title"), "Brand New");
-    await user.click(screen.getByRole("option", { name: /Add/ }));
+    await user.click(screen.getByRole("option", { name: /^Add "/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/didn.t answer in time/);
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });

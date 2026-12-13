@@ -17,6 +17,7 @@ const event: EventPage = {
   startDate: "2027-03-13",
   endDate: "2027-03-14",
   location: "Community Hall",
+  timeZone: "America/New_York",
   description: "Bring a setup.",
   published: false,
   registrationOpen: false,

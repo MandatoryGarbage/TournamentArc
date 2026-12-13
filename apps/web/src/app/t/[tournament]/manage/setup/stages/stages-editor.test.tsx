@@ -31,6 +31,7 @@ const setupWith = (stages: SetupPage["stages"], over: Partial<SetupPage> = {}): 
   slug: "weekly",
   description: null,
   eventSlug: null,
+  schedule: null,
   title: { titleId: "title1", name: "Tekken 8" },
   titles: [],
   format: "DOUBLE_ELIMINATION",

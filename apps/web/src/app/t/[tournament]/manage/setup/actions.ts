@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidateEventPages, revalidatePublicPages } from "@/server/revalidate-tournament";
-import type { NameRoundsFrom, RoundNames } from "@tournamentarc/shared";
+import type { NameRoundsFrom, RoundNames, ScheduleInput } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { setCheckInEnabled } from "@/server/check-in";
@@ -29,6 +29,8 @@ export interface SaveSettingsInput {
   description?: string;
   nameRoundsFrom?: NameRoundsFrom;
   roundNames?: RoundNames;
+  /** The start date and time, `null` to clear it. */
+  schedule?: ScheduleInput | null;
 }
 
 /** Saves the settings given. Returns the slug, which is new when the Admin changed it. */
@@ -36,8 +38,9 @@ export async function saveSettingsAction(input: SaveSettingsInput) {
   return runOperation(async () => {
     const { tournament } = await editTournamentSettings(getDb(), (await requireUser()).id, input);
     revalidateSetup();
-    // The description shows on the public page.
-    if (input.description !== undefined) revalidatePublicPages();
+    // The description and the start time show on the public pages.
+    if (input.description !== undefined || input.schedule !== undefined) revalidatePublicPages();
+    if (input.schedule !== undefined) revalidateEventPages();
     return { slug: tournament.slug };
   });
 }

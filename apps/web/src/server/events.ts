@@ -18,6 +18,7 @@ import { lockEvent, lockEventWithTournaments } from "./event-operation";
 import { suggestEventSlug } from "./event-slugs";
 import { InvalidInputError, NotFoundError, RuleViolationError, SlugTakenError } from "./errors";
 import { parseInput, type Db, type Tx } from "./operation";
+import { requireScheduledTournamentsWithin } from "./schedule";
 
 // The Event operations (docs/specs/events.md §2.5). Who may do what, and the rules, are on each one.
 
@@ -35,10 +36,8 @@ export async function createEvent(
   input: CreateEventInput,
   limit?: number,
 ): Promise<Event> {
-  const { name, slug, startDate, endDate, location, description, checkInEnabledDefault } = parseInput(
-    createEventInput,
-    input,
-  );
+  const { name, slug, startDate, endDate, location, timeZone, description, checkInEnabledDefault } =
+    parseInput(createEventInput, input);
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
   return retryOnSlugConflict(db, slug, async () =>
@@ -55,6 +54,7 @@ export async function createEvent(
           startDate: dateOnly(startDate),
           endDate: endDate ? dateOnly(endDate) : null,
           location,
+          timeZone: timeZone ?? null,
           description: description || null,
           checkInEnabledDefault: checkInEnabledDefault ?? false,
           createdById: actingUserId,
@@ -70,7 +70,9 @@ export async function createEvent(
  * spec §2.2) are edited here too, and `null` clears one. The slug: it can only change while the Event is
  * Unpublished, so no shared link breaks (RuleViolationError EVENT_PUBLISHED otherwise), and one
  * another Event has is refused with SlugTakenError. The end date can't end up before the start date
- * (InvalidInputError), whichever of the two changed.
+ * (InvalidInputError), whichever of the two changed. Changing the dates or the time zone is refused when a
+ * scheduled Tournament in the Event would then start outside its dates, naming them (RuleViolationError
+ * OUTSIDE_EVENT_DATES): Tournaments start within the Event's dates, in the Event's time zone (spec §2.6).
  */
 export async function editEvent(db: Db, actingUserId: string, input: EditEventInput): Promise<Event> {
   const { eventId, startDate, endDate, description, ...rest } = parseInput(editEventInput, input);
@@ -97,6 +99,12 @@ export async function editEvent(db: Db, actingUserId: string, input: EditEventIn
           { path: ["endDate"], message: "The end date can't be before the start date" },
         ]);
       }
+
+      await requireScheduledTournamentsWithin(tx, eventId, {
+        timeZone: rest.timeZone ?? current.timeZone,
+        startDate: startDate === undefined ? current.startDate : dateOnly(startDate),
+        endDate: endDate === undefined ? current.endDate : endDate === null ? null : dateOnly(endDate),
+      });
 
       return tx.event.update({
         where: { id: eventId },

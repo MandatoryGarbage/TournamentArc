@@ -14,6 +14,7 @@ import {
 } from "@tournamentarc/shared";
 import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import type { Db } from "./operation";
+import { scheduleOf } from "./schedule";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The home page's lists (ui-core spec §4, §10; events spec §6.4): the public list of Published
@@ -39,6 +40,10 @@ const listSelect = {
   name: true,
   slug: true,
   createdAt: true,
+  published: true,
+  // When it's scheduled to start, and its own time zone (a Tournament in an Event uses the Event's).
+  startsAt: true,
+  timeZone: true,
   title: { select: { id: true, name: true } },
   // `progressSelect` brings the Stages (Stage 1 starts the Tournament, so its startedAt is when the
   // Tournament started), the Participant count and the Matches that are on now.
@@ -47,23 +52,38 @@ const listSelect = {
 
 type ListRow = Prisma.TournamentGetPayload<{ select: typeof listSelect }>;
 
-function toListItem(row: ListRow, eventSlug: string | null): TournamentListItem {
+/** What a card needs of its Event: its slug, and the time zone its Tournaments start in. */
+interface EventRef {
+  slug: string;
+  timeZone: string | null;
+}
+
+function toListItem(row: ListRow, event: EventRef | null): TournamentListItem {
   return {
     tournamentId: row.id,
     name: row.name,
     slug: row.slug,
-    eventSlug,
+    eventSlug: event?.slug ?? null,
     title: { titleId: row.title.id, name: row.title.name },
     format: row.format,
     status: row.status,
     participantCount: row._count.participants,
     progress: progressOf(row),
+    // Once it has started, `startedAt` is what pages show, so its start time is dropped.
+    schedule: row.status === "DRAFT" ? scheduleOf({ ...row, event }) : null,
   };
 }
 
 /** When it started, or for a Draft Tournament when it was created. */
 const sortTime = (row: ListRow): number =>
   (row.stages.find((s) => s.position === 1)?.startedAt ?? row.createdAt).getTime();
+
+/**
+ * When a Published Tournament that hasn't started is scheduled to, or `null` if it has no start time
+ * or has started. These sort first, soonest first (ui-core spec §4).
+ */
+const upcomingStart = (row: ListRow): number | null =>
+  row.published && row.status === "DRAFT" && row.startsAt ? row.startsAt.getTime() : null;
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -80,16 +100,24 @@ function eventSortTime(startDate: Date, tournaments: ListRow[]): number {
   return started.length > 0 ? Math.min(...started.map((d) => d.getTime())) : startDate.getTime();
 }
 
-/** Newest first, then by id. */
-function newestFirst<T extends { time: number; id: string }>(a: T, b: T): number {
+/**
+ * Upcoming Tournaments with a start time come first, soonest first. The rest follow, newest first,
+ * then by id.
+ */
+function homeOrder<T extends { time: number; id: string; upcoming?: number | null }>(a: T, b: T): number {
+  const [upA, upB] = [a.upcoming ?? null, b.upcoming ?? null];
+  if (upA !== null && upB !== null) return upA - upB || byId(a.id, b.id);
+  if (upA !== null) return -1;
+  if (upB !== null) return 1;
   return b.time - a.time || byId(a.id, b.id);
 }
 
 /**
  * Public. The home list: Published Tournaments that are coming up (Draft), in progress (Started) or
- * recent (Completed, see RECENT_DAYS), and Published Events with such a Tournament, newest first by
- * when they started, Draft ones (and Upcoming Events, by their start date) by when they were
- * created. An Event is one entry with its Published Tournaments nested (all of them, whatever
+ * recent (Completed, see RECENT_DAYS), and Published Events with such a Tournament. Standalone
+ * Tournaments that haven't started and have a start time come first, soonest first. The rest are
+ * newest first by when they started, Draft ones (and Upcoming Events, by their start date) by when they
+ * were created. An Event is one entry with its Published Tournaments nested (all of them, whatever
  * their status), and those aren't listed on their own. Unpublished Tournaments and Events are never
  * in it, even for their staff: they have My Tournaments. `now` is for tests.
  */
@@ -120,6 +148,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
         slug: true,
         startDate: true,
         endDate: true,
+        timeZone: true,
         location: true,
         // Every Tournament counts towards the Event's status; only Published ones are shown (§2.4).
         tournaments: { where: { deletedAt: null }, select: { ...listSelect, published: true } },
@@ -130,6 +159,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
   const entries = [
     ...standalone.map((row) => ({
       time: sortTime(row),
+      upcoming: upcomingStart(row),
       id: row.id,
       entry: { kind: "tournament", ...toListItem(row, null) } as HomeEntry,
     })),
@@ -143,7 +173,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
         endDate: event.endDate && formatDateOnly(event.endDate),
         location: event.location,
         status: eventStatus(event.tournaments.map((t) => t.status)),
-        tournaments: shown.map((t) => toListItem(t, event.slug)),
+        tournaments: shown.map((t) => toListItem(t, event)),
       };
       return {
         time: eventSortTime(event.startDate, shown),
@@ -152,7 +182,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
       };
     }),
   ];
-  return entries.sort(newestFirst).map((e) => e.entry);
+  return entries.sort(homeOrder).map((e) => e.entry);
 }
 
 /**
@@ -172,6 +202,7 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
         slug: true,
         startDate: true,
         endDate: true,
+        timeZone: true,
         published: true,
         roles: { where: { userId }, select: { role: true } },
         tournaments: { where: { deletedAt: null }, select: { ...listSelect, published: true } },
@@ -183,7 +214,9 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
         ...listSelect,
         published: true,
         ...effectiveRoleSelect(userId),
-        event: { select: { slug: true, name: true, ...effectiveRoleSelect(userId).event.select } },
+        event: {
+          select: { slug: true, name: true, timeZone: true, ...effectiveRoleSelect(userId).event.select },
+        },
       },
     }),
   ]);
@@ -191,12 +224,17 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
   const entries = [
     ...tournaments.map((row) => {
       const item: MyTournamentItem = {
-        ...toListItem(row, row.event?.slug ?? null),
+        ...toListItem(row, row.event),
         published: row.published,
         role: effectiveRoleOfRow(row)!,
         eventName: row.event?.name ?? null,
       };
-      return { time: sortTime(row), id: row.id, entry: { kind: "tournament", ...item } as MyEntry };
+      return {
+        time: sortTime(row),
+        upcoming: upcomingStart(row),
+        id: row.id,
+        entry: { kind: "tournament", ...item } as MyEntry,
+      };
     }),
     ...events.map((event) => {
       const all = event.tournaments.sort(oldestFirst);
@@ -209,7 +247,7 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
         status: eventStatus(all.map((t) => t.status)),
         published: event.published,
         role: event.roles[0]!.role,
-        tournaments: all.map((t) => ({ ...toListItem(t, event.slug), published: t.published })),
+        tournaments: all.map((t) => ({ ...toListItem(t, event), published: t.published })),
       };
       return {
         time: eventSortTime(event.startDate, all),
@@ -218,7 +256,7 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
       };
     }),
   ];
-  return entries.sort(newestFirst).map((e) => e.entry);
+  return entries.sort(homeOrder).map((e) => e.entry);
 }
 
 /**
@@ -242,7 +280,7 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
           published: true,
           checkInEnabled: true,
           checkInOpen: true,
-          event: { select: { slug: true, name: true } },
+          event: { select: { slug: true, name: true, timeZone: true } },
         },
       },
     },
@@ -250,9 +288,10 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
   return rows
     .map((row) => ({
       time: sortTime(row.tournament),
+      upcoming: upcomingStart(row.tournament),
       id: row.tournament.id,
       item: {
-        ...toListItem(row.tournament, row.tournament.event?.slug ?? null),
+        ...toListItem(row.tournament, row.tournament.event),
         eventName: row.tournament.event?.name ?? null,
         participantId: row.id,
         entryName: row.entryName,
@@ -261,7 +300,7 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
         checkedIn: row.checkedInAt !== null,
       } satisfies EnteredItem,
     }))
-    .sort(newestFirst)
+    .sort(homeOrder)
     .map((e) => e.item);
 }
 

@@ -2,9 +2,11 @@
 
 import { EVENT_DESCRIPTION_MAX_LENGTH, SLUG_MAX_LENGTH } from "@tournamentarc/shared";
 import { MarkdownField } from "@/components/markdown/markdown-field";
+import { TimeZoneSelect } from "@/components/schedule/time-zone-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useBrowserTimeZone } from "@/lib/schedule/browser-time-zone";
 
 /** The Event fields as the forms edit them (docs/specs/events.md §2.1). Dates are `YYYY-MM-DD`, empty for none. */
 export interface EventDraft {
@@ -13,6 +15,8 @@ export interface EventDraft {
   startDate: string;
   endDate: string;
   location: string;
+  /** IANA name, `""` for none yet. Its Tournaments start in it (events spec §2.6). */
+  timeZone: string;
   description: string;
   /** What check-in starts as on new Tournaments in the Event (registration spec §6.1). */
   checkInEnabledDefault: boolean;
@@ -31,6 +35,7 @@ export function EventFields({
   slugNote,
   taken,
   onUseSuggestion,
+  defaultToBrowserZone = false,
 }: {
   idPrefix: string;
   draft: EventDraft;
@@ -39,8 +44,12 @@ export function EventFields({
   slugNote: string;
   taken?: { suggestion: string } | null;
   onUseSuggestion?: (slug: string) => void;
+  /** Create Event: a zone not chosen yet is the browser's. */
+  defaultToBrowserZone?: boolean;
 }) {
   const set = (patch: Partial<EventDraft>) => onChange({ ...draft, ...patch });
+  const browserZone = useBrowserTimeZone();
+  const zone = draft.timeZone || (defaultToBrowserZone ? (browserZone ?? "") : "");
 
   return (
     <>
@@ -113,6 +122,19 @@ export function EventFields({
           autoComplete="off"
           onChange={(e) => set({ location: e.target.value })}
         />
+      </div>
+
+      <div className="flex flex-col gap-1.5 md:col-span-2">
+        <Label htmlFor={`${idPrefix}-time-zone`}>Time zone</Label>
+        <TimeZoneSelect
+          id={`${idPrefix}-time-zone`}
+          value={zone}
+          onChange={(timeZone) => set({ timeZone })}
+        />
+        <p className="text-sm text-muted-foreground">
+          Where the Event is. Its Tournaments&apos; start times are in this zone, within the Event&apos;s
+          dates.
+        </p>
       </div>
 
       <div className="flex flex-col gap-1.5 md:col-span-2">
