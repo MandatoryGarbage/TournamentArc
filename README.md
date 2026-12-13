@@ -32,7 +32,7 @@ Requirements: Node.js 26+, pnpm 12, and Docker.
 ```bash
 pnpm install
 cp .env.example .env
-pnpm db:up        # start Postgres and Redis
+pnpm db:up        # start Postgres, Redis and the S3 server for uploaded images (and create its bucket)
 pnpm --filter @tournamentarc/db db:migrate   # create the tables
 pnpm --filter @tournamentarc/db db:generate  # generate the Prisma client (rerun after schema changes)
 pnpm db:seed      # add the fixed list of Titles
@@ -193,7 +193,7 @@ docker run -p 3000:3000 -e DATABASE_URL=postgresql://tournamentarc:tournamentarc
 | `pnpm typecheck`    | Type-check every package                        |
 | `pnpm lint`         | ESLint across the repo                          |
 | `pnpm format`       | Format with Prettier                            |
-| `pnpm db:up`        | Start Postgres and Redis (Docker Compose)       |
+| `pnpm db:up`        | Start Postgres, Redis and S3 (Docker Compose)   |
 | `pnpm db:down`      | Stop them                                       |
 | `pnpm db:seed`      | Add the fixed list of Titles (safe to rerun)    |
 | `pnpm db:seed:demo` | Replace the demo Tournaments (development only) |

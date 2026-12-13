@@ -8,3 +8,4 @@ export * from "./events";
 export * from "./moderation";
 export * from "./sentry";
 export * from "./schedule";
+export * from "./images";

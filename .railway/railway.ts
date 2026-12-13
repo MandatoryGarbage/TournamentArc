@@ -1,7 +1,7 @@
 // The Railway services for TournamentArc, one file for both environments (staging and production).
 // See docs/deployment.md for how it is applied. Secrets never go in here: only `${{...}}` references,
 // preserve() (keep whatever the owner set in Railway) and values that are public anyway.
-import { defineRailway, postgres, preserve, project, redis, service, volume } from "railway/iac";
+import { bucket, defineRailway, postgres, preserve, project, redis, ref, service, volume } from "railway/iac";
 
 export default defineRailway((ctx) => {
   const production = ctx.environment === "production";
@@ -27,6 +27,18 @@ export default defineRailway((ctx) => {
       '/bin/sh -c "rm -rf $RAILWAY_VOLUME_MOUNT_PATH/lost+found/ && exec docker-entrypoint.sh redis-server --requirepass $REDIS_PASSWORD --save 60 1 --dir $RAILWAY_VOLUME_MOUNT_PATH"',
   };
   Redis.networking = { privateNetworkEndpoint: "redis" };
+
+  // Uploaded images (ADR-0006): one private Storage Bucket per environment, with its own credentials. The
+  // services that use it reference its variables (ENDPOINT, BUCKET, ACCESS_KEY_ID, SECRET_ACCESS_KEY,
+  // REGION), which are the names apps/web/src/server/storage.ts reads. No backups or versioning.
+  const images = bucket("images", { region: "iad" });
+  const imageBucketEnv = {
+    ENDPOINT: ref(images, "ENDPOINT"),
+    BUCKET: ref(images, "BUCKET"),
+    ACCESS_KEY_ID: ref(images, "ACCESS_KEY_ID"),
+    SECRET_ACCESS_KEY: ref(images, "SECRET_ACCESS_KEY"),
+    REGION: ref(images, "REGION"),
+  };
 
   const alerts = { usage: { "80": {}, "95": {}, "100": {} } };
   const postgresVolume = volume("postgres-volume", {
@@ -58,11 +70,26 @@ export default defineRailway((ctx) => {
       REDIS_URL: Redis.env.REDIS_URL,
       BETTER_AUTH_URL: `https://${webHost}`,
       REALTIME_URL: `https://${realtimeHost}`,
+      ...imageBucketEnv,
       // Set by the owner in Railway, per environment.
       BETTER_AUTH_SECRET: preserve(),
       DISCORD_CLIENT_ID: preserve(),
       DISCORD_CLIENT_SECRET: preserve(),
       BETA_ALLOWED_DISCORD_IDS: preserve(),
+    },
+  });
+
+  // Deletes the bucket objects of images removed more than 7 days ago (ADR-0006), then their rows: the web
+  // image's `node /app/migrate/purge-images.mjs`, run once a day and then stopped. Like `web`, its source
+  // is set per environment in Railway and is the same build as `web` (docs/deployment.md).
+  const purgeImages = service("purge-images", {
+    startCommand: "node /app/migrate/purge-images.mjs",
+    deploy: { cronSchedule: "17 3 * * *", restartPolicyType: "NEVER" },
+    env: {
+      NODE_ENV: "production",
+      RAILWAY_DOCKERFILE_PATH: "apps/web/Dockerfile",
+      DATABASE_URL: Postgres.env.DATABASE_URL,
+      ...imageBucketEnv,
     },
   });
 
@@ -81,6 +108,6 @@ export default defineRailway((ctx) => {
 
   return project("tournamentarc", {
     variables: { managed: true },
-    resources: [realtime, Postgres, Redis, web, postgresVolume, redisVolume],
+    resources: [realtime, Postgres, Redis, web, purgeImages, images, postgresVolume, redisVolume],
   });
 });
