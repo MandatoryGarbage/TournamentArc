@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { timeZone } from "./schedule";
+import { hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES } from "./images";
 import { slug } from "./slugs";
 
 // Events (docs/specs/events.md): the inputs to the Event operations, and how an Event's status is
@@ -12,7 +13,11 @@ const location = z.string().trim().min(1).max(200);
 /** Descriptions are Markdown, so tables and links need room. Event and Tournament descriptions share it. */
 export const DESCRIPTION_MAX_LENGTH = 5000;
 export const EVENT_DESCRIPTION_MAX_LENGTH = DESCRIPTION_MAX_LENGTH;
-const description = z.string().trim().max(EVENT_DESCRIPTION_MAX_LENGTH);
+const description = z
+  .string()
+  .trim()
+  .max(EVENT_DESCRIPTION_MAX_LENGTH)
+  .refine(hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES);
 
 /** An Event's main or accent color (spec §2.2): `#RRGGBB`, stored lowercase. Any color goes: no contrast checks. */
 export const hexColor = z

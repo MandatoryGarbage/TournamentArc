@@ -1,6 +1,7 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { parseDescriptionImageSrc } from "@tournamentarc/shared";
 import { cn } from "@/lib/utils";
 
 /** Only these protocols become links. Everything else (`javascript:`, `data:`, `vbscript:`, relative URLs, ...) is dropped. */
@@ -8,6 +9,22 @@ const SAFE_URL = /^(https?:|mailto:)/i;
 
 export function safeUrl(url: string): string {
   return SAFE_URL.test(url.trim()) ? url : "";
+}
+
+/**
+ * The pixel size of the description images a page shows, by their `/img/<id>/<size>` address. The server
+ * looks them up (`loadDescriptionImages`) so the page can reserve the space before an image loads.
+ */
+export type DescriptionImages = Record<string, { width: number; height: number }>;
+
+/**
+ * Only an `/img/<id>/<size>` path on our own domain becomes an image (ADR-0006); every other `src`
+ * (external, `data:`, other relative paths) is dropped, because an image hosted elsewhere would show
+ * its host the IP address of everyone who opens the page. Links keep `safeUrl`'s rules.
+ */
+function transformUrl(url: string, key: string): string {
+  if (key === "src") return parseDescriptionImageSrc(url) ? url : "";
+  return safeUrl(url);
 }
 
 const ALLOWED_ELEMENTS = [
@@ -26,6 +43,7 @@ const ALLOWED_ELEMENTS = [
   "ol",
   "li",
   "a",
+  "img",
   "table",
   "thead",
   "tbody",
@@ -45,6 +63,38 @@ function strip<T extends { node?: unknown }>(props: T): Omit<T, "node"> {
 }
 
 // Headings start at h3: the page's own h1 and h2 headings come first.
+function componentsFor(images: DescriptionImages | undefined): Components {
+  return { ...components, img: (props) => <DescriptionImage {...props} images={images} /> };
+}
+
+function DescriptionImage({
+  src,
+  alt,
+  images,
+}: {
+  src?: string | Blob;
+  alt?: string;
+  images: DescriptionImages | undefined;
+}) {
+  // Checked again here, whatever the URL transform did: nothing else is ever put in a `src`.
+  if (typeof src !== "string" || !parseDescriptionImageSrc(src)) return null;
+  // With the page's images known, one that isn't among them was removed or taken down: show nothing.
+  const size = images?.[src];
+  if (images && !size) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- served by our own /img route, already sized and WebP
+    <img
+      src={src}
+      alt={alt ?? ""}
+      loading="lazy"
+      decoding="async"
+      width={size?.width}
+      height={size?.height}
+      className="h-auto max-w-full rounded"
+    />
+  );
+}
+
 const components: Components = {
   a({ href, children }) {
     // No usable href (a blocked protocol): show the text, not a link.
@@ -88,11 +138,20 @@ const components: Components = {
 
 /**
  * Renders an Event or Tournament description: Markdown with headings, bold, italic, lists, links and
- * tables. Raw HTML is dropped (never rendered), images are not supported, and links are limited to
- * http, https and mailto. The editor's Preview uses this too, so it shows what the public sees. Single
+ * tables. Raw HTML is dropped (never rendered), links are limited to http, https and mailto, and an
+ * image shows only if it's one of ours (`/img/<id>/<size>`, uploaded through the editor). The editor's Preview uses this too, so it shows what the public sees. Single
  * line breaks stay line breaks, so descriptions written as plain text before Markdown still look right.
  */
-export function MarkdownContent({ children, className }: { children: string; className?: string }) {
+export function MarkdownContent({
+  children,
+  className,
+  images,
+}: {
+  children: string;
+  className?: string;
+  /** The sizes of the images in `children`. Given: an image not in it shows nothing. Left out (the editor's preview): all show. */
+  images?: DescriptionImages;
+}) {
   return (
     <div
       className={cn("flex max-w-prose flex-col gap-3 break-words", className)}
@@ -103,8 +162,8 @@ export function MarkdownContent({ children, className }: { children: string; cla
         skipHtml
         allowedElements={ALLOWED_ELEMENTS}
         unwrapDisallowed
-        urlTransform={safeUrl}
-        components={components}
+        urlTransform={transformUrl}
+        components={componentsFor(images)}
       >
         {children}
       </ReactMarkdown>

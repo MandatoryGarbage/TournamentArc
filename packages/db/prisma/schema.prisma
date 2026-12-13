@@ -630,19 +630,23 @@ enum ImageKind {
 /// and kept in the bucket. The original is never kept, and an Image never changes after upload: a new
 /// upload is a new row. Served at `/img/<id>/<size>`.
 model Image {
-  id            String    @id @default(cuid())
-  kind          ImageKind
+  id               String    @id @default(cuid())
+  kind             ImageKind
   /// The User who uploaded it, for the daily upload limit. Null once their account is deleted.
-  uploadedById  String?
+  uploadedById     String?
   /// One entry per size name: `{ "<size>": { "key": "<bucket key>", "width": 256, "height": 256, "bytes": 1234 } }`.
   /// Shaped by `ImageVariants` in packages/shared.
-  variants      Json
-  createdAt     DateTime  @default(now())
+  variants         Json
+  createdAt        DateTime  @default(now())
   /// Set when the Image is replaced, removed or taken down. Every read treats a row with `removedAt` as
   /// not existing. The bucket objects are deleted by the purge job 7 days later, then the row.
-  removedAt     DateTime?
+  removedAt        DateTime?
+  /// For description images: the last time the purge job found a saved Event or Tournament description
+  /// that refers to the Image. A DESCRIPTION Image nothing has referred to for 7 days (counting from
+  /// this, or from `createdAt` if never) is marked removed. Null for other kinds and before the first sighting.
+  lastReferencedAt DateTime?
   /// Set with `removedAt` when a site admin takes the Image down: that User's id.
-  takenDownById String?
+  takenDownById    String?
 
   uploadedBy  User?  @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
   takenDownBy User?  @relation("ImageTakenDownBy", fields: [takenDownById], references: [id], onDelete: SetNull)

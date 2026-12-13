@@ -59,6 +59,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     name: "Friday Weekly",
     slug: "friday-weekly",
     description: null,
+    descriptionImages: {},
     eventSlug: null,
     eventName: null,
     eventTournaments: [],

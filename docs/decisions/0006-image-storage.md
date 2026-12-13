@@ -54,7 +54,7 @@ uploaded it, its bucket keys, sizes and dimensions, when it was created, and whe
 - **Event banners and logos:** `Event.bannerImageId` and `Event.logoImageId`. Banner uploads include a 1200×630
   size for Open Graph. A logo is square.
 - **Description images:** the Markdown editor uploads the image and inserts `![alt](/img/<id>/<size>)`. The
-  renderer allows `img` **only** for `/img/` paths on our own domain. Any other image URL is dropped. Linking images
+  renderer allows `img` **only** for `/img/<id>/<size>` paths on our own domain (one size, `md`, inside 1600×1600). The page looks up each image's width and height in the database so the browser can reserve its space. Any other image URL is dropped. Linking images
   hosted elsewhere would let any outside site see the IP address of everyone who opens a Tournament page.
 
 **Limits.**

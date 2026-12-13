@@ -64,6 +64,47 @@ export function imageUrl(imageId: string, size: string): string {
   return `/img/${encodeURIComponent(imageId)}/${encodeURIComponent(size)}`;
 }
 
+/** The most images one Event or Tournament description may hold (ADR-0006). */
+export const MAX_DESCRIPTION_IMAGES = 20;
+
+/** `/img/<id>/<size>` and nothing else: the only image address the Markdown renderer lets through. */
+const IMAGE_PATH = /^\/img\/([A-Za-z0-9_-]{1,64})\/([a-z]{1,16})$/;
+
+/**
+ * The Image id and size of a description image's `src`, or null for anything that isn't exactly a
+ * `/img/<id>/<size>` path to a size a description image has (an external URL, `data:`, another relative
+ * path, a query string, a `//host/img/...` address). The renderer shows an image only when this says yes.
+ */
+export function parseDescriptionImageSrc(src: string): { id: string; size: string } | null {
+  const match = IMAGE_PATH.exec(src);
+  if (!match) return null;
+  const id = match[1]!;
+  const size = match[2]!;
+  return size in IMAGE_SIZES.DESCRIPTION ? { id, size } : null;
+}
+
+// Where a `/img/<id>/<size>` address starts in Markdown: after `(`, `<`, whitespace or the start, so
+// the path of some other site (`https://example.com/img/a/md`) isn't one of ours.
+const IMAGE_REFERENCE = /(?<=^|[(<\s])\/img\/([A-Za-z0-9_-]{1,64})\/([a-z]{1,16})(?![\w/-])/g;
+
+/**
+ * The description images a Markdown text refers to, in order, repeats included. A plain search for
+ * the address, not a Markdown parse, so it also counts reference-style images (`![x][1]` with
+ * `[1]: /img/...`) and can only over-count (an address inside a code block), never miss one.
+ */
+export function descriptionImageReferences(markdown: string): { id: string; size: string }[] {
+  return [...markdown.matchAll(IMAGE_REFERENCE)]
+    .map((m) => ({ id: m[1]!, size: m[2]! }))
+    .filter((ref) => ref.size in IMAGE_SIZES.DESCRIPTION);
+}
+
+/** True while a description has at most `MAX_DESCRIPTION_IMAGES` images. */
+export function hasFewEnoughImages(markdown: string): boolean {
+  return descriptionImageReferences(markdown).length <= MAX_DESCRIPTION_IMAGES;
+}
+
+export const TOO_MANY_DESCRIPTION_IMAGES = `A description can hold at most ${MAX_DESCRIPTION_IMAGES} images. Remove some to save it.`;
+
 /** What the `Image.variants` column holds: one entry per size name of the Image's kind. */
 export const imageVariants = z.record(
   z.string(),

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { PURGE_AFTER_DAYS, purgeRemovedImages } from "./image-cleanup";
+import { PURGE_AFTER_DAYS, purgeRemovedImages, retireUnreferencedDescriptionImages } from "./image-cleanup";
 import { db } from "./testing/db";
-import { createUser } from "./testing/fixtures";
+import { createUser, setUpEvent, setUpTournament } from "./testing/fixtures";
 import { readObject, testStore } from "./testing/storage";
 
 // The purge job (ADR-0006, Cleanup): only Images removed more than 7 days ago lose their objects and row.
@@ -71,5 +71,131 @@ describe("purgeRemovedImages", () => {
     await purgeRemovedImages(db, testStore);
 
     expect(await purgeRemovedImages(db, testStore)).toEqual({ purged: 0, failed: 0 });
+  });
+});
+
+/** A description image row with no bucket object, created `ageDays` days ago. */
+async function descriptionImage(
+  userId: string,
+  ageDays: number,
+  options: { lastReferencedDaysAgo?: number; kind?: "DESCRIPTION" | "AVATAR" } = {},
+) {
+  return db.image.create({
+    data: {
+      kind: options.kind ?? "DESCRIPTION",
+      uploadedById: userId,
+      variants: { md: { key: `images/${randomUUID()}/md.webp`, width: 1, height: 1, bytes: 3 } },
+      createdAt: new Date(Date.now() - ageDays * DAY),
+      lastReferencedAt:
+        options.lastReferencedDaysAgo === undefined
+          ? null
+          : new Date(Date.now() - options.lastReferencedDaysAgo * DAY),
+    },
+  });
+}
+
+const markdownWith = (...ids: string[]) => ids.map((id) => `![x](/img/${id}/md)`).join("\n\n");
+
+async function removedAt(id: string) {
+  return (await db.image.findUniqueOrThrow({ where: { id } })).removedAt;
+}
+
+describe("retireUnreferencedDescriptionImages", () => {
+  it("keeps an image a saved Event or Tournament description refers to, however old", async () => {
+    const { event, admin } = await setUpEvent();
+    const { tournament } = await setUpTournament();
+    const inEvent = await descriptionImage(admin.id, 100, { lastReferencedDaysAgo: 50 });
+    const inTournament = await descriptionImage(admin.id, 100);
+    await db.event.update({ where: { id: event.id }, data: { description: markdownWith(inEvent.id) } });
+    await db.tournament.update({
+      where: { id: tournament.id },
+      data: { description: `Rules\n\n${markdownWith(inTournament.id)}` },
+    });
+
+    const result = await retireUnreferencedDescriptionImages(db);
+
+    expect(result.removed).toBe(0);
+    expect(await removedAt(inEvent.id)).toBeNull();
+    expect(await removedAt(inTournament.id)).toBeNull();
+    const seen = await db.image.findUniqueOrThrow({ where: { id: inEvent.id } });
+    expect(Date.now() - seen.lastReferencedAt!.getTime()).toBeLessThan(60_000);
+  });
+
+  it("marks an image removed once nothing has referred to it for 7 days", async () => {
+    const user = await createUser();
+    const wasReferenced = await descriptionImage(user.id, 60, {
+      lastReferencedDaysAgo: PURGE_AFTER_DAYS + 1,
+    });
+    const neverReferenced = await descriptionImage(user.id, PURGE_AFTER_DAYS + 1);
+
+    await retireUnreferencedDescriptionImages(db);
+
+    expect(await removedAt(wasReferenced.id)).not.toBeNull();
+    expect(await removedAt(neverReferenced.id)).not.toBeNull();
+  });
+
+  it("keeps an unreferenced image inside the window", async () => {
+    const user = await createUser();
+    const justUploaded = await descriptionImage(user.id, 0);
+    const recentlyDropped = await descriptionImage(user.id, 60, {
+      lastReferencedDaysAgo: PURGE_AFTER_DAYS - 1,
+    });
+
+    await retireUnreferencedDescriptionImages(db);
+
+    expect(await removedAt(justUploaded.id)).toBeNull();
+    expect(await removedAt(recentlyDropped.id)).toBeNull();
+  });
+
+  it("treats a deleted Event or Tournament as no longer referring to its images", async () => {
+    const { event, admin } = await setUpEvent();
+    const { tournament } = await setUpTournament();
+    const inEvent = await descriptionImage(admin.id, 100, { lastReferencedDaysAgo: PURGE_AFTER_DAYS + 1 });
+    const inTournament = await descriptionImage(admin.id, 100, {
+      lastReferencedDaysAgo: PURGE_AFTER_DAYS + 1,
+    });
+    await db.event.update({
+      where: { id: event.id },
+      data: { description: markdownWith(inEvent.id), deletedAt: new Date() },
+    });
+    await db.tournament.update({
+      where: { id: tournament.id },
+      data: { description: markdownWith(inTournament.id), deletedAt: new Date() },
+    });
+
+    await retireUnreferencedDescriptionImages(db);
+
+    expect(await removedAt(inEvent.id)).not.toBeNull();
+    expect(await removedAt(inTournament.id)).not.toBeNull();
+  });
+
+  it("only touches description images, and leaves removed ones alone", async () => {
+    const user = await createUser();
+    const avatar = await descriptionImage(user.id, 100, { kind: "AVATAR" });
+    const removedEarlier = await descriptionImage(user.id, 100);
+    const earlier = new Date(Date.now() - 3 * DAY);
+    await db.image.update({ where: { id: removedEarlier.id }, data: { removedAt: earlier } });
+
+    await retireUnreferencedDescriptionImages(db);
+
+    expect(await removedAt(avatar.id)).toBeNull();
+    expect((await removedAt(removedEarlier.id))?.getTime()).toBe(earlier.getTime());
+  });
+
+  it("is the same on a second run, and the purge then deletes the image after 7 more days", async () => {
+    const user = await createUser();
+    const stale = await descriptionImage(user.id, 100);
+    const now = new Date();
+
+    await retireUnreferencedDescriptionImages(db, now);
+    const first = await removedAt(stale.id);
+    await retireUnreferencedDescriptionImages(db, new Date(now.getTime() + 1000));
+
+    expect(first).toEqual(now);
+    expect(await removedAt(stale.id)).toEqual(first);
+
+    const later = new Date(now.getTime() + (PURGE_AFTER_DAYS + 1) * DAY);
+    await purgeRemovedImages(db, testStore, later);
+    expect(await db.image.findUnique({ where: { id: stale.id } })).toBeNull();
   });
 });

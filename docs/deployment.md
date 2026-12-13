@@ -275,7 +275,7 @@ address gets it without being asked).
 ### The purge job
 
 `purge-images` is a Railway **cron service** on the web image: `node /app/migrate/purge-images.mjs` at 03:17 UTC
-every day (`deploy.cronSchedule`, never restarted). It deletes the bucket objects of every Image removed (replaced,
+every day (`deploy.cronSchedule`, never restarted). Before that it marks description images removed when no saved, undeleted Event or Tournament description has referred to them for 7 days (`Image.lastReferencedAt`, refreshed by each run; an image never seen referenced counts from its upload). Then it deletes the bucket objects of every Image removed (replaced,
 removed or taken down) **more than 7 days ago**, then the row. One that fails is logged and left for the next
 run, and the run exits 1. Bucket lifecycle rules aren't used: their deletions can't be undone and they don't
 know what the database references. To run it by hand against a local setup: `pnpm --filter @tournamentarc/web purge-images`.
