@@ -1,7 +1,18 @@
 // The Railway services for TournamentArc, one file for both environments (staging and production).
 // See docs/deployment.md for how it is applied. Secrets never go in here: only `${{...}}` references,
 // preserve() (keep whatever the owner set in Railway) and values that are public anyway.
-import { bucket, defineRailway, postgres, preserve, project, redis, ref, service, volume } from "railway/iac";
+import {
+  bucket,
+  defineRailway,
+  github,
+  postgres,
+  preserve,
+  project,
+  redis,
+  ref,
+  service,
+  volume,
+} from "railway/iac";
 
 export default defineRailway((ctx) => {
   const production = ctx.environment === "production";
@@ -54,9 +65,15 @@ export default defineRailway((ctx) => {
     sizeMB: 500,
   });
 
-  // No `source`: it is set per environment in Railway (staging builds from GitHub `main`, production runs a GHCR
-  // image by SHA from promote.yml; docs/deployment.md), so applying this file never changes which build runs.
+  // Where each app service's build comes from (docs/deployment.md). Staging builds GitHub `main` once CI passes
+  // ("Wait for CI"). The CLI treats a missing `source` as "remove it", so staging has to say so here. Production
+  // runs a GHCR image by SHA that promote.yml sets, so it gives no source here.
+  const source = production
+    ? {}
+    : { source: github("MandatoryGarbage/TournamentArc", { branch: "main", checkSuites: true }) };
+
   const web = service("web", {
+    ...source,
     healthcheck: "/api/health",
     healthcheckTimeout: 120,
     // Runs without a shell, so it must stay one plain command. Written by #148 (docs/deployment.md).
@@ -80,9 +97,10 @@ export default defineRailway((ctx) => {
   });
 
   // Deletes the bucket objects of images removed more than 7 days ago (ADR-0006), then their rows: the web
-  // image's `node /app/migrate/purge-images.mjs`, run once a day and then stopped. Like `web`, its source
-  // is set per environment in Railway and is the same build as `web` (docs/deployment.md).
+  // image's `node /app/migrate/purge-images.mjs`, run once a day and then stopped. Like `web`, it builds
+  // from GitHub `main` on staging and runs the same image as `web` in production (docs/deployment.md).
   const purgeImages = service("purge-images", {
+    ...source,
     startCommand: "node /app/migrate/purge-images.mjs",
     deploy: { cronSchedule: "17 3 * * *", restartPolicyType: "NEVER" },
     env: {
@@ -94,6 +112,7 @@ export default defineRailway((ctx) => {
   });
 
   const realtime = service("realtime", {
+    ...source,
     healthcheck: "/health",
     healthcheckTimeout: 120,
     replicas: { iad: 1 },

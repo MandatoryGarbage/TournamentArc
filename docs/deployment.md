@@ -55,9 +55,17 @@ The build context is the repo root for both Dockerfiles.
    (`openssl rand -base64 32`), `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `BETA_ALLOWED_DISCORD_IDS`. The
    Discord application's redirect URL is `https://<web domain>/api/auth/callback/discord`.
 
-   The file declares no `source`, so applying it never changes which build runs. On Windows, run the CLI through
-   its `railway.exe` (inside `@railway/cli/bin`), not the npm `.cmd` shim: the `railway` package that evaluates the
-   file starts `railway --version` itself, and that fails on the shim.
+   The CLI treats a service with no `source` as "remove its source", so the file sets staging's (GitHub `main`,
+   **Wait for CI** on) and gives none in production, where `promote.yml` sets the image. Check the plan never shows
+   a `source.*` change before applying.
+
+   On Windows, the `railway` package that evaluates the file starts `railway --version` itself, with no shell, so
+   it can't run the npm `.cmd` shim and fails with "requires Railway CLI 5.42.1 or newer" whatever the version.
+   It runs `$_` if set, so point that at the real executable first:
+
+   ```powershell
+   $env:_ = "$env:APPDATA\npm\node_modules\@railway\cli\bin\railway.exe"
+   ```
 
    Avoid `railway variable list --kv`: it prints resolved secrets, database passwords included.
 
@@ -265,9 +273,9 @@ address gets it without being asked).
    `purge-images` service, and adds the five variables to `web` and `purge-images`.
 2. In the Railway dashboard check that `web` has `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and
    `REGION` (they show as references to the bucket).
-3. Set the `purge-images` service's **source** like `web`'s (staging: GitHub `main`; production: the same GHCR
-   image by SHA as `web`, which `promote.yml` has to move together with `web`), since `railway.ts` leaves sources to the
-   environment. It builds from `apps/web/Dockerfile`.
+3. On staging the apply gives `purge-images` the same GitHub source as `web`; it builds from
+   `apps/web/Dockerfile`. In production set its source to the same GHCR image by SHA as `web`, which `promote.yml`
+   has to move together with `web`.
 4. After the next deploy of `web`, check an upload end to end: upload an avatar once the avatar feature (#236)
    ships, or until then run the checks under "Checking a deploy" with `curl -I https://<host>/img/<id>/<size>`
    on an Image created by hand.
