@@ -12,6 +12,7 @@ import { useOperation } from "@/lib/operations/use-operation";
 import type { EventPage } from "@/server/event-page";
 import { BrandingImages, type SaveBranding, type UploadImage } from "./branding-images";
 import { EventSection } from "./event-section";
+import { colorSource, SuggestedColors, useSuggestedPairs, type Suggestions } from "./suggested-colors";
 
 /**
  * Branding (events spec §2.2, §6.3): the main and accent colors, with a preview. Saves on its own.
@@ -26,6 +27,7 @@ export function EventBrandingSection({
   action: SaveBranding;
   upload: UploadImage;
 }) {
+  const suggestions = useSuggestedPairs(colorSource(event));
   return (
     <EventSection
       id="branding"
@@ -46,13 +48,22 @@ export function EventBrandingSection({
           key={JSON.stringify([event.mainColor, event.accentColor])}
           event={event}
           action={action}
+          suggestions={suggestions}
         />
       </div>
     </EventSection>
   );
 }
 
-function BrandingForm({ event, action }: { event: EventPage; action: SaveBranding }) {
+function BrandingForm({
+  event,
+  action,
+  suggestions,
+}: {
+  event: EventPage;
+  action: SaveBranding;
+  suggestions: Suggestions;
+}) {
   const [main, setMain] = useState(event.mainColor ?? "");
   const [accent, setAccent] = useState(event.accentColor ?? "");
   const { state, run, retry, saving } = useOperation(action);
@@ -74,6 +85,16 @@ function BrandingForm({ event, action }: { event: EventPage; action: SaveBrandin
   return (
     <>
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
+        <SuggestedColors
+          suggestions={suggestions}
+          main={main}
+          accent={accent}
+          onPick={(pair) => {
+            setMain(pair.main);
+            setAccent(pair.accent);
+          }}
+          className="md:col-span-2"
+        />
         <ColorField id="branding-main" label="Main color" value={main} onChange={setMain} />
         <ColorField id="branding-accent" label="Accent color" value={accent} onChange={setAccent} />
 
