@@ -80,9 +80,9 @@ forEachWidth("when another Organizer gets there first (Match panel)", () => {
     actions.load.mockResolvedValue({ ok: true, value: reportedByOther });
     rerender(panel({ liveVersion: 5 }));
 
-    expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
-      "3–0 to Bob",
-    );
+    const notice = (await screen.findByText(/This Match was just reported/)).closest('[role="status"]');
+    expect(notice).toHaveTextContent("Bob wins");
+    expect(notice).toHaveTextContent("3–0 over Alice");
     expect(selectedGames("Alice")).toBe(3);
     expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
@@ -99,9 +99,9 @@ forEachWidth("when another Organizer gets there first (Match panel)", () => {
 
     await user.click(screen.getByRole("button", { name: "Submit Score" }));
 
-    expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
-      "3–0 to Bob",
-    );
+    const notice = (await screen.findByText(/This Match was just reported/)).closest('[role="status"]');
+    expect(notice).toHaveTextContent("Bob wins");
+    expect(notice).toHaveTextContent("3–0 over Alice");
     expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
     // The failure message and its Retry are replaced by the notice: a retry would only fail again.
@@ -118,7 +118,11 @@ forEachWidth("when another Organizer gets there first (Match panel)", () => {
     await user.click(await screen.findByRole("button", { name: "Correct instead?" }));
 
     // The winner changes (Bob to Alice), so the correction preview asks for a Confirm first.
-    const confirm = await screen.findByRole("button", { name: /Confirm/ });
+    const confirm = await screen.findByRole("button", { name: "Confirm: Alice wins" });
+    expect(screen.getByRole("alertdialog", { name: "Alice wins" })).toHaveTextContent("Was: Bob won 3–0");
+    // The notice shrinks to a line, so the new winner is the only one in large type.
+    expect(screen.queryByText("Bob wins")).not.toBeInTheDocument();
+    expect(screen.getByText(/Current result: Bob won 3–0/)).toBeVisible();
     expect(actions.correct).not.toHaveBeenCalled();
     await user.click(confirm);
     expect(actions.correct).toHaveBeenCalledWith(
@@ -137,11 +141,11 @@ forEachWidth("when another Organizer gets there first (Match panel)", () => {
     await enterAliceWins(user);
     actions.load.mockResolvedValue({ ok: true, value: reportedByOther });
     rerender(panel({ liveVersion: 5 }));
-    await screen.findByText(/This Match was just reported:/);
+    await screen.findByText(/This Match was just reported/);
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    expect(screen.queryByText(/This Match was just reported:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This Match was just reported/)).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Games won by Bob" })).not.toBeInTheDocument();
     // It is now the plain Completed Match, with the usual Correct result.
     expect(await screen.findByRole("button", { name: "Correct result" })).toBeVisible();
