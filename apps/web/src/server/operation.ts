@@ -65,22 +65,6 @@ export function requireStarted(tournament: LockedTournament): void {
   }
 }
 
-/**
- * Results are paused while a Started Tournament is Unpublished (ui-core spec §5.3): reporting a
- * Match, a DQ or a correction is refused with RESULTS_PAUSED until it's Published again. Seating (call
- * and uncall) and everything else staff do is unaffected. A Draft or Completed Tournament isn't paused.
- * The offline queue treats this refusal as "hold and retry", not a Conflict (lib/offline/replay.ts).
- */
-export function requireResultsOpen(tournament: LockedTournament): void {
-  if (tournament.status === "STARTED" && !tournament.published) {
-    throw new RuleViolationError(
-      "RESULTS_PAUSED",
-      "Unpublished, results paused: this Tournament is in progress but Unpublished, so Match results " +
-        "can't be reported or corrected until it's Published again",
-    );
-  }
-}
-
 export function requireDraft(tournament: LockedTournament): void {
   if (tournament.status !== "DRAFT") {
     throw new RuleViolationError(

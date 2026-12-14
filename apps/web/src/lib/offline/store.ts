@@ -96,11 +96,6 @@ export interface OfflineState {
    * `otherUser` is set when someone other than `owner` signed in: nothing is sent as them.
    */
   paused: { reason: "signedOut"; count: number; owner: string; otherUser: boolean } | null;
-  /**
-   * The server refused the last send because the Tournament is Unpublished while in progress (results
-   * paused). The queue is held and retried until it's Published again; nothing is discarded.
-   */
-  resultsPaused: boolean;
   replaying: boolean;
   /** Set when the queue emptied after sending: `count` reports were sent. For the toast. */
   lastDrained: { count: number; at: number } | null;
@@ -181,7 +176,6 @@ export function createOfflineStore(deps: OfflineDeps) {
   let online = isOnline();
   let pausedFor: "signedOut" | null = null;
   let otherUser = false;
-  let resultsPaused = false;
   let live: ReadonlyMap<string, QueuedReport["status"]> | null = null;
   let replaying = false;
   let lastDrained: OfflineState["lastDrained"] = null;
@@ -261,7 +255,6 @@ export function createOfflineStore(deps: OfflineDeps) {
       paused: pausedFor
         ? { reason: pausedFor, count: counts.notSent, owner: deps.owner.name, otherUser }
         : null,
-      resultsPaused: resultsPaused && counts.notSent > 0,
       replaying,
       lastDrained,
       stageBoundaryReached: (projection?.stageBoundaryReached ?? false) && counts.notSent > 0,
@@ -449,10 +442,9 @@ export function createOfflineStore(deps: OfflineDeps) {
     live = null;
     replaying = false;
     if (result.outcome === "paused") pausedFor = result.reason ?? "signedOut";
-    resultsPaused = result.outcome === "resultsPaused";
     recompute();
 
-    if (result.outcome === "offline" || result.outcome === "resultsPaused") scheduleRetry();
+    if (result.outcome === "offline") scheduleRetry();
     else if (result.outcome === "done") attempt = 0;
   }
 

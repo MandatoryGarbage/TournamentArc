@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { QueueChip } from "@/components/offline/queue-chip";
 import { OfflineReporting } from "@/components/offline/offline-reporting";
-import { ResultsPausedNotice } from "@/components/results-paused-notice";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { tournamentHref } from "@/lib/tournament-paths";
@@ -62,7 +61,6 @@ export default async function ManageLayout({
           {/* One place on every manage screen, so it never moves between sections (spec §6.9). */}
           <QueueChip className="ml-auto" />
         </div>
-        {area.status === "STARTED" && !area.published && <ResultsPausedNotice className="mb-4" />}
         {/* The Bracket section uses the whole window (issue #260): the sidebar moves to its left edge and
             the drawings get the rest. The rows above stay where they are on every section. */}
         <div className="flex gap-8 lg:has-[[data-staff-bracket]]:[margin-inline:min(0px,calc(50%_-_50vw_+_1.5rem))]">

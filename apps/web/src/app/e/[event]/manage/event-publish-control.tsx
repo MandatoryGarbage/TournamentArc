@@ -19,23 +19,20 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /**
  * The Publish toggle (events spec §2.3). Both directions cascade to the Event's Tournaments, so both
  * ask first, in one combined confirm: Publishing says its Tournaments are Published too, and
- * Unpublishing says they're all hidden and how many of them are in progress (their results pause until
- * the Event is Published again). `tournamentCount` and `inProgressCount` count its Tournaments that
- * still exist. `action` is the Server Action, passed in so tests can fake it.
+ * Unpublishing says they're all hidden (it only hides: results keep going through). `tournamentCount`
+ * counts its Tournaments that still exist. `action` is the Server Action, passed in so tests can fake it.
  */
 export function EventPublishControl({
   eventId,
   slug,
   published,
   tournamentCount,
-  inProgressCount,
   action,
 }: {
   eventId: string;
   slug: string;
   published: boolean;
   tournamentCount: number;
-  inProgressCount: number;
   action: (input: SetEventPublishedInput) => Promise<ActionResult<{ published: boolean }>>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -71,13 +68,6 @@ export function EventPublishControl({
                   ? "It has no Tournaments."
                   : `Its ${plural(tournamentCount, "Tournament", "Tournaments")} ${tournamentCount === 1 ? "is" : "are"} Unpublished too.`}
               </p>
-              {inProgressCount > 0 && (
-                <p>
-                  {plural(inProgressCount, "Tournament is", "Tournaments are")} in progress. Their results are
-                  paused until you Publish the Event again: nobody can report or correct a Match, and reports
-                  queued offline are held and sent after you republish.
-                </p>
-              )}
               <p>Publishing again restores everything as it was.</p>
             </>
           ) : (

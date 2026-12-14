@@ -193,9 +193,8 @@ export async function publishEvent(db: Db, actingUserId: string, input: PublishE
  * Event Admin only, from any state of its Tournaments (spec §2.3). Hides the Event from everyone but
  * its staff again, and closes its registration. It cascades: in the same transaction every
  * Tournament in the Event that still exists is Unpublished too, in progress or Completed ones
- * included, and its registration closed (as unpublishTournament does). A Started Tournament's results
- * are then paused until it's Published again (requireResultsOpen). Publishing the Event again restores
- * everything intact. Unpublishing an Event that's already Unpublished changes nothing.
+ * included, and its registration closed (as unpublishTournament does). It only hides: results keep
+ * going through in a Started Tournament. Publishing the Event again restores everything intact. Unpublishing an Event that's already Unpublished changes nothing.
  */
 export async function unpublishEvent(
   db: Db,

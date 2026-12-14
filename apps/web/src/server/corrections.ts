@@ -34,7 +34,7 @@ import {
   publishAfterCommit,
   type LiveUpdatePublisher,
 } from "./live-updates";
-import { lockTournament, parseInput, requireResultsOpen, type Db, type Tx } from "./operation";
+import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 
 // Correcting results (spec §3.2, §3.3 and §4.4): Correction preview and Correct result. Undoing a DQ
 // in a Match is a correction too. Writes go through the same version-checked path as Report result
@@ -127,7 +127,7 @@ export async function correctResult(
   const { tournamentId, matchId, version, result, confirmedClears } = parseInput(correctResultInput, input);
 
   const saved = await db.$transaction(async (tx) => {
-    requireResultsOpen(await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER"));
+    await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const row = await findMatch(tx, tournamentId, matchId, version);
     requireCompleted(row);
     const bracket = await loadStartedBracket(tx, tournamentId);
