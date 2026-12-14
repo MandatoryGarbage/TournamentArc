@@ -26,12 +26,23 @@ import { bracketSize, standardSeedOrder } from "./seeding";
 export interface BracketSeeding {
   /** The Cut: how many Qualifiers enter the Bracket. */
   cut: number;
-  /** Tournament Seeds in Bracket Seed order: `order[0]` is Bracket Seed 1. */
-  order: number[];
+  /**
+   * Tournament Seeds in Bracket Seed order: `order[0]` is Bracket Seed 1. `null` is a vacant
+   * Bracket Seed: a Participant DQ'd from the Tournament in a qualifying place, who doesn't qualify
+   * and isn't replaced.
+   */
+  order: (number | null)[];
   /** Tournament Seed to Bracket Seed (1…Cut). Only Qualifiers are in it. */
   toBracketSeed: Map<number, number>;
-  /** Bracket Seed (1…Cut) to Tournament Seed. */
+  /** Bracket Seed (1…Cut) to Tournament Seed. Vacant Bracket Seeds aren't in it. */
   toSeed: Map<number, number>;
+  /**
+   * The vacant Bracket Seeds, ascending. Nobody enters them, so they play as Byes: the Bracket keeps
+   * its size and the would-be opponent moves on. The elimination engine expresses a vacancy by
+   * treating each as a Participant DQ'd from the Tournament (see `bracketDqFromTournament`), whose
+   * Matches (and any Losers Bracket Matches they'd drop into) complete by DQ at once.
+   */
+  vacant: number[];
 }
 
 /** The round robin Stage and the Bracket after it, projected through the Pools. */
@@ -62,20 +73,33 @@ function qualifiersPerPool(stage: RoundRobinStage): number {
 
 /**
  * Each Pool's Qualifiers (spec §2.5): the Participants (Tournament Seeds) with its top Finishes, in
- * Finish order, as soon as the Pool is complete. `null` for a Pool that isn't complete yet.
+ * Finish order, as soon as the Pool is complete. `null` for a Pool that isn't complete yet. A
+ * Participant DQ'd from the Tournament never qualifies, even in a qualifying place: that place is
+ * `null` in the list, and nobody is promoted into it.
  * The Stage needs `qualifiersPerPool`.
  */
 export function roundRobinQualifiers(
   stage: RoundRobinStage,
   matches: readonly RoundRobinMatchState[],
-): (number[] | null)[] {
+): ((number | null)[] | null)[] {
   const q = qualifiersPerPool(stage);
   const { pools } = roundRobinProgress(stage, matches);
   const standings = roundRobinStandings(stage, matches);
-  return standings.map((rows, i) => (pools[i]!.complete ? top(rows, q) : null));
+  return standings.map((rows, i) =>
+    pools[i]!.complete ? top(rows, q).map((s) => (typeof s === "number" ? s : null)) : null,
+  );
 }
 
-const top = (rows: readonly StandingsRow[], q: number) => rows.slice(0, q).map((r) => r.seed);
+/** A Pool's top `q` Finishes: a Qualifier's Seed, or `{ vacant }` (the DQ'd Participant's Seed). */
+const top = (rows: readonly StandingsRow[], q: number): QualifierSlot[] =>
+  rows.slice(0, q).map((r) => (r.dqFromTournament ? { vacant: r.seed } : r.seed));
+
+/**
+ * One Finish of a Pool as `bracketSeeding` takes it: the Qualifier's Seed, or `{ vacant }` holding
+ * the Seed of the Participant DQ'd from the Tournament who would have qualified, which only decides
+ * where the vacant Bracket Seed falls among that Finish.
+ */
+export type QualifierSlot = number | { vacant: number };
 
 /** A pair's meeting cost: 0 in opposite halves, then 3, 15… for each level closer they sit. */
 function penalty(size: number, slotA: number, slotB: number): number {
@@ -96,36 +120,47 @@ function penalty(size: number, slotA: number, slotB: number): number {
  *    its Qualifiers to its own Bracket Seeds, preferring the Bracket order when equal. A swap never
  *    crosses Finishes, and the same input always gives the same result.
  *
- * Needs a Cut (total Qualifiers) of at least 2.
+ * A vacant slot (a DQ'd Participant in a qualifying place) keeps the Bracket Seed it would have had
+ * by Seed within its Finish, empty, and the Cut still counts it. It has no Pool to spread.
+ *
+ * Needs a Cut (total Qualifiers and vacancies) of at least 2.
  */
-export function bracketSeeding(qualifiers: readonly (readonly number[])[]): BracketSeeding {
+export function bracketSeeding(qualifiers: readonly (readonly QualifierSlot[])[]): BracketSeeding {
   const cut = qualifiers.reduce((sum, pool) => sum + pool.length, 0);
   const size = bracketSize(cut);
   const slotOf = new Map<number, number>();
   standardSeedOrder(size).forEach((seed, slot) => slotOf.set(seed, slot));
 
-  const order: number[] = [];
+  const order: (number | null)[] = [];
   const slotsByPool: number[][] = qualifiers.map(() => []);
   const finishes = Math.max(0, ...qualifiers.map((pool) => pool.length));
   for (let finish = 0; finish < finishes; finish++) {
     const group = qualifiers
-      .map((pool, index) => ({ pool: index, seed: pool[finish] }))
-      .filter((e): e is { pool: number; seed: number } => e.seed !== undefined)
+      .map((pool, index) => ({ pool: index, slot: pool[finish] }))
+      .filter((e): e is { pool: number; slot: QualifierSlot } => e.slot !== undefined)
+      .map((e) => ({
+        pool: e.pool,
+        seed: typeof e.slot === "number" ? e.slot : e.slot.vacant,
+        vacant: typeof e.slot !== "number",
+      }))
       .sort((a, b) => a.seed - b.seed);
     const n = group.length;
     const first = order.length;
+    // Vacancies keep their Bracket Seed; the Qualifiers are assigned to the rest.
+    const open = group.map((_, j) => j).filter((j) => group[j]!.vacant === false);
+    const people = open.map((i) => group[i]!);
     const K = n * n + 1;
-    const cost = group.map((entry, i) =>
-      group.map((_, j) => {
+    const cost = people.map((entry, a) =>
+      open.map((j) => {
         const slot = slotOf.get(first + j + 1)!;
         const conflict = slotsByPool[entry.pool]!.reduce((sum, s) => sum + penalty(size, s, slot), 0);
-        return conflict * K + Math.abs(i - j);
+        return conflict * K + Math.abs(open[a]! - j);
       }),
     );
     const assigned = assign(cost);
-    const placed: number[] = Array.from({ length: n });
-    group.forEach((entry, i) => {
-      const j = assigned[i]!;
+    const placed: (number | null)[] = Array.from({ length: n }, () => null);
+    people.forEach((entry, a) => {
+      const j = open[assigned[a]!]!;
       placed[j] = entry.seed;
       slotsByPool[entry.pool]!.push(slotOf.get(first + j + 1)!);
     });
@@ -135,8 +170,9 @@ export function bracketSeeding(qualifiers: readonly (readonly number[])[]): Brac
   return {
     cut,
     order,
-    toBracketSeed: new Map(order.map((seed, i) => [seed, i + 1])),
-    toSeed: new Map(order.map((seed, i) => [i + 1, seed])),
+    toBracketSeed: new Map(order.flatMap((seed, i) => (seed === null ? [] : [[seed, i + 1] as const]))),
+    toSeed: new Map(order.flatMap((seed, i) => (seed === null ? [] : [[i + 1, seed] as const]))),
+    vacant: order.flatMap((seed, i) => (seed === null ? [i + 1] : [])),
   };
 }
 
@@ -201,9 +237,24 @@ export function roundRobinBracketSeeding(
   stage: RoundRobinStage,
   matches: readonly RoundRobinMatchState[],
 ): BracketSeeding | null {
-  const qualifiers = roundRobinQualifiers(stage, matches);
-  if (qualifiers.some((q) => q === null)) return null;
-  return bracketSeeding(qualifiers as number[][]);
+  const q = qualifiersPerPool(stage);
+  const { pools } = roundRobinProgress(stage, matches);
+  if (!pools.every((p) => p.complete)) return null;
+  return bracketSeeding(roundRobinStandings(stage, matches).map((rows) => top(rows, q)));
+}
+
+/**
+ * What the Bracket's `RunningTournament.dqFromTournament` holds (Bracket Seeds): the vacant Bracket
+ * Seeds first, so the Participant they play (or drop to meet) moves on by DQ as at a Bye, then the
+ * Qualifiers DQ'd from the Tournament, in the order the DQs were applied. Matches that involve a
+ * vacant Bracket Seed (`seeding.vacant`) complete by DQ and aren't real Matches: the server hides
+ * them and gives them no Placement.
+ */
+export function bracketDqFromTournament(stage: RoundRobinStage, seeding: BracketSeeding): number[] {
+  const qualifiers = stage.dqFromTournament
+    .map((seed) => seeding.toBracketSeed.get(seed))
+    .filter((b): b is number => b !== undefined);
+  return [...seeding.vacant, ...qualifiers];
 }
 
 /**
@@ -214,8 +265,10 @@ export function roundRobinBracketSeeding(
  *   known. `bracketMatches` are the Bracket's Match states with Bracket Seeds as Participants.
  * - **Everyone else** shares a Placement with everyone else of the same Finish, across Pools:
  *   1 + the Cut + the number of non-Qualifiers with a better Finish. With Pools of different sizes
- *   only the larger Pools have the last Finish. A Participant DQ'd from the Tournament gets the
- *   Placement of their Finish, unless they never played a Match, who get `null`.
+ *   only the larger Pools have the last Finish. A Participant DQ'd from the Tournament never
+ *   qualifies, even in a qualifying place (the vacant Bracket Seed plays as a Bye). They count as a
+ *   non-Qualifier of their Finish like anyone else and get that Placement, unless they never played
+ *   a Match, who get `null`.
  *
  * These are listed only once every Pool is complete: the shared number depends on every Pool's size
  * and Finishes. Before that nobody is listed (and the Bracket hasn't started).
@@ -234,7 +287,10 @@ export function roundRobinBracketPlacements(
   const placements: ParticipantPlacement[] = tournamentPlacements(
     { ...bracket, dqFromTournament: [] },
     bracketMatches,
-  ).map((p) => ({ ...p, seed: seeding.toSeed.get(p.seed)! }));
+  )
+    // A vacant Bracket Seed plays as a DQ'd Participant, who is nobody.
+    .filter((p) => seeding.toSeed.has(p.seed))
+    .map((p) => ({ ...p, seed: seeding.toSeed.get(p.seed)! }));
 
   const played = new Set<number>();
   for (const m of matches) {
@@ -246,8 +302,11 @@ export function roundRobinBracketPlacements(
   const standings = roundRobinStandings(stage, matches);
   const longest = Math.max(...standings.map((rows) => rows.length));
   let above = seeding.cut;
-  for (let finish = q + 1; finish <= longest; finish++) {
-    const rows = standings.flatMap((pool) => pool.filter((r) => r.position === finish));
+  for (let finish = 1; finish <= longest; finish++) {
+    // Everyone who isn't a Qualifier: a Finish past the Qualifiers, or DQ'd from the Tournament.
+    const rows = standings.flatMap((pool) =>
+      pool.filter((r) => r.position === finish && (finish > q || r.dqFromTournament)),
+    );
     for (const row of rows) {
       placements.push({
         seed: row.seed,
@@ -285,17 +344,21 @@ export function projectRoundRobinBracket(
   checkBracket(seeding, bracket);
   const seedingProjected = !roundRobinProgress(stage, matches).complete;
 
-  const dq = stage.dqFromTournament
-    .map((seed) => seeding.toBracketSeed.get(seed))
-    .filter((b): b is number => b !== undefined);
-  const projection = projectRemaining({ ...bracket, dqFromTournament: dq }, bracketMatches);
+  const projection = projectRemaining(
+    { ...bracket, dqFromTournament: bracketDqFromTournament(stage, seeding) },
+    bracketMatches,
+  );
   const seedOf = (b: number) => seeding.toSeed.get(b)!;
+  // Matches against a vacant Bracket Seed are Byes, not Matches.
+  const real = projection.matches.filter(
+    (m) => seeding.toSeed.has(m.participantA) && seeding.toSeed.has(m.participantB),
+  );
   return {
     roundRobin,
     seeding,
     seedingProjected,
     bracket: {
-      matches: projection.matches.map((m): ProjectedMatch => ({
+      matches: real.map((m): ProjectedMatch => ({
         ...m,
         participantA: seedOf(m.participantA),
         participantB: seedOf(m.participantB),

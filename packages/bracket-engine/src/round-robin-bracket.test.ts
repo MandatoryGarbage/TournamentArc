@@ -3,6 +3,7 @@ import type { MatchPosition } from "./layout";
 import { reportResult, startStage, type MatchState, type RunningTournament } from "./progression";
 import { snakePools } from "./round-robin";
 import {
+  bracketDqFromTournament,
   bracketSeeding,
   projectRoundRobinBracket,
   roundRobinBracketPlacements,
@@ -118,7 +119,7 @@ function qualifiersBySeed(participants: number, pools: number, q: number) {
 }
 
 /** How close the Qualifiers of one Pool sit: 0 in opposite halves, higher the sooner they could meet. */
-function cost(order: number[], qualifiers: number[][]): number {
+function cost(order: (number | null)[], qualifiers: number[][]): number {
   const cut = order.length;
   const size = bracketSize(cut);
   const slot = slots(cut);
@@ -181,7 +182,7 @@ describe("bracketSeeding", () => {
     ]);
     // 1st Finishes 10, 20; 2nd Finishes 30, 40 by Seed would be 30 then 40, but spreading may swap them.
     expect(seeding.order.slice(0, 2)).toEqual([10, 20]);
-    expect([...seeding.order.slice(2)].sort((a, b) => a - b)).toEqual([30, 40]);
+    expect([...seeding.order.slice(2)].sort((a, b) => a! - b!)).toEqual([30, 40]);
     for (const [seed, bracketSeed] of seeding.toBracketSeed) {
       expect(seeding.toSeed.get(bracketSeed)).toBe(seed);
     }
@@ -226,7 +227,7 @@ describe("bracketSeeding", () => {
         const { order } = bracketSeeding(qualifiers);
         for (let finish = 0; finish < q; finish++) {
           const block = order.slice(finish * pools, (finish + 1) * pools);
-          expect([...block].sort((a, b) => a - b)).toEqual(
+          expect([...block].sort((a, b) => a! - b!)).toEqual(
             qualifiers.map((p) => p[finish]!).sort((a, b) => a - b),
           );
         }
@@ -293,7 +294,7 @@ describe("bracketSeeding", () => {
       const qualifiers = qualifiersBySeed(14, 4, 2);
       const { order, cut } = bracketSeeding(qualifiers);
       expect(cut).toBe(8);
-      expect([...order].sort((a, b) => a - b)).toEqual(qualifiers.flat().sort((a, b) => a - b));
+      expect([...order].sort((a, b) => a! - b!)).toEqual(qualifiers.flat().sort((a, b) => a - b));
       expect(cost(order, qualifiers)).toBe(0);
     });
   });
@@ -505,7 +506,7 @@ describe("projectRoundRobinBracket", () => {
       // Pools = [1,8,9,16] [2,7,10,15] [3,6,11,14] [4,5,12,13]: projected Qualifiers are the top 2 Seeds.
       expect(result.roundRobin.matches).toHaveLength(24);
       expect(result.seeding.order.slice(0, 4)).toEqual([1, 2, 3, 4]);
-      expect([...result.seeding.order].sort((a, b) => a - b)).toEqual(
+      expect([...result.seeding.order].sort((a, b) => a! - b!)).toEqual(
         stage.pools.flatMap((p) => p.slice(0, 2)).sort((a, b) => a - b),
       );
       expect(result.bracket.winner).toBe(1);
@@ -592,5 +593,144 @@ describe("projectRoundRobinBracket", () => {
   it("rejects a Bracket laid out for another Cut", () => {
     const stage = stageOf(16, 4, 2);
     expect(() => projectRoundRobinBracket(stage, [], bracketOf("singleElimination", 16))).toThrow(/Cut/);
+  });
+});
+
+describe("a Participant DQ'd from the Tournament in a qualifying place", () => {
+  // 8 in 2 Pools, top 2: Pool 1 = Seeds 1, 4, 5, 8; Pool 2 = Seeds 2, 3, 6, 7. The higher Seed wins
+  // every Match, then Seeds 4, 5 and 8 are DQ'd from the Tournament (results already played stand).
+  function pool1Dq() {
+    const base = stageOf(8, 2, 2);
+    const matches = play(base, started(base));
+    const stage = { ...base, dqFromTournament: [4, 5, 8] };
+    const dq = applyRoundRobinDqFromTournament(stage, matches);
+    if (dq.status !== "ok") throw new Error(dq.message);
+    return { stage, matches: dq.matches };
+  }
+
+  it("is not a Qualifier, and nobody is promoted: the place is null", () => {
+    const { stage, matches } = pool1Dq();
+    // Pool 1's Standings: Seed 1, then the three DQ'd (4, 5, 8) below.
+    expect(roundRobinQualifiers(stage, matches)).toEqual([
+      [1, null],
+      [2, 3],
+    ]);
+  });
+
+  it("leaves the Bracket Seed they'd have had empty, and the Cut unchanged", () => {
+    const { stage, matches } = pool1Dq();
+    const seeding = roundRobinBracketSeeding(stage, matches)!;
+    expect(seeding.cut).toBe(4);
+    expect(seeding.order).toEqual([1, 2, 3, null]);
+    expect(seeding.vacant).toEqual([4]);
+    expect(seeding.toBracketSeed.has(4)).toBe(false);
+    expect(seeding.toSeed.has(4)).toBe(false);
+  });
+
+  it("gives the would-be first opponent a Bye: the vacant Bracket Seed's Matches complete by DQ", () => {
+    const { stage, matches } = pool1Dq();
+    const seeding = roundRobinBracketSeeding(stage, matches)!;
+    const t = {
+      ...bracketOf("singleElimination", 4),
+      dqFromTournament: bracketDqFromTournament(stage, seeding),
+    };
+    expect(t.dqFromTournament).toEqual([4]);
+    const started = startStage(t, [], 1);
+    if (started.status !== "ok") throw new Error(started.message);
+    const first = started.matches.find((m) => m.position.round === 1 && m.position.position === 1)!;
+    expect(first).toMatchObject({ participantA: 1, participantB: 4, status: "completed" });
+    expect(first.result).toMatchObject({ outcome: "dq", winner: 1, dq: 4 });
+  });
+
+  it("gets the Placement of their Finish as a non-Qualifier, counted like any other (none if never played)", () => {
+    const { stage, matches } = pool1Dq();
+    const seeding = roundRobinBracketSeeding(stage, matches)!;
+    const t = bracketOf("singleElimination", 4);
+    const bracketMatches = playBracket({ ...t, dqFromTournament: bracketDqFromTournament(stage, seeding) });
+    const placements = roundRobinBracketPlacements(stage, matches, t, bracketMatches);
+    const of = (seed: number) => placements.find((p) => p.seed === seed);
+    // Qualifiers from the Bracket; the vacant Bracket Seed is nobody.
+    expect(of(1)?.placement).toBe(1);
+    expect(of(2)?.placement).toBe(2);
+    expect(of(3)?.placement).toBe(3);
+    // Non-Qualifiers: Finish 2 = {4}, Finish 3 = {5, 6}, Finish 4 = {8, 7}, after the Cut of 4.
+    expect(of(4)).toEqual({ seed: 4, placement: 5, byDq: true });
+    expect(of(5)).toEqual({ seed: 5, placement: 6, byDq: true });
+    expect(of(6)).toEqual({ seed: 6, placement: 6, byDq: false });
+    expect(of(7)).toEqual({ seed: 7, placement: 8, byDq: false });
+    expect(of(8)).toEqual({ seed: 8, placement: 8, byDq: true });
+    expect(placements).toHaveLength(8);
+  });
+
+  it("gives no Placement to one who never played a Match", () => {
+    // Seeds 4, 5 and 8 DQ'd before any Match: every Match of theirs is a DQ loss.
+    const base = stageOf(8, 2, 2, { dqFromTournament: [4, 5, 8] });
+    const dq = applyRoundRobinDqFromTournament(base, started(base));
+    if (dq.status !== "ok") throw new Error(dq.message);
+    const matches = play(base, dq.matches);
+    const placements = roundRobinBracketPlacements(base, matches, bracketOf("singleElimination", 4), []);
+    expect(placements.find((p) => p.seed === 4)).toEqual({ seed: 4, placement: null, byDq: true });
+    // Seed 1 also never played (it won three DQs), but is a Qualifier: the Bracket decides.
+    expect(placements.find((p) => p.seed === 6)?.placement).toBe(6);
+  });
+
+  it("keeps Bracket Seeds by Seed within a Finish, with the vacancy in place", () => {
+    expect(
+      bracketSeeding([
+        [1, { vacant: 4 }],
+        [2, 3],
+      ]).order,
+    ).toEqual([1, 2, 3, null]);
+    // The vacancy holds its place even if a Qualifier of the same Finish would rather move.
+    const seeding = bracketSeeding([
+      [1, 2, { vacant: 5 }],
+      [3, 4, 6],
+    ]);
+    expect(seeding.order.slice(0, 2)).toEqual([1, 3]);
+    expect(seeding.vacant).toHaveLength(1);
+    expect(seeding.cut).toBe(6);
+  });
+
+  it("projects the vacancy as a Bye: its Matches are not Matches, and the Bracket still has a winner", () => {
+    const stage = stageOf(8, 2, 2, { dqFromTournament: [4, 5, 8] });
+    const result = projectRoundRobinBracket(stage, [], bracketOf("singleElimination", 4));
+    // The DQ'd go below Seed 1; among them the one DQ'd first loses every projected Match.
+    expect(result.roundRobin.standings[0]!.map((r) => r.seed)).toEqual([1, 8, 5, 4]);
+    expect(result.seeding.order).toEqual([1, 2, 3, null]);
+    expect(result.seeding.vacant).toEqual([4]);
+    // Bracket Seed 1 (Seed 1) faces the vacancy in Round 1: no Match. Round 1's other Match and the final remain.
+    expect(result.bracket.matches).toHaveLength(2);
+    expect(result.bracket.matches[0]).toMatchObject({ participantA: 2, participantB: 3, winner: 2 });
+    expect(result.bracket.matches[1]).toMatchObject({ participantA: 1, participantB: 2, winner: 1 });
+    expect(result.bracket.winner).toBe(1);
+  });
+
+  it("works with a Cut that's already not a power of two, in Double Elimination too", () => {
+    // 12 in 3 Pools, top 2: Pool 1 = 1, 6, 7, 12; Pool 2 = 2, 5, 8, 11; Pool 3 = 3, 4, 9, 10. Seeds 6, 7
+    // and 12 are DQ'd after playing everything: Pool 1's 2nd Finish (Seed 6) is vacant. Cut 6 in 8 slots.
+    const base = stageOf(12, 3, 2);
+    const played = play(base, started(base));
+    const stage = { ...base, dqFromTournament: [6, 7, 12] };
+    const dq = applyRoundRobinDqFromTournament(stage, played);
+    if (dq.status !== "ok") throw new Error(dq.message);
+    const seeding = roundRobinBracketSeeding(stage, dq.matches)!;
+    expect(seeding.cut).toBe(6);
+    // 2nd Finishes by Seed: 4, 5, then the vacancy for Seed 6.
+    expect(seeding.vacant).toEqual([6]);
+    expect(seeding.order[5]).toBeNull();
+    expect(seeding.order.slice(0, 3)).toEqual([1, 2, 3]);
+    expect(seeding.order.filter((s) => s !== null).sort((a, b) => a! - b!)).toEqual([1, 2, 3, 4, 5]);
+    // Pools 2 and 3 are still spread across the halves.
+    const slot = slots(6);
+    const half = (seed: number) => slot.get(seeding.toBracketSeed.get(seed)!)! < 4;
+    expect(half(2)).not.toBe(half(5));
+    expect(half(3)).not.toBe(half(4));
+    for (const format of ["singleElimination", "doubleElimination"] as const) {
+      const projection = projectRoundRobinBracket(stage, dq.matches, bracketOf(format, 6));
+      expect(projection.bracket.winner).toBe(1);
+      const involved = projection.bracket.matches.flatMap((m) => [m.participantA, m.participantB]);
+      expect(involved).not.toContain(6);
+      expect(involved).not.toContain(undefined);
+    }
   });
 });
