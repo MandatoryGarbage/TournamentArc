@@ -422,7 +422,7 @@ describe("roundRobinBracketPlacements", () => {
     const placements = roundRobinBracketPlacements(stage, matches, bracketOf("singleElimination", 8), []);
     expect(placements.map((p) => p.placement)).toEqual([9, 9, 9, 9, 13, 13]);
     expect(placements.filter((p) => p.placement === 13).map((p) => p.seed)).toEqual(
-      [stage.pools[0]![3], stage.pools[1]![3]].sort((a, b) => a - b),
+      [stage.pools[0]![3]!, stage.pools[1]![3]!].sort((a, b) => a - b),
     );
   });
 
