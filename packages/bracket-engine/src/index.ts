@@ -51,3 +51,46 @@ export type {
   TournamentLayoutResult,
   TournamentMatch,
 } from "./stages";
+export {
+  LONG_POOL_SIZE,
+  MAX_POOL_SIZE,
+  MIN_POOL_SIZE,
+  matchCount,
+  poolSizes,
+  roundCount,
+  roundRobinRounds,
+  roundRobinSchedule,
+  snakePools,
+} from "./round-robin";
+export type { RoundRobinPosition, ScheduledMatch, ScheduledRound } from "./round-robin";
+export { DEFAULT_TIE_BREAKERS, poolStandings, validTieBreakers } from "./round-robin-standings";
+export type { ChosenTieBreaker, StandingsMatch, StandingsRow, TieBreaker } from "./round-robin-standings";
+export { checkRoundRobinStages } from "./round-robin-checks";
+export type {
+  EliminationStageDefinition,
+  RoundRobinStageDefinition,
+  RoundRobinTournamentInput,
+} from "./round-robin-checks";
+export {
+  applyRoundRobinDqFromTournament,
+  clearRoundRobinResults,
+  correctRoundRobinResult,
+  projectRoundRobin,
+  reportRoundRobinResult,
+  roundRobinCorrectionImpact,
+  roundRobinPlacements,
+  roundRobinProgress,
+  roundRobinStandings,
+  startRoundRobinStage,
+  wouldChangeFinish,
+} from "./round-robin-play";
+export type {
+  ProjectedRoundRobinMatch,
+  RoundRobinCorrectionImpact,
+  RoundRobinMatchState,
+  RoundRobinProblemCode,
+  RoundRobinProgress,
+  RoundRobinProgression,
+  RoundRobinProjection,
+  RoundRobinStage,
+} from "./round-robin-play";

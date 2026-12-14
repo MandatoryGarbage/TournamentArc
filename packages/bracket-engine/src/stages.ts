@@ -56,8 +56,20 @@ export type StageProblemCode =
   | "invalidOverride"
   | "overrideOutsideStage"
   | "duplicateOverride"
+  // Round robin (see round-robin-checks.ts)
+  | "roundRobinNotFirst"
+  | "roundRobinOnlyPools"
+  | "invalidPools"
+  | "roundRobinPoolTooSmall"
+  | "roundRobinPoolTooLarge"
+  | "invalidQualifiersPerPool"
+  | "poolNotLargerThanQualifiers"
+  | "cutTooSmall"
+  | "invalidTieBreakers"
+  | "mixedEliminationFormats"
   // Warnings
-  | "poolUnderTwiceQualifiers";
+  | "poolUnderTwiceQualifiers"
+  | "roundRobinPoolLong";
 
 /** Something wrong with the Stage definitions, for showing to an Admin. */
 export interface StageProblem {
