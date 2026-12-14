@@ -94,3 +94,17 @@ export type {
   RoundRobinProjection,
   RoundRobinStage,
 } from "./round-robin-play";
+export {
+  bracketDqFromTournament,
+  bracketSeeding,
+  projectRoundRobinBracket,
+  roundRobinBracketPlacements,
+  roundRobinBracketSeeding,
+  roundRobinQualifiers,
+} from "./round-robin-bracket";
+export type {
+  BracketSeeding,
+  QualifierSlot,
+  RoundRobinBracket,
+  RoundRobinBracketProjection,
+} from "./round-robin-bracket";
