@@ -161,7 +161,7 @@ The name a Participant appears under in one Tournament. The same Player can use 
 _Avoid_: Display name, tag, alias, handle
 
 **Player**:
-A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User. A User has at most one Player linked to them, created the first time they register for a Tournament or Event. A Player an Admin typed in is never linked to a User afterwards (claiming one is deferred).
+A real person who competes, the same Player across every Tournament they enter. An Admin can create one just by typing in a name, and it doesn't need to be linked to a User. A User has at most one Player linked to them, created the first time they register for a Tournament or Event. A Player an Admin typed in is never linked to a User afterwards (claiming one is deferred). An Admin can only pick Players an Admin typed in: a User's own Player is left out of Add Participant (search and server), and the User enters by registering. An Admin who adds by hand someone who also has an account creates a separate Player for them.
 _Avoid_: Entrant, gamer, user
 
 **User**:

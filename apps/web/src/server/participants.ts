@@ -54,8 +54,13 @@ export async function addParticipant(
 
     let playerId: string;
     if ("playerId" in player) {
-      const existing = await tx.player.findUnique({ where: { id: player.playerId }, select: { id: true } });
-      if (!existing) throw new NotFoundError("Player", player.playerId);
+      const existing = await tx.player.findUnique({
+        where: { id: player.playerId },
+        select: { id: true, userId: true },
+      });
+      // A Player linked to a User can only enter by the User registering. Refuse it like one that
+      // doesn't exist, so its id can't be guessed or replayed.
+      if (!existing || existing.userId !== null) throw new NotFoundError("Player", player.playerId);
       const entered = await tx.participant.findUnique({
         where: { tournamentId_playerId: { tournamentId, playerId: existing.id } },
         select: { id: true },
