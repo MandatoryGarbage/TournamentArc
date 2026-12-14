@@ -1,24 +1,23 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithTheme } from "@/test/render";
-import type { TakeDownLookup } from "@/server/take-down-lookup";
+import type { TakeDownLookup, TakeDownMatch } from "@/server/take-down-lookup";
 import { TakeDownPage, type TakeDownPageActions } from "./take-down-page";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const ok = <T,>(value: T) => ({ ok: true as const, value });
-const tournament = (id: string, name: string) =>
-  ({
-    type: "tournament",
-    id,
-    name,
-    title: "Tekken 8",
-    published: false,
-    status: "DRAFT",
-    event: null,
-    admins: [{ id: "u1", name: "Ada" }],
-    path: "/t/weekly",
-  }) as const;
+const tournament = (id: string, name: string): TakeDownMatch => ({
+  type: "tournament",
+  id,
+  name,
+  title: "Tekken 8",
+  published: false,
+  status: "DRAFT",
+  event: null,
+  admins: [{ id: "u1", name: "Ada" }],
+  path: "/t/weekly",
+});
 
 function setUp(lookup: TakeDownLookup) {
   const actions: TakeDownPageActions = {
