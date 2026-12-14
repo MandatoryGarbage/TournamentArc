@@ -11,13 +11,14 @@ import type { CorrectionPreviewMatch } from "@/server/correction-view";
 import { correctionPreviewAction, correctResultPanelAction } from "./correction-actions";
 import { ClearedMatches, CorrectionPreview } from "./correction-preview";
 import { isStale } from "./match-changed";
+import { type Outcome, outcomeOf } from "./outcome";
 
 type Corrected = CorrectResultInput["result"];
 
 interface Pending {
   result: Corrected;
-  /** What it turns the result into, in words. */
-  corrected: string;
+  /** What it turns the result into, winner first. */
+  next: Outcome;
   clears: CorrectionPreviewMatch[];
   /** The list differs from the one shown before: the server refused the earlier confirmation. */
   changed: boolean;
@@ -65,7 +66,16 @@ export function CorrectResult({
   const [problem, setProblem] = useState<string | null>(null);
 
   const preview = useOperation(correctionPreviewAction);
-  const correct = useOperation(correctResultPanelAction, { onSaved: onCorrected });
+  const correct = useOperation(correctResultPanelAction, {
+    onSaved: ({ winnerChanged }) => {
+      // The preview is about a result that is no longer the current one: close the correction.
+      if (winnerChanged) {
+        setPending(null);
+        setOpen(false);
+      }
+      onCorrected();
+    },
+  });
   const busy = preview.saving || correct.saving;
 
   const { participantA: a, participantB: b, result } = match;
@@ -108,11 +118,12 @@ export function CorrectResult({
   }
 
   async function begin() {
+    correct.reset();
     setOpen(true);
     await lookUp();
   }
 
-  async function submit(corrected: Corrected, winnerId: string, words: string) {
+  async function submit(corrected: Corrected, winnerId: string) {
     setPending(null);
     correct.reset();
     if (winnerId === result!.winnerId) {
@@ -121,16 +132,13 @@ export function CorrectResult({
     }
     const found = await lookUp();
     if (!found || found.blockedBy.length > 0) return;
-    setPending({ result: corrected, corrected: words, clears: found.clears, changed: false });
+    const next = outcomeOf({ scoreA: null, scoreB: null, ...corrected, winnerId }, a, b);
+    setPending({ result: corrected, next, clears: found.clears, changed: false });
   }
 
   function submitScore({ scoreA, scoreB }: { scoreA: number; scoreB: number }) {
     const w = scoreA > scoreB ? a! : b!;
-    void submit(
-      { outcome: "PLAYED", scoreA, scoreB },
-      w.participantId,
-      `${w.entryName} winning ${scoreA}–${scoreB}`,
-    );
+    void submit({ outcome: "PLAYED", scoreA, scoreB }, w.participantId);
   }
 
   async function confirm() {
@@ -156,9 +164,14 @@ export function CorrectResult({
 
   if (!open) {
     return (
-      <Button type="button" variant="outline" className="h-12 w-full" onClick={() => void begin()}>
-        Correct result
-      </Button>
+      <div className="space-y-2">
+        {correct.state.status === "saved" && (
+          <SaveStatus state={correct.state} onRetry={correct.retry} savedLabel="Corrected" />
+        )}
+        <Button type="button" variant="outline" className="h-12 w-full" onClick={() => void begin()}>
+          Correct result
+        </Button>
+      </div>
     );
   }
 
@@ -181,7 +194,8 @@ export function CorrectResult({
 
       {pending ? (
         <CorrectionPreview
-          corrected={pending.corrected}
+          next={pending.next}
+          previous={outcomeOf(result, a, b)}
           clears={pending.clears}
           changed={pending.changed}
           saving={busy}
@@ -215,11 +229,7 @@ export function CorrectResult({
               className="h-12 w-full whitespace-normal text-destructive"
               disabled={busy}
               onClick={() =>
-                void submit(
-                  { outcome: "DQ", dqParticipantId: winner.participantId },
-                  other.participantId,
-                  `DQ of ${winner.entryName}, so ${other.entryName} wins,`,
-                )
+                void submit({ outcome: "DQ", dqParticipantId: winner.participantId }, other.participantId)
               }
             >
               DQ {winner.entryName} instead

@@ -223,7 +223,7 @@ export function QueueRow({
         <div className="space-y-3 border-t p-3">
           {changed && (
             <>
-              <MatchChangedNotice match={changed} reported={reported} />
+              <MatchChangedNotice match={changed} reported={reported} correcting={correcting !== null} />
               <Button
                 type="button"
                 variant="outline"

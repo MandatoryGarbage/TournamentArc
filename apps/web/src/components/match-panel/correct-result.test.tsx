@@ -85,7 +85,7 @@ forEachWidth("Correct result in the Match panel", () => {
       ...base,
       result: { outcome: "PLAYED", scoreA: 3, scoreB: 2 },
     });
-    expect(screen.queryByRole("alertdialog", { name: "Correction preview" })).toBeNull();
+    expect(screen.queryByRole("alertdialog", { name: "Bob wins" })).toBeNull();
     // The panel reloads to show the new result.
     expect(actions.load).toHaveBeenCalledTimes(2);
   });
@@ -98,18 +98,52 @@ forEachWidth("Correct result in the Match panel", () => {
     await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
 
-    const dialog = await screen.findByRole("alertdialog", { name: "Correction preview" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Bob wins" });
     expect(dialog).toHaveTextContent("Alice vs Cara");
     expect(dialog).toHaveTextContent("Bracket · Round 2");
     expect(dialog).toHaveTextContent("Alice 2–0 Cara, Alice wins");
+    // The new winner leads: it names the preview, which takes focus so it's announced first.
+    expect(dialog).toHaveFocus();
+    expect(dialog).toHaveAccessibleDescription(
+      /^3–1 over Alice Was: Alice won 3–1 This changes the winner\./,
+    );
+    expect(dialog.textContent).toMatch(/^New winnerBob wins3–1 over AliceWas: Alice won 3–1/);
     expect(actions.correct).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Confirm correction" }));
+    await user.click(screen.getByRole("button", { name: "Confirm: Bob wins" }));
     expect(actions.correct).toHaveBeenCalledWith({
       ...base,
       result: { outcome: "PLAYED", scoreA: 1, scoreB: 3 },
       confirmedClears: [{ matchId: "m9", version: 1 }],
     });
+  });
+
+  it("closes the preview once the winner change is saved", async () => {
+    actions.correct.mockResolvedValue({ ok: true, value: { winnerChanged: true } });
+    const { user } = renderPanel(completed());
+    await user.click(await screen.findByRole("button", { name: "Correct result" }));
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await tapGames(user, "Bob", 3);
+    await tapGames(user, "Alice", 1);
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm: Bob wins" }));
+
+    expect(await screen.findByText("Corrected")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Correct result" })).toBeVisible();
+  });
+
+  it("says so when a winner change clears nothing", async () => {
+    actions.preview.mockResolvedValue(preview([]));
+    const { user } = renderPanel(completed());
+    await user.click(await screen.findByRole("button", { name: "Correct result" }));
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await tapGames(user, "Bob", 3);
+    await tapGames(user, "Alice", 1);
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Bob wins" });
+    expect(dialog).toHaveTextContent("No later Match is cleared.");
+    expect(screen.getByRole("button", { name: "Confirm: Bob wins" })).toBeVisible();
   });
 
   it("cancels a winner change without saving", async () => {
@@ -119,7 +153,7 @@ forEachWidth("Correct result in the Match panel", () => {
     await tapGames(user, "Bob", 3);
     await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
-    await screen.findByRole("alertdialog", { name: "Correction preview" });
+    await screen.findByRole("alertdialog", { name: "Bob wins" });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(actions.correct).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -136,19 +170,19 @@ forEachWidth("Correct result in the Match panel", () => {
     await tapGames(user, "Bob", 3);
     await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
-    await screen.findByRole("alertdialog", { name: "Correction preview" });
+    await screen.findByRole("alertdialog", { name: "Bob wins" });
 
     actions.preview.mockResolvedValue(preview([cleared("m9"), { ...cleared("m10"), title: "Dan vs Eve" }]));
-    await user.click(screen.getByRole("button", { name: "Confirm correction" }));
+    await user.click(screen.getByRole("button", { name: "Confirm: Bob wins" }));
 
-    const dialog = await screen.findByRole("alertdialog", { name: "Correction preview" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Bob wins" });
     expect(await screen.findByText(/The list changed/)).toBeVisible();
     expect(dialog).toHaveTextContent("Dan vs Eve");
     expect(actions.correct).toHaveBeenCalledOnce();
 
     // Confirming again sends the new list.
     actions.correct.mockResolvedValue({ ok: true, value: { winnerChanged: true } });
-    await user.click(screen.getByRole("button", { name: "Confirm correction" }));
+    await user.click(screen.getByRole("button", { name: "Confirm: Bob wins" }));
     expect(actions.correct).toHaveBeenLastCalledWith(
       expect.objectContaining({
         confirmedClears: [
@@ -172,7 +206,7 @@ forEachWidth("Correct result in the Match panel", () => {
     await tapGames(user, "Alice", 1);
     await user.click(screen.getByRole("button", { name: "Save correction" }));
     expect(actions.correct).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alertdialog", { name: "Correction preview" })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
 
     // A Score-only correction is.
     // One tap: Bob's First To falls back to 0, since only one side can win.
@@ -197,7 +231,7 @@ forEachWidth("Correct result in the Match panel", () => {
       await tapGames(user, "Bob", 3);
       await tapGames(user, "Alice", 2);
       await user.click(screen.getByRole("button", { name: "Save as played result" }));
-      await user.click(await screen.findByRole("button", { name: "Confirm correction" }));
+      await user.click(await screen.findByRole("button", { name: "Confirm: Bob wins" }));
       expect(actions.correct).toHaveBeenCalledWith(
         expect.objectContaining({ result: { outcome: "PLAYED", scoreA: 2, scoreB: 3 } }),
       );
@@ -221,7 +255,11 @@ forEachWidth("Correct result in the Match panel", () => {
       await user.click(await screen.findByRole("button", { name: "Correct result" }));
       await user.click(await screen.findByRole("button", { name: "DQ Alice instead" }));
       expect(actions.correct).not.toHaveBeenCalled();
-      await user.click(await screen.findByRole("button", { name: "Confirm correction" }));
+      // The winner and who is DQ'd, then what it was before.
+      const dialog = await screen.findByRole("alertdialog", { name: "Bob wins" });
+      expect(dialog).toHaveTextContent("Alice is DQ'd");
+      expect(dialog).toHaveTextContent("Was: Alice won (Bob DQ'd)");
+      await user.click(await screen.findByRole("button", { name: "Confirm: Bob wins" }));
       expect(actions.correct).toHaveBeenCalledWith(
         expect.objectContaining({ result: { outcome: "DQ", dqParticipantId: "a" } }),
       );

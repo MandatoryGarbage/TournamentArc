@@ -4,24 +4,11 @@ import type { MatchPanelMatch } from "@tournamentarc/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OperationFailure } from "@/lib/operations/result";
 import { loadMatchPanelAction } from "./actions";
+import { outcomeOf, WinnerBlock } from "./outcome";
 
 /** True for a StaleMatchVersionError: someone else changed the Match since this screen read it. */
 export function isStale(error: OperationFailure): boolean {
   return error.kind === "StaleMatchVersionError";
-}
-
-/** "2–0 to Alice", or "Bob DQ'd, Alice wins": a Completed Match's result in words, winner first. */
-export function resultSummary(match: MatchPanelMatch): string {
-  const { participantA: a, participantB: b, result } = match;
-  if (!result) return "";
-  const winnerIsA = result.winnerId === a?.participantId;
-  const winner = (winnerIsA ? a : b)?.entryName ?? "the winner";
-  if (result.outcome === "DQ") {
-    const dqd = (result.dqParticipantId === a?.participantId ? a : b)?.entryName ?? "A Participant";
-    return `${dqd} DQ'd, ${winner} wins`;
-  }
-  const [won, lost] = winnerIsA ? [result.scoreA, result.scoreB] : [result.scoreB, result.scoreA];
-  return `${won}–${lost} to ${winner}`;
 }
 
 /**
@@ -73,21 +60,38 @@ export function useFreshMatch({
 }
 
 /**
- * The notice for a Match that changed while it was open. A Match someone else reported says what
- * the result is; any other change just says so. Carries no action itself: the screen shows
+ * The notice for a Match that changed while it was open. A Match someone else reported shows who
+ * won, as clearly as the correction preview does; any other change just says so, with the winner if
+ * it has one. While the Organizer is `correcting` it, it shrinks to a line, so the new winner in the
+ * correction preview is the only big one. Carries no action itself: the screen shows
  * "Correct instead?" and Cancel beside it.
  */
-export function MatchChangedNotice({ match, reported }: { match: MatchPanelMatch; reported: boolean }) {
+export function MatchChangedNotice({
+  match,
+  reported,
+  correcting = false,
+}: {
+  match: MatchPanelMatch;
+  reported: boolean;
+  correcting?: boolean;
+}) {
+  const outcome = match.result && outcomeOf(match.result, match.participantA, match.participantB);
+  const title = reported
+    ? "This Match was just reported"
+    : "This Match was just updated by another Organizer";
   return (
-    <div role="status" className="space-y-1 rounded-md border border-primary/50 bg-primary/5 p-3 text-sm">
-      {reported ? (
-        <p>
-          <strong>This Match was just reported:</strong> {resultSummary(match)}.
-        </p>
+    <div role="status" className="space-y-2 rounded-md border border-primary/50 bg-primary/5 p-3 text-sm">
+      {outcome && !correcting ? (
+        <WinnerBlock label={title} outcome={outcome} />
       ) : (
-        <p>
-          <strong>This Match was just updated</strong> by another Organizer.
-          {match.result && <> Now: {resultSummary(match)}.</>}
+        <p className="wrap-anywhere">
+          <strong>{title}.</strong>
+          {outcome && (
+            <>
+              {" "}
+              Current result: {outcome.winner} won {outcome.dq ? `(${outcome.loser} DQ'd)` : outcome.score}.
+            </>
+          )}
         </p>
       )}
       {reported && (

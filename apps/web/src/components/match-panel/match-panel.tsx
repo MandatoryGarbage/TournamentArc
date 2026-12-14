@@ -379,7 +379,7 @@ function MatchDetails({
     <>
       <PanelHeader>
         <PanelTitle
-          className="flex flex-wrap items-center gap-2 pr-8"
+          className="flex flex-wrap items-center gap-2 pr-8 wrap-anywhere"
           data-provisional={provisional ? "reported" : undefined}
         >
           {a?.entryName ?? "TBD"} vs {b?.entryName ?? "TBD"}
@@ -393,7 +393,7 @@ function MatchDetails({
       <PanelBody>
         {changed && (
           <div className="space-y-3">
-            <MatchChangedNotice match={changed} reported={reported} />
+            <MatchChangedNotice match={changed} reported={reported} correcting={correcting !== null} />
             <PanelActions>
               <Button type="button" variant="outline" className="h-12" onClick={() => void reload()}>
                 {reported ? "Cancel" : "Dismiss"}
@@ -412,7 +412,7 @@ function MatchDetails({
             This result is queued on this device until you&apos;re back online.
           </p>
         )}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm wrap-anywhere">
           <dt className="text-muted-foreground">Status</dt>
           {provisionalReady ? (
             <dd data-provisional="ready" className="provisional-surface w-fit rounded-md border px-1.5">

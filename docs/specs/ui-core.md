@@ -184,7 +184,7 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 ### 6.5 Corrections
 
 - **The winner stays the same:** saved straight away, with no preview.
-- **The winner changes:** the **correction preview** lists every Match that will be cleared, with its current result. The Organizer confirms or cancels.
+- **The winner changes:** the **correction preview** lists every Match that will be cleared, with its current result. The Organizer confirms or cancels. The preview leads with the new winner in large type, shows what the result was before, and names the winner on the Confirm button.
 - **If the list changed** between the preview and the confirm (`WinnerChangeNotConfirmedError`), the preview is shown again with the new list.
 - **A later Stage has already started:** the winner can't be changed, and the panel says why. A Score-only correction is still allowed.
 - **Undoing a DQ in a Match** is a correction: the Organizer turns it into a played result or DQs the other Participant (core §4.4).
