@@ -88,8 +88,9 @@ export async function takeDownEvent(
  * A site admin takes down an Image (ADR-0006, Cleanup and moderation): it's marked removed at once, so
  * `/img/<id>/<size>` is a 404 from the next request. Anyone else gets a RuleViolationError
  * (NOT_SITE_ADMIN). An Image that doesn't exist, or is already removed or taken down, is NotFoundError.
- * Whatever uses the Image (an avatar, a banner, a description) isn't changed: it just shows nothing
- * there. The bucket objects are deleted by the purge job 7 days later.
+ * A banner, logo or description that uses the Image isn't changed: it just shows nothing there. A User
+ * whose avatar it was goes back to their Discord one. The bucket objects are deleted by the purge job 7
+ * days later.
  */
 export async function takeDownImage(
   db: Db,
@@ -101,9 +102,12 @@ export async function takeDownImage(
   const { imageId } = parseInput(takeDownImageInput, input);
 
   // Only a row that isn't removed yet, so taking down an Image removed earlier doesn't change when it's purged.
-  const { count } = await db.image.updateMany({
-    where: { id: imageId, removedAt: null },
-    data: { removedAt: new Date(), takenDownById: actingUserId },
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.image.updateMany({
+      where: { id: imageId, removedAt: null },
+      data: { removedAt: new Date(), takenDownById: actingUserId },
+    });
+    if (count === 0) throw new NotFoundError("Image", imageId);
+    await tx.user.updateMany({ where: { avatarImageId: imageId }, data: { avatarImageId: null } });
   });
-  if (count === 0) throw new NotFoundError("Image", imageId);
 }

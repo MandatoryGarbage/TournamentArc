@@ -1,7 +1,6 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { isTimeZone } from "@tournamentarc/shared";
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
@@ -38,6 +37,8 @@ export function TimeZoneSelect({
 }) {
   const zones = useZoneList();
   const options = zones ?? (value ? [value] : []);
+  // A saved zone can be a spelling this list doesn't have (`Asia/Kolkata` where it says `Asia/Calcutta`),
+  // and a select with no option for its value shows the first one instead.
   return (
     <select
       id={id}
@@ -47,7 +48,9 @@ export function TimeZoneSelect({
       onChange={(e) => onChange(e.target.value)}
     >
       {value === "" && <option value="">Choose a time zone</option>}
-      {value !== "" && !isTimeZone(value) && <option value={value}>{value}</option>}
+      {value !== "" && !options.includes(value) && (
+        <option value={value}>{value.replaceAll("_", " ")}</option>
+      )}
       {options.map((zone) => (
         <option key={zone} value={zone}>
           {zone.replaceAll("_", " ")}

@@ -334,6 +334,17 @@ describe("takeDownImage", () => {
     expect(row.takenDownById).toBe(admin.id);
   });
 
+  it("puts a User whose avatar it was back to their Discord one", async () => {
+    const image = await anImage();
+    const userId = image.uploadedById!;
+    await db.user.update({ where: { id: userId }, data: { avatarImageId: image.id } });
+    const admin = await createUser("Site admin");
+
+    await takeDownImage(db, admin.id, { imageId: image.id }, [await discordIdOf(admin.id)]);
+
+    expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).avatarImageId).toBeNull();
+  });
+
   it("is for site admins only, whatever the input", async () => {
     const image = await anImage();
     const user = await createUser();

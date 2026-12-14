@@ -83,9 +83,9 @@ export function parseDescriptionImageSrc(src: string): { id: string; size: strin
   return size in IMAGE_SIZES.DESCRIPTION ? { id, size } : null;
 }
 
-// Where a `/img/<id>/<size>` address starts in Markdown: after `(`, `<`, whitespace or the start, so
+// Where a `/img/<id>/<size>` address starts in Markdown: after `(`, `<`, `]:`, whitespace or the start, so
 // the path of some other site (`https://example.com/img/a/md`) isn't one of ours.
-const IMAGE_REFERENCE = /(?<=^|[(<\s])\/img\/([A-Za-z0-9_-]{1,64})\/([a-z]{1,16})(?![\w/-])/g;
+const IMAGE_REFERENCE = /(?<=^|[(<\s]|\]:)\/img\/([A-Za-z0-9_-]{1,64})\/([a-z]{1,16})(?![\w/-])/g;
 
 /**
  * The description images a Markdown text refers to, in order, repeats included. A plain search for

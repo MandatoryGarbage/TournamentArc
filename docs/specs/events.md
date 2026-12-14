@@ -89,7 +89,7 @@ A Tournament can have a start date and time (UI core §5.1). Inside an Event:
 
 - **The Event has the time zone.** A Tournament in an Event stores no zone of its own: its start is a UTC instant, shown in the Event's zone.
 - **It must start within the Event's dates**, a day from the start date to the end date (or the start date alone), counted in the Event's zone. Setting one is refused with the dates in the message, and while the Event has no time zone it can't be scheduled at all.
-- **Changing the Event's dates or time zone is refused** if a scheduled Tournament (not deleted) would then start outside its dates, and the message names those Tournaments. Reschedule or clear them first.
+- **Changing the Event's dates or time zone is refused** if a scheduled Draft Tournament (not deleted) would then start outside its dates, and the message names those Tournaments. Reschedule or clear them first. Started and Completed Tournaments don't count, because their start can't be changed any more.
 - The Event page's Tournament card shows the start while the Tournament is in Draft (§6.2).
 
 ## 3. Staff

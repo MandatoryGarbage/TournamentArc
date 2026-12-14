@@ -51,8 +51,10 @@ describe("descriptionImageReferences", () => {
       "![c][1]",
       "[1]: /img/three/md",
       "![d](https://example.com/img/four/md)",
+      "![e][2]",
+      "[2]:/img/five/md",
     ].join("\n");
-    expect(descriptionImageReferences(text).map((r) => r.id)).toEqual(["one", "two", "three"]);
+    expect(descriptionImageReferences(text).map((r) => r.id)).toEqual(["one", "two", "three", "five"]);
   });
 });
 

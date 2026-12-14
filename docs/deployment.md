@@ -6,14 +6,15 @@ covered yet.
 
 ## What exists
 
-Railway project `tournamentarc`, environment `staging`, four services:
+Railway project `tournamentarc`, environment `staging`, these services, and one Storage Bucket, `images` (see "Image storage and the purge job"):
 
-| Service  | Source                                                          | Notes                                      |
-| -------- | --------------------------------------------------------------- | ------------------------------------------ |
-| web      | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | pre-deploy migration, health `/api/health` |
-| realtime | `apps/realtime/Dockerfile`, built by Railway from GitHub `main` | health `/health`                           |
-| Postgres | Railway template (postgres-ssl:18)                              | volume, private network only               |
-| Redis    | Railway template (redis:8.2)                                    | volume, private network only               |
+| Service      | Source                                                          | Notes                                      |
+| ------------ | --------------------------------------------------------------- | ------------------------------------------ |
+| web          | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | pre-deploy migration, health `/api/health` |
+| purge-images | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | cron, daily at 03:17 UTC                   |
+| realtime     | `apps/realtime/Dockerfile`, built by Railway from GitHub `main` | health `/health`                           |
+| Postgres     | Railway template (postgres-ssl:18)                              | volume, private network only               |
+| Redis        | Railway template (redis:8.2)                                    | volume, private network only               |
 
 The build context is the repo root for both Dockerfiles.
 
@@ -161,10 +162,11 @@ An outside monitor catches what Railway's own health checks can't (the whole pro
 domain or certificate). Use any service that checks HTTP from outside and alerts by email or Discord
 (UptimeRobot, Better Stack and Uptime Kuma all work). Create two monitors per environment:
 
-| Monitor  | URL                                | Interval | Expect                   |
-| -------- | ---------------------------------- | -------- | ------------------------ |
-| web      | `https://<web domain>/api/health`  | 1 minute | HTTP 200 (`{"ok":true}`) |
-| realtime | `https://<realtime domain>/health` | 1 minute | HTTP 200 (`{"ok":true}`) |
+| Monitor      | URL                                                        | Interval                 | Expect                   |
+| ------------ | ---------------------------------------------------------- | ------------------------ | ------------------------ |
+| web          | `https://<web domain>/api/health`                          | 1 minute                 | HTTP 200 (`{"ok":true}`) |
+| purge-images | `apps/web/Dockerfile`, built by Railway from GitHub `main` | cron, daily at 03:17 UTC |
+| realtime     | `https://<realtime domain>/health`                         | 1 minute                 | HTTP 200 (`{"ok":true}`) |
 
 Both return 503 when their database (Postgres for web, Redis for realtime) is unreachable, so a plain
 HTTP-status check is enough. Alert after two failed checks in a row to avoid noise from a redeploy, and
@@ -274,11 +276,9 @@ address gets it without being asked).
 2. In the Railway dashboard check that `web` has `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and
    `REGION` (they show as references to the bucket).
 3. On staging the apply gives `purge-images` the same GitHub source as `web`; it builds from
-   `apps/web/Dockerfile`. In production set its source to the same GHCR image by SHA as `web`, which `promote.yml`
-   has to move together with `web`.
-4. After the next deploy of `web`, check an upload end to end: upload an avatar once the avatar feature (#236)
-   ships, or until then run the checks under "Checking a deploy" with `curl -I https://<host>/img/<id>/<size>`
-   on an Image created by hand.
+   `apps/web/Dockerfile`. In production set its source to the same GHCR image by SHA as `web`, and move it by hand
+   together with `web`: `promote.yml` only moves `web` and `realtime`.
+4. After the next deploy of `web`, check an upload end to end: upload an avatar and open it.
 
 ### The purge job
 

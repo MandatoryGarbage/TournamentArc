@@ -32,6 +32,12 @@ export function hasGlyph(codePoint: number): boolean {
 // they are noise, so they're dropped rather than turned into "?".
 const INVISIBLE = /[\u200b-\u200f\u2060\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
 
+// The renderer downloads a picture for anything Unicode counts as an emoji, even when the fonts have the
+// character (‼, ©). A render must not use the network, so none of those are drawn. Digits, # and * count
+// too, but only as part of a keycap, so they stay. The legal marks are dropped rather than turned into "?".
+const EMOJI = /(?![#*0-9])\p{Emoji}/u;
+const MARKS = /[©®™]/g;
+
 /**
  * `text` with every character the fonts can't draw (an emoji, Hangul, Arabic...) replaced by "?",
  * and runs of them collapsed to one, so the card never shows an empty box.
@@ -39,8 +45,8 @@ const INVISIBLE = /[\u200b-\u200f\u2060\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
 export function renderable(text: string): string {
   let out = "";
   let lastWasGap = false;
-  for (const char of text.replace(INVISIBLE, "").normalize("NFC")) {
-    const ok = hasGlyph(char.codePointAt(0)!) && !/[\p{Cc}\p{Cf}]/u.test(char);
+  for (const char of text.replace(INVISIBLE, "").replace(MARKS, "").normalize("NFC")) {
+    const ok = hasGlyph(char.codePointAt(0)!) && !/[\p{Cc}\p{Cf}]/u.test(char) && !EMOJI.test(char);
     if (ok) {
       out += char;
       lastWasGap = false;

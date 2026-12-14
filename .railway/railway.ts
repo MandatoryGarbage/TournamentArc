@@ -93,6 +93,13 @@ export default defineRailway((ctx) => {
       DISCORD_CLIENT_ID: preserve(),
       DISCORD_CLIENT_SECRET: preserve(),
       BETA_ALLOWED_DISCORD_IDS: preserve(),
+      // Optional ones, listed so an apply doesn't delete them.
+      SITE_ADMIN_DISCORD_IDS: preserve(),
+      CREATION_LIMIT_PER_DAY: preserve(),
+      IMAGE_UPLOAD_LIMIT_PER_DAY: preserve(),
+      BETA_NOINDEX: preserve(),
+      SENTRY_DSN: preserve(),
+      SENTRY_ENVIRONMENT: preserve(),
     },
   });
 
@@ -122,6 +129,8 @@ export default defineRailway((ctx) => {
       RAILWAY_DOCKERFILE_PATH: "apps/realtime/Dockerfile",
       REDIS_URL: Redis.env.REDIS_URL,
       WEB_ORIGIN: `https://${webHost}`,
+      SENTRY_DSN: preserve(),
+      SENTRY_ENVIRONMENT: preserve(),
     },
   });
 

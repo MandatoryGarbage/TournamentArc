@@ -77,8 +77,9 @@ export async function startColumns(
 }
 
 /**
- * Refuses an Event's new dates or time zone if a scheduled Tournament in it would start outside its
- * dates, naming those Tournaments (RuleViolationError OUTSIDE_EVENT_DATES).
+ * Refuses an Event's new dates or time zone if a scheduled Draft Tournament in it would start outside its
+ * dates, naming those Tournaments (RuleViolationError OUTSIDE_EVENT_DATES). Started and Completed ones
+ * don't count: their start can no longer be changed, so they would block the edit for good.
  */
 export async function requireScheduledTournamentsWithin(
   tx: Tx,
@@ -87,7 +88,7 @@ export async function requireScheduledTournamentsWithin(
 ): Promise<void> {
   if (!event.timeZone) return;
   const scheduled = await tx.tournament.findMany({
-    where: { eventId, deletedAt: null, startsAt: { not: null } },
+    where: { eventId, deletedAt: null, status: "DRAFT", startsAt: { not: null } },
     select: { name: true, startsAt: true },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
   });

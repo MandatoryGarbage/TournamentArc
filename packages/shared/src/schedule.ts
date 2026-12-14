@@ -4,11 +4,23 @@ import { z } from "zod";
 // is stored as a UTC instant plus the venue's IANA time zone, and entered as the wall-clock time at the
 // venue (`YYYY-MM-DDTHH:mm`), which is what `<input type="datetime-local">` gives and takes.
 
-const supportedZones = new Set<string>(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+// `Area/Location`, so UTC offsets and abbreviations such as `EST` aren't taken.
+const ZONE_NAME = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/;
 
-/** Whether `zone` is an IANA time zone name we accept: the ones the runtime supports, and UTC. */
+/**
+ * Whether `zone` is an IANA time zone name we accept: UTC, or any the runtime can format in. That's more
+ * than `Intl.supportedValuesOf` lists: browsers differ on which spelling they report (`Asia/Kolkata` or
+ * `Asia/Calcutta`), and both have to be taken.
+ */
 export function isTimeZone(zone: string): boolean {
-  return supportedZones.has(zone);
+  if (zone === "UTC") return true;
+  if (!ZONE_NAME.test(zone)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** An IANA time zone name such as `America/New_York`. */
@@ -71,15 +83,14 @@ const asUtc = (local: string): number =>
  */
 export function zonedTimeToInstant(local: string, zone: string): Date {
   const wanted = asUtc(local);
-  let instant = wanted - (wallClock(wanted, zone) - wanted);
-  // The offset can differ at the instant we landed on (a DST change nearby): look again.
-  instant = wanted - (wallClock(instant, zone) - instant);
-  if (wallClock(instant, zone) !== wanted) {
-    // The time falls in the gap when the clocks go forward: use the offset from before the change.
-    const before = instant - 24 * 60 * 60 * 1000;
-    instant = wanted - (wallClock(before, zone) - before);
-  }
-  return new Date(instant);
+  // The offsets a day either side: they differ only when the clocks change nearby.
+  const day = 24 * 60 * 60 * 1000;
+  const offset = (instant: number) => wallClock(instant, zone) - instant;
+  const before = wanted - offset(wanted - day);
+  const after = wanted - offset(wanted + day);
+  const matches = [before, after].filter((instant) => wallClock(instant, zone) === wanted);
+  // No match means the time falls in the gap when the clocks go forward: use the offset from before.
+  return new Date(matches.length > 0 ? Math.min(...matches) : before);
 }
 
 /** An instant as the wall-clock time `YYYY-MM-DDTHH:mm` in `zone`. */
