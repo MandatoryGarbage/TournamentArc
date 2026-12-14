@@ -1,4 +1,4 @@
-import type { EventStaffRole, Format, TournamentStatus } from "@tournamentarc/db";
+import type { EventStaffRole, TournamentStatus } from "@tournamentarc/db";
 import {
   eventPageInput,
   eventStatus,
@@ -6,6 +6,7 @@ import {
   type EventPageInput,
   type Schedule,
   type EventStatus,
+  type TournamentFormat,
 } from "@tournamentarc/shared";
 import { liveImageId } from "./event-images";
 import { loadDescriptionImages } from "./description-images";
@@ -28,7 +29,7 @@ export interface EventPageTournament {
   /** Its URL is `/e/{event}/{slug}`. */
   slug: string;
   title: string;
-  format: Format;
+  format: TournamentFormat;
   status: TournamentStatus;
   participantCount: number;
   /** When it's scheduled to start, in the Event's time zone, while it's still in Draft. `null` otherwise. */

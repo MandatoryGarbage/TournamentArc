@@ -1,13 +1,17 @@
 import { bracketSize, type StageCheck } from "@tournamentarc/bracket-engine";
 import { Prisma, type Tournament } from "@tournamentarc/db";
 import {
+  bracketFormatOf,
   createTournamentInput,
+  hasRoundRobin,
+  keepsStages,
   deleteTournamentInput,
   editTournamentSettingsInput,
   publishTournamentInput,
   unpublishTournamentInput,
   withoutBlankNames,
   type CreateTournamentInput,
+  type TournamentFormat,
   type DeleteTournamentInput,
   type EditTournamentSettingsInput,
   type PublishTournamentInput,
@@ -21,9 +25,9 @@ import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./l
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
 import { NO_START, startColumns } from "./schedule";
-import { checkFormatChange } from "./stage-checks";
-import { DEFAULT_STAGE_NAME, DEFAULT_STAGE_SLUG } from "./stages";
-import { bracketFormat } from "./tournament-format";
+import { checkFormatChange, runStageChecks } from "./stage-checks";
+import { defaultStages } from "./stages";
+import { tournamentFormat } from "./tournament-format";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -71,24 +75,20 @@ export async function createTournament(
           name,
           slug: slug ?? (await suggestTournamentSlug(tx, name, undefined, eventId ?? null)),
           titleId,
-          format,
+          // Only written, in step with the Stages: nothing reads it (see tournament-format.ts).
+          format: bracketFormatOf(format) ?? "ROUND_ROBIN",
           grandFinalsReset,
           description: description || null,
           ...start,
           checkInEnabled: checkInEnabled ?? eventDefault,
           createdById: actingUserId,
-          // The default Stage runs the whole Bracket: one Pool, no Cut.
+          // The default Stage runs the whole Bracket: one Pool, no Cut. A round robin Format starts with
+          // its Pools Stage (and, in shape 2, a Bracket Stage after it): round-robin spec §3.1.
           stages: {
-            create: {
-              position: 1,
-              name: DEFAULT_STAGE_NAME,
-              slug: DEFAULT_STAGE_SLUG,
-              format,
-              cut: null,
-              poolCount: 1,
-              defaultFirstTo: title.defaultFirstTo,
+            create: defaultStages(format, title.defaultFirstTo).map((stage) => ({
+              ...stage,
               pools: { create: { number: 1 } },
-            },
+            })),
           },
           ...(eventId ? { eventId } : { roles: { create: { userId: actingUserId, role: "ADMIN" } } }),
         },
@@ -115,7 +115,9 @@ export interface EditTournamentSettingsResult {
  * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
  * SlugTakenError. A Format change is rejected with
  * StagesBlockedError if it would block the defined Stages, for example a Double Elimination Cut
- * of Top 48 under Single Elimination.
+ * of Top 48 under Single Elimination. A change to or from a round robin Format (or between round
+ * robin-only and a round robin Bracket) rebuilds the Stages as that Format's defaults, replacing any
+ * the Admin set (round-robin spec §3.1): the settings screen confirms that first when they were edited.
  */
 export async function editTournamentSettings(
   db: Db,
@@ -141,14 +143,12 @@ export async function editTournamentSettings(
         where: { id: tournamentId },
         select: { slug: true, published: true, eventId: true, titleId: true },
       });
-      const format = bracketFormat(
-        await tx.stage.findMany({
-          where: { tournamentId },
-          orderBy: { position: "asc" },
-          select: { format: true },
-        }),
-      );
-      if (!format) throw new Error(`Tournament ${tournamentId} has no elimination Stages`);
+      const currentStages = await tx.stage.findMany({
+        where: { tournamentId },
+        orderBy: { position: "asc" },
+        select: { format: true },
+      });
+      const format = tournamentFormat(currentStages);
       if (settings.slug !== undefined && settings.slug !== current.slug) {
         if (current.published) {
           throw new RuleViolationError(
@@ -158,17 +158,31 @@ export async function editTournamentSettings(
         }
         await requireFreeSlug(tx, settings.slug, current.eventId, tournamentId);
       }
-      const stageCheck =
-        settings.format && settings.format !== format
-          ? await checkFormatChange(tx, tournamentId, settings.format)
-          : null;
+      // A Format change keeps the Stages when only the Bracket's Format changes (Single ↔ Double
+      // Elimination, with or without a round robin Stage before it), and rebuilds them otherwise: the
+      // Stages of a round robin Format are different Stages (round-robin spec §3.1).
+      const changing = settings.format !== undefined && settings.format !== format;
+      const rebuilding =
+        changing &&
+        (hasRoundRobin(settings.format!) || hasRoundRobin(format)) &&
+        !keepsStages(format, settings.format!);
+      const bracket = settings.format ? bracketFormatOf(settings.format) : bracketFormatOf(format);
+      let stageCheck: StageCheck | null = null;
+      if (changing && !rebuilding) {
+        stageCheck = await checkFormatChange(tx, tournamentId, bracket!);
+      }
 
-      const data: Prisma.TournamentUpdateInput = { ...settings };
+      const { format: _format, ...otherSettings } = settings;
+      const data: Prisma.TournamentUpdateInput = { ...otherSettings };
+      if (settings.format) data.format = bracketFormatOf(settings.format) ?? "ROUND_ROBIN";
       if (description !== undefined) data.description = description || null;
       if (schedule !== undefined) {
         Object.assign(data, schedule === null ? NO_START : await startColumns(tx, current.eventId, schedule));
       }
-      if (roundNames !== undefined) {
+      if (roundNames !== undefined && bracket === null) {
+        // A round robin-only Tournament has no Bracket to name the Rounds of.
+        data.roundNames = Prisma.DbNull;
+      } else if (roundNames !== undefined) {
         // Tied to the Format and Bracket size they were written for: see activeRoundNames.
         const names = withoutBlankNames(roundNames);
         const participants = await tx.participant.count({ where: { tournamentId } });
@@ -176,20 +190,24 @@ export async function editTournamentSettings(
           Object.keys(names).length === 0
             ? Prisma.DbNull
             : {
-                format:
-                  (settings.format ?? format) === "SINGLE_ELIMINATION"
-                    ? "singleElimination"
-                    : "doubleElimination",
+                format: bracket === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
                 size: bracketSize(Math.max(2, participants)),
                 names,
               };
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
       // The Format lives on the Stages: `Tournament.format` is only kept in step with them (written above).
-      if (settings.format) {
+      if (rebuilding) {
+        const defaultFirstTo = (newTitle ?? (await requireTitle(tx, current.titleId))).defaultFirstTo;
+        await tx.stage.deleteMany({ where: { tournamentId } });
+        for (const stage of defaultStages(settings.format!, defaultFirstTo)) {
+          await tx.stage.create({ data: { ...stage, tournamentId, pools: { create: { number: 1 } } } });
+        }
+        stageCheck = await runStageChecks(tx, tournamentId);
+      } else if (settings.format && bracket) {
         await tx.stage.updateMany({
           where: { tournamentId, format: { not: "ROUND_ROBIN" } },
-          data: { format: settings.format },
+          data: { format: bracket },
         });
       }
       if (newTitle && newTitle.id !== current.titleId) {

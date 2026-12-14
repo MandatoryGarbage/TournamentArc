@@ -1,5 +1,6 @@
 import { tournamentPlacements, tournamentProgress, type MatchState } from "@tournamentarc/bracket-engine";
-import type { Format, Placement } from "@tournamentarc/db";
+import type { Placement } from "@tournamentarc/db";
+import type { TournamentFormat } from "@tournamentarc/shared";
 import {
   playerPlacementsInput,
   tournamentPlacementsInput,
@@ -102,7 +103,7 @@ export interface PlayerPlacement {
   tournamentName: string;
   titleId: string;
   titleName: string;
-  format: Format;
+  format: TournamentFormat;
   /** How many Participants the Tournament had, so a Placement can be read against its size. */
   participantCount: number;
   participantId: string;

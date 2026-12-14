@@ -1,10 +1,4 @@
-import {
-  bracketSize,
-  checkStages,
-  roundKey,
-  roundName,
-  type StageProblem,
-} from "@tournamentarc/bracket-engine";
+import { bracketSize, roundKey, roundName, type StageProblem } from "@tournamentarc/bracket-engine";
 import {
   inSequence,
   type EventStaffRole,
@@ -17,14 +11,18 @@ import {
   formatDateOnly,
   roundNamingThreshold,
   setupPageInput,
+  type StageFormat,
+  type TieBreakerChoice,
+  type TournamentFormat,
   type RoundNames,
   type Schedule,
   type SetupPageInput,
 } from "@tournamentarc/shared";
 import { lockTournament, parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
-import { storedStages, toEngineFormat } from "./stage-checks";
-import type { EliminationFormat } from "./tournament-format";
+import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
+import { roundRobinStartBlock } from "./start-round-robin";
+import { tournamentFormat, type EliminationFormat } from "./tournament-format";
 
 // The setup dashboard's read (ui-core spec §5.2): the Tournament's settings, its Participants, Stages
 // and Staff as stored, and the readiness checklist worked out from them.
@@ -44,10 +42,17 @@ export interface SetupStage {
   number: number;
   name: string;
   slug: string;
+  /** Round robin or the Bracket's Format (round-robin spec §2.1). */
+  format: StageFormat;
+  /** A round robin Stage's Cut is worked out: Pools × Qualifiers per Pool. */
   cut: number | null;
   poolCount: number;
   defaultFirstTo: number;
   firstToOverrides: { top: number; firstTo: number }[];
+  /** Round robin only, and only when a Bracket follows. */
+  qualifiersPerPool: number | null;
+  /** Round robin only: the Tie-breakers the Admin chose, in order. Seed is implied last. */
+  tieBreakers: TieBreakerChoice[];
 }
 
 export interface SetupParticipant {
@@ -85,6 +90,11 @@ export interface ReadinessChecklist {
   stagesValid: boolean;
   /** Every Participant has a Seed, and there's at least one. */
   seedsComplete: boolean;
+  /**
+   * Why Stage 1 can't be started even though the checks pass, or `null`. A round robin Stage with a Bracket
+   * after it can't start until the Bracket can be built from its Qualifiers (#272).
+   */
+  startBlock: string | null;
   /** Everything blocking is clear: Start Stage 1 may be offered. Warnings don't count. */
   ready: boolean;
 }
@@ -114,11 +124,13 @@ export interface SetupPage {
    * Editable while in Draft.
    */
   schedule: Schedule | null;
-  title: { titleId: string; name: string };
+  title: { titleId: string; name: string; defaultFirstTo: number };
   /** The fixed list of Titles, for the Settings picker. */
   titles: { titleId: string; name: string }[];
-  /** The Bracket's Format, read from its Stages. */
-  format: EliminationFormat;
+  /** The Tournament's Format (spec §2.1), read from its Stages. */
+  format: TournamentFormat;
+  /** The Bracket's Format, or `null` for a round robin-only Tournament. */
+  bracketFormat: EliminationFormat | null;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
   /** Custom Round names in force: cleared once the Format or Bracket size changes. */
@@ -212,23 +224,19 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
 
     const event = tournament.event && !tournament.event.deletedAt ? tournament.event : null;
     const participantCount = participants.length;
-    const engineFormat = toEngineFormat(stored.format);
+    const engineFormat = stored.format && toEngineFormat(stored.format);
     const size = bracketSize(Math.max(2, participantCount));
     const seededCount = participants.filter((p) => p.seed !== null).length;
-    const check =
-      stored.input.stages.length === 0
-        ? null
-        : checkStages({
-            seeds: stored.input.seeds,
-            stages: stored.input.stages,
-            format: toEngineFormat(stored.format),
-          });
+    const check = stored.definitions.length === 0 ? null : checkStored(stored);
+    const startBlock = stored.roundRobin ? roundRobinStartBlock(stored) : null;
     const blocked: StageProblem[] = check
       ? check.blocked
       : [{ code: "noStages", message: "Define at least one Stage" }];
     const stagesValid = check !== null && check.blocked.length === 0;
     const seedsComplete = participantCount > 0 && seededCount === participantCount;
     const hasEnoughParticipants = participantCount >= 2;
+    // Round robin Names its Rounds "Round 1"…: there are no Bracket Rounds to name by hand.
+    const bracketNaming = engineFormat && !stored.roundRobin ? engineFormat : null;
 
     return {
       tournamentId,
@@ -237,13 +245,20 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       description: tournament.description,
       eventSlug: tournament.event?.slug ?? null,
       schedule: scheduleOf({ ...tournament, event }),
-      title: { titleId: tournament.title.id, name: tournament.title.name },
+      title: {
+        titleId: tournament.title.id,
+        name: tournament.title.name,
+        defaultFirstTo: tournament.title.defaultFirstTo,
+      },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
-      format: stored.format,
+      format: tournamentFormat(stages),
+      bracketFormat: stored.format,
       grandFinalsReset: tournament.grandFinalsReset,
       nameRoundsFrom: tournament.nameRoundsFrom,
-      roundNames: activeRoundNames(tournament.roundNames, engineFormat, size),
-      rounds: setupRounds(engineFormat, size, tournament.nameRoundsFrom, tournament.grandFinalsReset),
+      roundNames: bracketNaming ? activeRoundNames(tournament.roundNames, bracketNaming, size) : {},
+      rounds: bracketNaming
+        ? setupRounds(bracketNaming, size, tournament.nameRoundsFrom, tournament.grandFinalsReset)
+        : [],
       status: tournament.status,
       published: tournament.published,
       checkIn: {
@@ -266,10 +281,13 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         number: i + 1,
         name: s.name,
         slug: s.slug,
+        format: s.format,
         cut: s.cut,
         poolCount: s.poolCount,
         defaultFirstTo: s.defaultFirstTo,
         firstToOverrides: s.firstToOverrides,
+        qualifiersPerPool: s.qualifiersPerPool,
+        tieBreakers: s.tieBreakers,
       })),
       staff: roles.map((r) => ({ userId: r.userId, name: r.user.name, role: r.role })),
       event: event && {
@@ -290,7 +308,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         hasEnoughParticipants,
         stagesValid,
         seedsComplete,
-        ready: hasEnoughParticipants && stagesValid && seedsComplete,
+        startBlock,
+        ready: hasEnoughParticipants && stagesValid && seedsComplete && startBlock === null,
       },
     };
   });

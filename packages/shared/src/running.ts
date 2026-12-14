@@ -127,7 +127,7 @@ export interface MatchQueueRow {
   /** 1…number of Pools in the Stage. */
   poolNumber: number;
   poolLabel: string | null;
-  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
   round: number;
   /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
   roundName: string;
@@ -182,7 +182,7 @@ export interface MatchPanelMatch {
   stageName: string;
   poolNumber: number;
   poolLabel: string | null;
-  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
   round: number;
   /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
   roundName: string;
@@ -242,7 +242,7 @@ export interface UndoPreviewMatch {
   stageName: string;
   poolLabel: string | null;
   poolNumber: number;
-  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
   round: number;
   /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
   roundName: string;

@@ -3,7 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
+  bracketFormatOf,
   DESCRIPTION_MAX_LENGTH,
+  FORMAT_NAMES,
+  hasRoundRobin,
+  keepsStages,
   ROUND_NAME_MAX_LENGTH,
   SLUG_MAX_LENGTH,
   withoutBlankNames,
@@ -23,6 +27,7 @@ import type { SetupPage } from "@/server/setup-page";
 import type { SaveSettingsInput } from "./actions";
 import type { SetupSectionProps } from "./section-props";
 import { SetupSection } from "./setup-section";
+import { stagesEdited } from "./stages/default-stages";
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
@@ -68,6 +73,12 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   const editable = setup.status === "DRAFT";
   const slugEditable = editable && !setup.published;
   const zone = useScheduleZone(draft.schedule);
+  // Changing the Format rebuilds the Stages unless only the Bracket's Format changes. Stages the Admin has
+  // set up themselves are only replaced once they say so (round-robin spec §3.1).
+  const rebuilds = draft.format !== saved.format && !keepsStages(saved.format, draft.format);
+  const needsConfirm = editable && rebuilds && stagesEdited(setup);
+  const [confirmedRebuild, setConfirmedRebuild] = useState(false);
+  const bracket = bracketFormatOf(draft.format);
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => {
@@ -91,12 +102,13 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   };
   // `schedule` is `undefined` when it didn't change.
   const dirty = Object.values(changes).some((change) => change !== undefined);
+  const unconfirmed = needsConfirm && !confirmedRebuild;
   const zoneMissing = draft.schedule.startsAt !== "" && zone === "";
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!dirty || saving || zoneMissing) return;
+    if (!dirty || saving || zoneMissing || unconfirmed) return;
     void run({ tournamentId: setup.tournamentId, ...changes });
   }
 
@@ -182,36 +194,62 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
             className={selectClass}
             value={draft.format}
             disabled={!editable}
-            onChange={(e) => setDraft({ ...draft, format: e.target.value as Settings["format"] })}
+            onChange={(e) => {
+              setConfirmedRebuild(false);
+              setDraft({ ...draft, format: e.target.value as Settings["format"] });
+            }}
           >
-            <option value="SINGLE_ELIMINATION">Single Elimination</option>
-            <option value="DOUBLE_ELIMINATION">Double Elimination</option>
+            <option value="SINGLE_ELIMINATION">{FORMAT_NAMES.SINGLE_ELIMINATION}</option>
+            <option value="DOUBLE_ELIMINATION">{FORMAT_NAMES.DOUBLE_ELIMINATION}</option>
+            <option value="ROUND_ROBIN">{FORMAT_NAMES.ROUND_ROBIN}</option>
+            {/* Round robin with a Bracket stays hidden until the Bracket can be built from the Qualifiers (#272). */}
+            {hasRoundRobin(saved.format) && saved.format !== "ROUND_ROBIN" && (
+              <option value={saved.format}>{FORMAT_NAMES[saved.format]}</option>
+            )}
           </select>
+          {rebuilds && (
+            <p className="text-sm text-muted-foreground" role="note">
+              Saving this Format replaces the Stages with the ones {FORMAT_NAMES[draft.format]} starts with.
+            </p>
+          )}
+          {needsConfirm && (
+            <label className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 accent-primary"
+                checked={confirmedRebuild}
+                onChange={(e) => setConfirmedRebuild(e.target.checked)}
+              />
+              <span>You have changed the Stages. Replace them.</span>
+            </label>
+          )}
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="settings-round-names">Name Rounds from</Label>
-          <select
-            id="settings-round-names"
-            className={selectClass}
-            value={draft.nameRoundsFrom}
-            onChange={(e) =>
-              setDraft({ ...draft, nameRoundsFrom: e.target.value as Settings["nameRoundsFrom"] })
-            }
-          >
-            <option value="TOP_8">Top 8</option>
-            <option value="TOP_16">Top 16</option>
-            <option value="TOP_32">Top 32</option>
-            <option value="OFF">Off</option>
-          </select>
-          <p className="text-sm text-muted-foreground">
-            {draft.nameRoundsFrom === "OFF"
-              ? "Every Round is numbered."
-              : draft.format === "SINGLE_ELIMINATION"
-                ? "Later Rounds are named, such as Quarters and Semis. Earlier ones are numbered."
-                : "Later Rounds are named, such as Winners Semis and Losers Top 8. Earlier ones are numbered."}
-          </p>
-        </div>
+        {bracket && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="settings-round-names">Name Rounds from</Label>
+            <select
+              id="settings-round-names"
+              className={selectClass}
+              value={draft.nameRoundsFrom}
+              onChange={(e) =>
+                setDraft({ ...draft, nameRoundsFrom: e.target.value as Settings["nameRoundsFrom"] })
+              }
+            >
+              <option value="TOP_8">Top 8</option>
+              <option value="TOP_16">Top 16</option>
+              <option value="TOP_32">Top 32</option>
+              <option value="OFF">Off</option>
+            </select>
+            <p className="text-sm text-muted-foreground">
+              {draft.nameRoundsFrom === "OFF"
+                ? "Every Round is numbered."
+                : bracket === "SINGLE_ELIMINATION"
+                  ? "Later Rounds are named, such as Quarters and Semis. Earlier ones are numbered."
+                  : "Later Rounds are named, such as Winners Semis and Losers Top 8. Earlier ones are numbered."}
+            </p>
+          </div>
+        )}
 
         <div className="md:col-span-2">
           <ScheduleField
@@ -233,48 +271,53 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           />
         </div>
 
-        <fieldset className="flex flex-col gap-2 md:col-span-2">
-          <legend className="text-sm font-medium">Round names</legend>
-          <p className="text-sm text-muted-foreground">
-            Give any Round a name of your own, such as &quot;Pools Finals&quot;. Leave it empty, or press
-            Reset, to use the generated name. Names apply to the whole Bracket, and are cleared if the Format
-            or the number of Participants changes the Bracket.
-          </p>
-          <ul className="grid gap-2 md:grid-cols-2">
-            {setup.rounds.map((round) => {
-              const value = draft.roundNames[round.key] ?? "";
-              return (
-                <li key={round.key} className="flex items-center gap-2">
-                  <Input
-                    aria-label={`${round.side} ${round.generated}`}
-                    value={value}
-                    placeholder={round.generated}
-                    maxLength={ROUND_NAME_MAX_LENGTH}
-                    autoComplete="off"
-                    onChange={(e) =>
-                      setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: e.target.value } })
-                    }
-                  />
-                  <span className="w-28 shrink-0 text-xs text-muted-foreground">{round.side}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={value === ""}
-                    aria-label={`Reset ${round.side} ${round.generated} to its generated name`}
-                    onClick={() =>
-                      setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: "" } })
-                    }
-                  >
-                    Reset
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        </fieldset>
+        {setup.rounds.length > 0 && (
+          <fieldset className="flex flex-col gap-2 md:col-span-2">
+            <legend className="text-sm font-medium">Round names</legend>
+            <p className="text-sm text-muted-foreground">
+              Give any Round a name of your own, such as &quot;Pools Finals&quot;. Leave it empty, or press
+              Reset, to use the generated name. Names apply to the whole Bracket, and are cleared if the
+              Format or the number of Participants changes the Bracket.
+            </p>
+            <ul className="grid gap-2 md:grid-cols-2">
+              {setup.rounds.map((round) => {
+                const value = draft.roundNames[round.key] ?? "";
+                return (
+                  <li key={round.key} className="flex items-center gap-2">
+                    <Input
+                      aria-label={`${round.side} ${round.generated}`}
+                      value={value}
+                      placeholder={round.generated}
+                      maxLength={ROUND_NAME_MAX_LENGTH}
+                      autoComplete="off"
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          roundNames: { ...draft.roundNames, [round.key]: e.target.value },
+                        })
+                      }
+                    />
+                    <span className="w-28 shrink-0 text-xs text-muted-foreground">{round.side}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={value === ""}
+                      aria-label={`Reset ${round.side} ${round.generated} to its generated name`}
+                      onClick={() =>
+                        setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: "" } })
+                      }
+                    >
+                      Reset
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </fieldset>
+        )}
 
-        {draft.format === "DOUBLE_ELIMINATION" && (
+        {bracket === "DOUBLE_ELIMINATION" && (
           <div className="flex items-start gap-3 md:col-span-2">
             <input
               id="settings-reset"
@@ -294,7 +337,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         )}
 
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-          <Button type="submit" disabled={!dirty || saving || zoneMissing}>
+          <Button type="submit" disabled={!dirty || saving || zoneMissing || unconfirmed}>
             Save settings
           </Button>
           <SaveStatus state={state} onRetry={retry} savedLabel="Settings saved" />

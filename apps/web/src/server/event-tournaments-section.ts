@@ -1,4 +1,5 @@
-import type { Format, TournamentStatus } from "@tournamentarc/db";
+import type { TournamentStatus } from "@tournamentarc/db";
+import type { TournamentFormat } from "@tournamentarc/shared";
 import { eventTournamentsSectionInput, type EventTournamentsSectionInput } from "@tournamentarc/shared";
 import { eventRoleOf, requireEventRole } from "./event-operation";
 import { tournamentFormat } from "./tournament-format";
@@ -13,7 +14,7 @@ export interface EventTournamentRow {
   /** Its URL is `/e/{event}/{slug}`, and its staff area `/e/{event}/{slug}/manage`. */
   slug: string;
   title: string;
-  format: Format;
+  format: TournamentFormat;
   status: TournamentStatus;
   published: boolean;
   participantCount: number;

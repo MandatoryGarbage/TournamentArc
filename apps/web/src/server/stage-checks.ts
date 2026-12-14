@@ -1,7 +1,10 @@
 import {
   bracketSize,
+  checkRoundRobinStages,
   checkStages,
+  type EliminationStageDefinition,
   type Format as EngineFormat,
+  type RoundRobinStageDefinition,
   type StageCheck,
   type StageDefinition,
   type TournamentInput,
@@ -9,7 +12,7 @@ import {
 import { inSequence } from "@tournamentarc/db";
 import { StagesBlockedError } from "./errors";
 import type { Tx } from "./operation";
-import { bracketFormat, type EliminationFormat } from "./tournament-format";
+import { bracketFormat, toEngineTieBreakers, type EliminationFormat } from "./tournament-format";
 
 // The bridge between stored Stages and the bracket engine's checks and layout (spec §4.1).
 
@@ -32,10 +35,25 @@ export interface SeededParticipant {
   seeded: boolean;
 }
 
+/** A Stage definition as the round robin checks take it: Stage 1 may be round robin. */
+export type AnyStageDefinition = RoundRobinStageDefinition | EliminationStageDefinition;
+
 export interface StoredStages {
-  /** The Bracket's Format: the elimination Stages', read from the Stages. */
-  format: EliminationFormat;
-  /** What the engine needs, apart from the Format. `stages` is empty when none are defined. */
+  /** The Bracket's Format: the elimination Stages', read from the Stages. `null` when round robin only. */
+  format: EliminationFormat | null;
+  /** Whether Stage 1 is a round robin Stage (spec §2.1). Then `input.stages` are the Bracket Stages only. */
+  roundRobin: boolean;
+  /**
+   * Every Stage as the checks take them, in play order, Stage 1 first (a round robin Stage is
+   * `format: "roundRobin"`). Use this with `checkStored` rather than `input.stages` when a round robin
+   * Stage is possible.
+   */
+  definitions: AnyStageDefinition[];
+  /**
+   * What the engine needs, apart from the Format, for an elimination Tournament. `stages` is empty when
+   * none are defined. In a round robin one it holds only the Bracket Stages after Stage 1, which can't
+   * be laid out without the round robin Stage's Qualifiers: see `roundRobin` and `definitions`.
+   */
   input: Omit<TournamentInput, "format">;
   /** Every Participant, top Seed first. Their Seeds are the ones in `input.seeds`. */
   participants: SeededParticipant[];
@@ -72,9 +90,27 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
       }),
   );
 
-  // Round robin Stages aren't handled by the layout yet (#266, #268): until then every Stage is elimination.
   const format = bracketFormat(stages);
-  if (!format) throw new Error(`Tournament ${tournamentId} has no elimination Stages`);
+  const roundRobin = stages[0]?.format === "ROUND_ROBIN";
+  const eliminationStages = roundRobin ? stages.slice(1) : stages;
+  const definitions: AnyStageDefinition[] = stages.map((s): AnyStageDefinition => {
+    if (s.format === "ROUND_ROBIN") {
+      return {
+        format: "roundRobin",
+        pools: s.poolCount,
+        qualifiersPerPool: s.qualifiersPerPool,
+        firstTo: s.defaultFirstTo,
+        tieBreakers: toEngineTieBreakers(s.tieBreakers),
+      };
+    }
+    return {
+      format: toEngineFormat(s.format),
+      cut: s.cut,
+      pools: s.poolCount,
+      firstTo: s.defaultFirstTo,
+      firstToOverrides: s.firstToOverrides,
+    };
+  });
 
   const seeded: SeededParticipant[] = participants
     .flatMap((p) =>
@@ -89,9 +125,11 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
 
   return {
     format,
+    roundRobin,
+    definitions,
     input: {
       seeds: all.map((p) => p.seed),
-      stages: stages.map((s) => ({
+      stages: eliminationStages.map((s) => ({
         cut: s.cut,
         pools: s.poolCount,
         firstTo: s.defaultFirstTo,
@@ -114,16 +152,31 @@ export async function runStageChecks(tx: Tx, tournamentId: string): Promise<Stag
 export async function runStageChecks(
   tx: Tx,
   tournamentId: string,
-  stages: readonly StageDefinition[],
+  stages: readonly AnyStageDefinition[],
 ): Promise<StageCheck>;
 export async function runStageChecks(
   tx: Tx,
   tournamentId: string,
-  stages?: readonly StageDefinition[],
+  stages?: readonly AnyStageDefinition[],
 ): Promise<StageCheck | null> {
-  const { format, input } = await storedStages(tx, tournamentId);
-  if (!stages && input.stages.length === 0) return null;
-  return checkStages({ seeds: input.seeds, stages: stages ?? input.stages, format: toEngineFormat(format) });
+  const stored = await storedStages(tx, tournamentId);
+  if (!stages && stored.definitions.length === 0) return null;
+  return checkStored(stored, stages);
+}
+
+/**
+ * The Stage checks for stored Stages and Participants: the elimination checks (spec §4.1), or with a
+ * round robin first Stage the round robin ones (round-robin spec §3.3). `stages` checks other
+ * definitions instead, for the same Participants.
+ */
+export function checkStored(stored: StoredStages, stages?: readonly AnyStageDefinition[]): StageCheck {
+  const { seeds } = stored.input;
+  if (stored.roundRobin) return checkRoundRobinStages({ seeds, stages: stages ?? stored.definitions });
+  return checkStages({
+    seeds,
+    stages: (stages ?? stored.input.stages) as readonly StageDefinition[],
+    format: toEngineFormat(stored.format!),
+  });
 }
 
 /**
@@ -156,11 +209,53 @@ export async function checkFormatChange(
   tournamentId: string,
   to: EliminationFormat,
 ): Promise<StageCheck | null> {
-  const { input } = await storedStages(tx, tournamentId);
-  if (input.stages.length === 0) return null;
+  const stored = await storedStages(tx, tournamentId);
+  const { input } = stored;
+  if (stored.definitions.length === 0) return null;
 
+  if (stored.roundRobin) {
+    // The Bracket Stages after the round robin one change Format; the round robin Stage stays.
+    const definitions = stored.definitions.map((d) =>
+      d.format === "roundRobin" ? d : { ...d, format: toEngineFormat(to) },
+    );
+    const structure = checkRoundRobinStructure(definitions);
+    if (structure.blocked.length > 0) throw new StagesBlockedError(structure.blocked, structure.warnings);
+    return checkStored(stored, definitions);
+  }
+  if (input.stages.length === 0) return null;
   const structure = checkStructure(to, input.stages);
   if (structure.blocked.length > 0) throw new StagesBlockedError(structure.blocked, structure.warnings);
 
   return checkStages({ ...input, format: toEngineFormat(to) });
+}
+
+/** Problems that depend on how many Participants there are, which the structure alone can't have. */
+const PARTICIPANT_DEPENDENT = new Set([
+  "roundRobinPoolTooSmall",
+  "roundRobinPoolTooLarge",
+  "poolNotLargerThanQualifiers",
+  "roundRobinPoolLong",
+  "poolUnderTwiceQualifiers",
+]);
+
+/**
+ * Checks round robin Stages on their own, for any number of Participants, as `checkStructure` does for
+ * elimination ones: the engine's checks with a planning count of Participants (4 to a Pool, which no
+ * Pool-size rule objects to, and at least the Bracket needs), with the problems that only come from how
+ * many Participants there are left out. What's blocked is wrong with the Stages themselves: an invalid
+ * First To or Tie-breaker list, Pools or Qualifiers per Pool that aren't whole numbers of at least 1,
+ * a round robin-only Tournament with more than one Pool or Stage, a Bracket the Cut never fits.
+ */
+export function checkRoundRobinStructure(stages: readonly AnyStageDefinition[]): StageCheck {
+  const first = stages[0];
+  const pools =
+    first?.format === "roundRobin" && Number.isInteger(first.pools) && first.pools >= 1 ? first.pools : 1;
+  const qualifiers = first?.format === "roundRobin" ? (first.qualifiersPerPool ?? 1) : 1;
+  const perPool = Math.max(4, Number.isInteger(qualifiers) ? 2 * qualifiers : 4);
+  const seeds = Array.from({ length: Math.min(pools, 1000) * perPool }, (_, i) => i + 1);
+  const { blocked, warnings } = checkRoundRobinStages({ seeds, stages });
+  return {
+    blocked: blocked.filter((p) => !PARTICIPANT_DEPENDENT.has(p.code)),
+    warnings: warnings.filter((p) => !PARTICIPANT_DEPENDENT.has(p.code)),
+  };
 }

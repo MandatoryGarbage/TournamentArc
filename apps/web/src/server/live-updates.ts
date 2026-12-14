@@ -156,7 +156,10 @@ function toLiveParticipant(participant: Participant): LiveParticipant {
 }
 
 function matchUpdated(tournamentId: string, matches: readonly Match[], removed = false): LiveUpdateEvent[] {
-  return matches.map((m) => ({ type: "match.updated", tournamentId, match: toLiveMatch(m), removed }));
+  // Round robin Matches have no Bracket side to carry yet: their live updates come with running Pools (#269).
+  return matches
+    .filter((m) => m.side !== "ROUND_ROBIN")
+    .map((m) => ({ type: "match.updated", tournamentId, match: toLiveMatch(m), removed }));
 }
 
 function completions(

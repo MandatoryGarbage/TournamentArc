@@ -35,6 +35,9 @@ const saved = (stages: Saved[]) =>
       poolCount: s.poolCount,
       defaultFirstTo: s.defaultFirstTo,
       firstToOverrides: (s.overrides ?? []).map(([top, firstTo]) => ({ top, firstTo })),
+      format: "SINGLE_ELIMINATION" as const,
+      qualifiersPerPool: null,
+      tieBreakers: [],
     })),
   );
 

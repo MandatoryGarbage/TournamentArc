@@ -1,5 +1,8 @@
 import {
+  roundRobinRounds,
+  snakePools,
   tournamentLayout,
+  type ScheduledRound,
   type PoolLayout,
   type StageLayout,
   type StageProblem,
@@ -7,7 +10,7 @@ import {
 } from "@tournamentarc/bracket-engine";
 import { previewBracketInput, type PreviewBracketInput } from "@tournamentarc/shared";
 import { lockTournament, parseInput, type Db } from "./operation";
-import { storedStages, toEngineFormat, type SeededParticipant } from "./stage-checks";
+import { checkStored, storedStages, toEngineFormat, type SeededParticipant } from "./stage-checks";
 
 export interface PoolPreview extends PoolLayout {
   poolId: string;
@@ -26,7 +29,32 @@ export interface StagePreview extends Omit<StageLayout, "pools"> {
   pools: PoolPreview[];
 }
 
+/** A round robin Pool as it will be played: who's in it, and its Rounds (round-robin spec §2.3, §6). */
+export interface RoundRobinPoolPreview {
+  poolId: string;
+  /** From 1. */
+  number: number;
+  /** The Participants snaked into it, top Seed first. */
+  participants: SeededParticipant[];
+  /** Its Rounds, each Match with the higher Seed first, and who sits out an odd Pool's Round. */
+  rounds: (Omit<ScheduledRound, "matches" | "sitsOut"> & {
+    matches: { position: number; a: SeededParticipant; b: SeededParticipant }[];
+    sitsOut: SeededParticipant | null;
+  })[];
+}
+
 export type BracketPreview =
+  | {
+      /** Stage 1 is a round robin Stage: its Pools and schedule. Its Bracket, if any, comes with #272. */
+      status: "roundRobin";
+      stageId: string;
+      stageName: string;
+      pools: RoundRobinPoolPreview[];
+      participants: SeededParticipant[];
+      /** The round robin Stage checks (spec §3.3). Blocked ones leave `pools` empty. */
+      blocked: StageProblem[];
+      warnings: StageProblem[];
+    }
   | {
       status: "ok";
       /** The engine's layout. It names Participants by Seed: look them up in `participants`. */
@@ -60,7 +88,45 @@ export async function previewBracket(
   return db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
 
-    const { format, input: stored, participants, stages: stageRows } = await storedStages(tx, tournamentId);
+    const storedAll = await storedStages(tx, tournamentId);
+    const { format, input: stored, participants, stages: stageRows } = storedAll;
+    if (storedAll.roundRobin) {
+      const check = checkStored(storedAll);
+      const row = stageRows[0]!;
+      const bySeed = new Map(participants.map((p) => [p.seed, p]));
+      const poolCount = storedAll.definitions[0]!.pools;
+      // Pools of fewer than 3 or more than 8 can't be played: the checks say so instead.
+      const pools =
+        check.blocked.length > 0 || participants.length === 0
+          ? []
+          : snakePools(
+              participants.map((p) => p.seed),
+              poolCount,
+            ).map((seeds, i): RoundRobinPoolPreview => ({
+              poolId: row.poolIds[i]!,
+              number: i + 1,
+              participants: seeds.map((seed) => bySeed.get(seed)!),
+              rounds: roundRobinRounds(seeds).map((r) => ({
+                round: r.round,
+                matches: r.matches.map((m) => ({
+                  position: m.position,
+                  a: bySeed.get(m.participantA)!,
+                  b: bySeed.get(m.participantB)!,
+                })),
+                sitsOut: r.sitsOut === null ? null : bySeed.get(r.sitsOut)!,
+              })),
+            }));
+      return {
+        status: "roundRobin",
+        stageId: row.id,
+        stageName: row.name,
+        pools,
+        participants,
+        blocked: check.blocked,
+        warnings: check.warnings,
+      };
+    }
+    if (!format) throw new Error(`Tournament ${tournamentId} has no Stages`);
 
     const result = tournamentLayout({ ...stored, format: toEngineFormat(format) });
     if (result.status === "blocked") {

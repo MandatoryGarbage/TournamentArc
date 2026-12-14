@@ -20,6 +20,7 @@ import { addStaff } from "../staff";
 import { startStage } from "../start-stage";
 import { createTournament, editTournamentSettings } from "../tournaments";
 import type { EliminationFormat as Format } from "../tournament-format";
+import type { TournamentFormat } from "@tournamentarc/shared";
 import { db } from "./db";
 
 // Builders for integration tests. Every row gets a unique name or email, so tests never collide.
@@ -52,7 +53,7 @@ export interface TournamentSetup {
  * writing the column directly (the operations that move Tournaments into Events are a separate issue).
  */
 export async function setUpTournament(
-  options: { format?: Format; eventId?: string } = {},
+  options: { format?: TournamentFormat; eventId?: string } = {},
 ): Promise<TournamentSetup> {
   const [admin, organizer, outsider, title] = await Promise.all([
     createUser("Admin"),

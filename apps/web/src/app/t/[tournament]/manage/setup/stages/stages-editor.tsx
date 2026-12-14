@@ -49,7 +49,9 @@ export function StagesEditor({ setup, action }: { setup: SetupPage; action: Save
 }
 
 function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
-  const format = engineFormat(setup.format);
+  // Only elimination Stages are edited here: a round robin Stage 1 has its own editor.
+  const bracketFormat = setup.bracketFormat ?? "SINGLE_ELIMINATION";
+  const format = engineFormat(bracketFormat);
   const participants = setup.participants.length;
   const nameRoundsFrom = roundNamingThreshold(setup.nameRoundsFrom);
   const editable = setup.status === "DRAFT";
@@ -115,7 +117,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        {participants} Participants, {setup.format === "SINGLE_ELIMINATION" ? "Single" : "Double"}{" "}
+        {participants} Participants, {bracketFormat === "SINGLE_ELIMINATION" ? "Single" : "Double"}{" "}
         Elimination. Problems that depend on the number of Participants don&apos;t stop you saving, but they
         have to be fixed before Stage 1 starts.
       </p>

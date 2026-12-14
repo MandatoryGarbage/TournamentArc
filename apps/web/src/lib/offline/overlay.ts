@@ -68,7 +68,7 @@ function displayRow(
   };
 }
 
-const sideOrder = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 } as const;
+const sideOrder = { ROUND_ROBIN: 0, WINNERS: 1, LOSERS: 2, GRAND_FINALS: 3 } as const;
 
 /**
  * The server's Match queue with Queued reports applied: Matches a report completes stay in the list

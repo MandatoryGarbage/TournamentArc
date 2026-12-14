@@ -39,5 +39,9 @@ export async function roundNaming(db: Db | Tx, tournamentId: string): Promise<Ro
 }
 
 export function roundNamer(naming: RoundNaming): RoundNamer {
-  return (m) => roundName(naming, { side: engineSide[bracketSide(m.side)], round: m.round });
+  return (m) =>
+    // A round robin Round is just numbered, within its Pool (round-robin spec §2.3).
+    m.side === "ROUND_ROBIN"
+      ? `Round ${m.round}`
+      : roundName(naming, { side: engineSide[bracketSide(m.side)], round: m.round });
 }
