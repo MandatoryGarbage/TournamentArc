@@ -144,7 +144,7 @@ describe("PublishControl", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Unpublish a Tournament in progress?" });
     expect(dialog).toHaveTextContent(/hide|disappears from the public/i);
-    expect(dialog).toHaveTextContent(/Results are paused until you Publish it again/);
+    expect(dialog).not.toHaveTextContent(/paused/i);
     expect(act).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole("button", { name: "Unpublish" }));

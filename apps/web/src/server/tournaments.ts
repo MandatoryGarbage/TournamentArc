@@ -229,9 +229,8 @@ export async function publishTournament(
  * else changes: Publishing it again restores it with all its data intact. Unpublishing one that's
  * already Unpublished changes nothing.
  *
- * A Started Tournament that's Unpublished has its results paused: reporting and correcting Match
- * results is refused with RESULTS_PAUSED (requireResultsOpen) until it's Published again, while
- * seating and everything else staff do carries on. Unpublishing a Tournament doesn't touch its Event.
+ * Unpublishing only hides: a Started Tournament that's Unpublished keeps taking results, seating and
+ * everything else staff do. Unpublishing a Tournament doesn't touch its Event.
  */
 export async function unpublishTournament(
   db: Db,

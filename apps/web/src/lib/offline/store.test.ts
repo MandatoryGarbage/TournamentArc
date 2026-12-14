@@ -546,52 +546,6 @@ describe("sending", () => {
     expect(server.at(winnersAt(1, 2)).status).toBe("COMPLETED");
   });
 
-  it("holds the queue while results are paused, keeps retrying, and sends it after republish", async () => {
-    const { store, server } = await queued();
-    const paused: Fault = {
-      before: { kind: "RuleViolationError", rule: "RESULTS_PAUSED", message: "Unpublished, results paused" },
-    };
-    server.faults.push(paused, paused);
-    store.reportConnection("live");
-    store.reportResync();
-    await store.idle();
-
-    // Nothing discarded and nothing a Conflict: both reports wait, as queued, with the notice raised.
-    expect(store.getState().resultsPaused).toBe(true);
-    expect(store.getState().paused).toBeNull();
-    expect(store.getState().counts).toMatchObject({ notSent: 2, queued: 2, conflict: 0 });
-    expect(server.at(winnersAt(1, 1)).status).toBe("READY");
-
-    // The retry on the backoff is refused again while it's still Unpublished.
-    await vi.advanceTimersByTimeAsync(2_000);
-    await store.idle();
-    expect(store.getState().resultsPaused).toBe(true);
-    expect(store.getState().counts).toMatchObject({ notSent: 2, queued: 2, conflict: 0 });
-
-    // Published again: the next retry sends both, in order.
-    await vi.advanceTimersByTimeAsync(4_000);
-    await store.idle();
-    expect(store.getState().resultsPaused).toBe(false);
-    expect(store.getState().queue).toEqual([]);
-    expect(server.at(winnersAt(1, 1)).status).toBe("COMPLETED");
-    expect(server.at(winnersAt(1, 2)).status).toBe("COMPLETED");
-  });
-
-  it("returns the paused refusal for a report sent online, without queueing it", async () => {
-    const { store, server, report } = await setup();
-    server.faults.push({
-      before: { kind: "RuleViolationError", rule: "RESULTS_PAUSED", message: "Unpublished, results paused" },
-    });
-
-    const outcome = await report(winnersAt(1, 1));
-
-    expect(outcome).toMatchObject({
-      kind: "rejected",
-      error: { kind: "RuleViolationError", rule: "RESULTS_PAUSED" },
-    });
-    expect(store.getState().queue).toEqual([]);
-  });
-
   it("stays paused and sends nothing when a different User signed in, then resumes for the owner", async () => {
     const { store, server } = await queued();
     server.faults.push({ before: { kind: "SignedOutError" } });

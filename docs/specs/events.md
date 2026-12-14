@@ -55,7 +55,7 @@ An Event has no Title, Format or First To. Those stay on each Tournament. Two To
 - An Event Admin **Publishes** it to announce it. Registration opens only on a Published Event ([registration spec](registration.md) §3.2).
 - **Publishing an Event publishes all its Tournaments with it**, in the same transaction: every Tournament in it that still exists (not deleted or taken down) becomes Published, and one that already was stays as it is. The Event Admin is the actor for all of them and needs no role in each Tournament. Publishing an Event that's already Published changes nothing.
 - An Unpublished Event's Tournaments can't be seen, whatever their own state. **Publishing a Tournament, or starting its Stage 1, publishes its Event automatically.**
-- **An Event Admin can Unpublish the Event from any state**, including while Tournaments in it are in progress or Completed. It cascades: in the same transaction every Tournament in it that still exists is Unpublished too and its registration closed. Publishing the Event again restores everything intact. A Tournament in progress that's Unpublished has its results paused (UI core §5.3).
+- **An Event Admin can Unpublish the Event from any state**, including while Tournaments in it are in progress or Completed. It cascades: in the same transaction every Tournament in it that still exists is Unpublished too and its registration closed. Publishing the Event again restores everything intact.
 - A Published Event can hold Unpublished Tournaments: one **created in** an already-Published Event stays Unpublished until its own Admin Publishes it (for example a side bracket added late). They stay hidden until they're Published.
 
 ### 2.4 Status

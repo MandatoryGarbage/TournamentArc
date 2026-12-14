@@ -241,7 +241,7 @@ model Tournament {
   status           TournamentStatus @default(DRAFT)
   /// Published: anyone can see it. Unpublished: only its staff can (ui-core spec §5.3). A new
   /// Tournament starts Unpublished. Starting Stage 1 publishes it, and an Admin can Unpublish it
-  /// from any state; a Started one that's Unpublished has its results paused. In an Unpublished
+  /// from any state, and it only hides: results keep going through. In an Unpublished
   /// Event it's Published with the Event, not on its own (docs/specs/events.md §2.3).
   published        Boolean          @default(false)
   /// Whether this Tournament has check-in at all (docs/specs/registration.md §6.1). Off by default.

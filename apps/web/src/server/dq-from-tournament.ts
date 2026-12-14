@@ -29,14 +29,7 @@ import {
   undoDqFromTournamentEvents,
   type LiveUpdatePublisher,
 } from "./live-updates";
-import {
-  lockTournament,
-  parseInput,
-  requireResultsOpen,
-  requireStarted,
-  type Db,
-  type Tx,
-} from "./operation";
+import { lockTournament, parseInput, requireStarted, type Db, type Tx } from "./operation";
 
 // DQ from the Tournament and its Undo (spec §3.2 and §4.5).
 //
@@ -89,7 +82,6 @@ export async function dqFromTournament(
   const result = await db.$transaction(async (tx) => {
     const locked = await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     requireStarted(locked);
-    requireResultsOpen(locked);
     const found = await findParticipant(tx, tournamentId, participantId);
     if (found.tournamentDqAt !== null) {
       throw new RuleViolationError(
@@ -196,7 +188,7 @@ export async function undoDqFromTournament(
 ): Promise<UndoDqFromTournamentResult> {
   const { tournamentId, participantId, confirmedClears } = parseInput(undoDqFromTournamentInput, input);
   const result = await db.$transaction(async (tx) => {
-    requireResultsOpen(await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER"));
+    await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     await findMarkedParticipant(tx, tournamentId, participantId);
     const loaded = await loadStartedBracket(tx, tournamentId);
     const impact = undoImpact(loaded, participantId);
