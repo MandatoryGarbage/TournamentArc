@@ -33,6 +33,7 @@ import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
+import { tournamentFormat } from "./tournament-format";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -360,7 +361,7 @@ export async function tournamentPage(
     eventBannerImageId: liveImageId(tournament.event?.bannerImage),
     eventTournaments: tournament.event?.tournaments ?? [],
     title: { titleId: tournament.title.id, name: tournament.title.name },
-    format: tournament.format,
+    format: tournamentFormat(tournament.stages),
     status: tournament.status,
     schedule: scheduleOf(tournament),
     published: tournament.published,

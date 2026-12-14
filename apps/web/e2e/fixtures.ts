@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { createPrismaClient, type Format, type PrismaClient } from "@tournamentarc/db";
+import { createPrismaClient, type PrismaClient } from "@tournamentarc/db";
 import { test as base, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createAuth } from "../src/server/auth/config";
 import type { LiveUpdatePublisher } from "../src/server/live-updates";
@@ -35,7 +35,7 @@ export interface StageSpec {
 
 export interface StartedTournamentOptions {
   /** Default SINGLE_ELIMINATION (this fixture's own default, not the create-Tournament form's). */
-  format?: Format;
+  format?: "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
   /** Participants in the Tournament, seeded in order ("Player 1" is Seed 1). Default 8. */
   participants?: number;
   /** Stages in play order. Default: one Stage, "Pools", with one Pool, First To 2. */

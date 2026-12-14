@@ -1,6 +1,7 @@
 import type { Format, TournamentStatus } from "@tournamentarc/db";
 import { eventTournamentsSectionInput, type EventTournamentsSectionInput } from "@tournamentarc/shared";
 import { eventRoleOf, requireEventRole } from "./event-operation";
+import { tournamentFormat } from "./tournament-format";
 import { parseInput, type Db } from "./operation";
 
 // The Tournaments section of the Event dashboard (docs/specs/events.md §6.3): what's in the Event.
@@ -41,7 +42,7 @@ export async function eventTournamentsSection(
       id: true,
       name: true,
       slug: true,
-      format: true,
+      stages: { select: { format: true }, orderBy: { position: "asc" } },
       status: true,
       published: true,
       title: { select: { name: true } },
@@ -57,7 +58,7 @@ export async function eventTournamentsSection(
       name: t.name,
       slug: t.slug,
       title: t.title.name,
-      format: t.format,
+      format: tournamentFormat(t.stages),
       status: t.status,
       published: t.published,
       participantCount: t._count.participants,

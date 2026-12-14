@@ -8,7 +8,6 @@ import {
 import {
   inSequence,
   type EventStaffRole,
-  type Format,
   type NameRoundsFrom,
   type Role,
   type TournamentStatus,
@@ -25,6 +24,7 @@ import {
 import { lockTournament, parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { storedStages, toEngineFormat } from "./stage-checks";
+import type { EliminationFormat } from "./tournament-format";
 
 // The setup dashboard's read (ui-core spec §5.2): the Tournament's settings, its Participants, Stages
 // and Staff as stored, and the readiness checklist worked out from them.
@@ -117,7 +117,8 @@ export interface SetupPage {
   title: { titleId: string; name: string };
   /** The fixed list of Titles, for the Settings picker. */
   titles: { titleId: string; name: string }[];
-  format: Format;
+  /** The Bracket's Format, read from its Stages. */
+  format: EliminationFormat;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
   /** Custom Round names in force: cleared once the Format or Bracket size changes. */
@@ -211,7 +212,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
 
     const event = tournament.event && !tournament.event.deletedAt ? tournament.event : null;
     const participantCount = participants.length;
-    const engineFormat = toEngineFormat(tournament.format);
+    const engineFormat = toEngineFormat(stored.format);
     const size = bracketSize(Math.max(2, participantCount));
     const seededCount = participants.filter((p) => p.seed !== null).length;
     const check =
@@ -220,7 +221,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         : checkStages({
             seeds: stored.input.seeds,
             stages: stored.input.stages,
-            format: toEngineFormat(tournament.format),
+            format: toEngineFormat(stored.format),
           });
     const blocked: StageProblem[] = check
       ? check.blocked
@@ -238,7 +239,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       schedule: scheduleOf({ ...tournament, event }),
       title: { titleId: tournament.title.id, name: tournament.title.name },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
-      format: tournament.format,
+      format: stored.format,
       grandFinalsReset: tournament.grandFinalsReset,
       nameRoundsFrom: tournament.nameRoundsFrom,
       roundNames: activeRoundNames(tournament.roundNames, engineFormat, size),

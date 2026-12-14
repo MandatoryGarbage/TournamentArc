@@ -15,6 +15,7 @@ import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
+import { tournamentFormat } from "./tournament-format";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The Event page read (docs/specs/events.md §6.2): what `/e/{event}` draws from. The page is live: it
@@ -166,7 +167,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       name: t.name,
       slug: t.slug,
       title: t.title.name,
-      format: t.format,
+      format: tournamentFormat(t.stages),
       status: t.status,
       participantCount: t._count.participants,
       schedule: t.status === "DRAFT" ? scheduleOf({ ...t, event }) : null,

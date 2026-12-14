@@ -3,7 +3,7 @@ import {
   tournamentPlacements,
   type MatchState,
 } from "@tournamentarc/bracket-engine";
-import type { Format } from "@tournamentarc/db";
+import type { EliminationFormat as Format } from "./tournament-format";
 import { describe, expect, it } from "vitest";
 import { loadBracket, positionKey, saveProgression, type LoadedBracket } from "./bracket-state";
 import { InvalidInputError, NotFoundError } from "./errors";

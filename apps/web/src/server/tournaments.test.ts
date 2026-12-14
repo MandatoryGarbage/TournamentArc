@@ -9,7 +9,6 @@ import {
   createTitle,
   createUser,
   enterParticipants,
-  removeStages,
   setTournamentStatus,
   setUpTournament,
 } from "./testing/fixtures";
@@ -287,16 +286,6 @@ describe("editTournamentSettings", () => {
         });
         expect(stageCheck).toBeNull();
       }
-    });
-
-    it("doesn't run them before any Stages are defined", async () => {
-      const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
-      await removeStages(tournament.id);
-      const { stageCheck } = await editTournamentSettings(db, admin.id, {
-        tournamentId: tournament.id,
-        format: "SINGLE_ELIMINATION",
-      });
-      expect(stageCheck).toBeNull();
     });
   });
 

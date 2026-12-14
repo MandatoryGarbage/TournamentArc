@@ -6,18 +6,19 @@ import {
   type StageDefinition,
   type TournamentInput,
 } from "@tournamentarc/bracket-engine";
-import { inSequence, type Format } from "@tournamentarc/db";
+import { inSequence } from "@tournamentarc/db";
 import { StagesBlockedError } from "./errors";
 import type { Tx } from "./operation";
+import { bracketFormat, type EliminationFormat } from "./tournament-format";
 
 // The bridge between stored Stages and the bracket engine's checks and layout (spec §4.1).
 
-const engineFormats: Record<Format, EngineFormat> = {
+const engineFormats: Record<EliminationFormat, EngineFormat> = {
   SINGLE_ELIMINATION: "singleElimination",
   DOUBLE_ELIMINATION: "doubleElimination",
 };
 
-export function toEngineFormat(format: Format): EngineFormat {
+export function toEngineFormat(format: EliminationFormat): EngineFormat {
   return engineFormats[format];
 }
 
@@ -32,7 +33,8 @@ export interface SeededParticipant {
 }
 
 export interface StoredStages {
-  format: Format;
+  /** The Bracket's Format: the elimination Stages', read from the Stages. */
+  format: EliminationFormat;
   /** What the engine needs, apart from the Format. `stages` is empty when none are defined. */
   input: Omit<TournamentInput, "format">;
   /** Every Participant, top Seed first. Their Seeds are the ones in `input.seeds`. */
@@ -52,8 +54,7 @@ export interface StoredStages {
  * same as once everyone is seeded.
  */
 export async function storedStages(tx: Tx, tournamentId: string): Promise<StoredStages> {
-  const [{ format }, stages, participants] = await inSequence(
-    () => tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { format: true } }),
+  const [stages, participants] = await inSequence(
     () =>
       tx.stage.findMany({
         where: { tournamentId },
@@ -70,6 +71,10 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),
   );
+
+  // Round robin Stages aren't handled by the layout yet (#266, #268): until then every Stage is elimination.
+  const format = bracketFormat(stages);
+  if (!format) throw new Error(`Tournament ${tournamentId} has no elimination Stages`);
 
   const seeded: SeededParticipant[] = participants
     .flatMap((p) =>
@@ -132,7 +137,7 @@ export async function runStageChecks(
  * Cuts that don't get smaller, Pools that aren't a power of two, a bad First To. Warnings that are
  * left come from the Stages too, for example a Top 48 followed by a Top 32.
  */
-export function checkStructure(format: Format, stages: readonly StageDefinition[]): StageCheck {
+export function checkStructure(format: EliminationFormat, stages: readonly StageDefinition[]): StageCheck {
   const cuts = stages.flatMap((s) => (s.cut !== null && Number.isInteger(s.cut) && s.cut > 0 ? [s.cut] : []));
   const planningCount = bracketSize(Math.max(2, ...cuts.map((cut) => 2 * cut)));
   const seeds = Array.from({ length: planningCount }, (_, i) => i + 1);
@@ -149,7 +154,7 @@ export function checkStructure(format: Format, stages: readonly StageDefinition[
 export async function checkFormatChange(
   tx: Tx,
   tournamentId: string,
-  to: Format,
+  to: EliminationFormat,
 ): Promise<StageCheck | null> {
   const { input } = await storedStages(tx, tournamentId);
   if (input.stages.length === 0) return null;

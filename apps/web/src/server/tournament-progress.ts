@@ -1,6 +1,7 @@
 import { bracketSize, roundName, type BracketSide, type RoundNaming } from "@tournamentarc/bracket-engine";
-import type { BracketSide as StoredSide, Prisma, TournamentStatus } from "@tournamentarc/db";
+import type { Prisma, TournamentStatus } from "@tournamentarc/db";
 import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
+import { bracketFormat, type BracketMatchSide } from "./tournament-format";
 
 // "Where a running Tournament is" (docs/specs/events.md §6.2), as its card on the Event page and on
 // Home says it: the Round being played and how many Matches are on now, like "Winners Top 8 · 3 on
@@ -9,12 +10,14 @@ import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
 
 /** What to select on a Tournament to work out its progress with `progressOf`. */
 export const progressSelect = {
-  format: true,
   nameRoundsFrom: true,
   roundNames: true,
   status: true,
   _count: { select: { participants: true } },
-  stages: { select: { position: true, name: true, startedAt: true } },
+  stages: {
+    select: { position: true, name: true, startedAt: true, format: true },
+    orderBy: { position: "asc" },
+  },
   matches: {
     where: { status: { in: ["READY", "IN_PROGRESS"] } },
     select: {
@@ -28,14 +31,14 @@ export const progressSelect = {
 
 export type ProgressRow = Prisma.TournamentGetPayload<{ select: typeof progressSelect }>;
 
-const engineSide: Record<StoredSide, BracketSide> = {
+const engineSide: Record<BracketMatchSide, BracketSide> = {
   WINNERS: "winners",
   LOSERS: "losers",
   GRAND_FINALS: "grandFinals",
 };
 
 /** Losers over Winners when they tie on Round; Grand Finals beats both. */
-const sideRank: Record<StoredSide, number> = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 };
+const sideRank: Record<BracketMatchSide, number> = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 };
 
 /**
  * The Round a Started Tournament is in, and how many Matches are on now: "Top 8 · 3 on now",
@@ -49,8 +52,10 @@ const sideRank: Record<StoredSide, number> = { WINNERS: 0, LOSERS: 1, GRAND_FINA
  */
 export function progressOf(row: ProgressRow): string | null {
   if (row.status !== "STARTED") return null;
-  const onNow = row.matches.filter((m) => m.status === "IN_PROGRESS");
-  const candidates = onNow.length > 0 ? onNow : row.matches;
+  // Round robin Matches have no Bracket Round to name: nothing is shown for them yet.
+  const bracket = row.matches.flatMap((m) => (m.side === "ROUND_ROBIN" ? [] : [{ ...m, side: m.side }]));
+  const onNow = bracket.filter((m) => m.status === "IN_PROGRESS");
+  const candidates = onNow.length > 0 ? onNow : bracket;
   if (candidates.length === 0) return null;
 
   const key = (m: (typeof candidates)[number]) => [
@@ -66,7 +71,8 @@ export function progressOf(row: ProgressRow): string | null {
     return best;
   });
 
-  const format = row.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
+  const format =
+    bracketFormat(row.stages) === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
   const size = bracketSize(Math.max(2, row._count.participants));
   const naming: RoundNaming = {
     format,

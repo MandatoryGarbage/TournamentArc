@@ -17,6 +17,7 @@ import { EnteredSection } from "./entered-section";
 const formatNames: Record<Format, string> = {
   SINGLE_ELIMINATION: "Single Elimination",
   DOUBLE_ELIMINATION: "Double Elimination",
+  ROUND_ROBIN: "Round robin",
 };
 
 const statusNames: Record<TournamentListItem["status"], string> = {
