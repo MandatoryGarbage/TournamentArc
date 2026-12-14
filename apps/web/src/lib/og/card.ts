@@ -133,7 +133,7 @@ export function recentResults(
     )
     .slice(0, count)
     .map((m) => ({
-      round: rounds ? roundName(rounds, m.position) : `Round ${m.round}`,
+      round: fitText(rounds ? roundName(rounds, m.position) : `Round ${m.round}`, NAME_MAX),
       ...matchOf(m),
     }));
 }
@@ -159,7 +159,7 @@ export function poolColumns(page: TournamentPage, pool: PagePool): CardColumn[] 
       (a, b) => a - b,
     );
   const column = (side: "winners" | "losers" | "grandFinals", round: number): CardColumn => ({
-    round: roundName(rounds, { side, round }, "label"),
+    round: fitText(roundName(rounds, { side, round }, "label"), NAME_MAX),
     matches: inPool
       .filter((m) => m.position.side === side && m.position.round === round)
       .sort((a, b) => a.position.position - b.position.position)

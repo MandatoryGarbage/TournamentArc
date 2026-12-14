@@ -386,7 +386,7 @@ export async function renderCard(
   db: Db,
   card: Card,
   branding: CardBranding | null,
-  headers: HeadersInit,
+  headers: Record<string, string>,
 ): Promise<ImageResponse> {
   const theme = themeOf(branding);
   const [banner, logo, fontData] = await Promise.all([
@@ -394,10 +394,13 @@ export async function renderCard(
     imageDataUrl(db, branding?.logoImageId ?? null, "sm", "png"),
     loadFonts(),
   ]);
+  // A card that's missing a picture it should have (the bucket was unreachable, say) mustn't be kept for
+  // good under this version's address.
+  const incomplete = (branding?.bannerImageId && !banner) || (branding?.logoImageId && !logo);
   return new ImageResponse(<CardView card={card} theme={theme} banner={banner} logo={logo} />, {
     width: CARD_WIDTH,
     height: CARD_HEIGHT,
     fonts: fontData,
-    headers,
+    headers: incomplete ? { ...headers, "Cache-Control": "public, max-age=300" } : headers,
   });
 }

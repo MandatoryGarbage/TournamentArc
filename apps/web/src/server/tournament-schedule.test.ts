@@ -245,6 +245,15 @@ describe("changing an Event so a scheduled Tournament falls outside it", () => {
     expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).timeZone).toBe("America/New_York");
   });
 
+  it("ignores a Started one, whose start can't be changed any more", async () => {
+    const { event, admin } = await eventInNewYork();
+    const tournament = await scheduled(event.id, admin.id, "Running", "2027-03-14T12:00");
+    await db.tournament.update({ where: { id: tournament.id }, data: { status: "STARTED" } });
+
+    const edited = await editEvent(db, admin.id, { eventId: event.id, endDate: null });
+    expect(edited.endDate).toBeNull();
+  });
+
   it("goes through when every scheduled Tournament still fits, and ignores deleted ones", async () => {
     const { event, admin } = await eventInNewYork();
     await scheduled(event.id, admin.id, "Fits", "2027-03-13T12:00");

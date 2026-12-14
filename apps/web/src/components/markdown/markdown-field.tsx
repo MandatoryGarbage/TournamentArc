@@ -151,7 +151,8 @@ export function MarkdownField({
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const files = [...e.clipboardData.files].filter(isImage);
-    if (files.length === 0) return;
+    // Spreadsheets and documents copy text along with a picture of it: that paste is the text.
+    if (files.length === 0 || e.clipboardData.types.includes("text/plain")) return;
     e.preventDefault();
     void insertImages(files);
   }

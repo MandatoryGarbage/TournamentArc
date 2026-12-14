@@ -136,6 +136,15 @@ describe("applyFormat", () => {
       await waitFor(() => expect(box).toHaveValue("![Describe the image](/img/img3/md)"));
     });
 
+    it("pastes the text when the clipboard holds a picture of it too", () => {
+      render(<Harness maxLength={500} />);
+      const box = screen.getByLabelText<HTMLTextAreaElement>("Description");
+      const clipboardData = { files: [png("clip.png")], items: [], types: ["text/plain", "Files"] };
+      // True means the browser's own paste wasn't cancelled.
+      expect(fireEvent.paste(box, { clipboardData })).toBe(true);
+      expect(upload).not.toHaveBeenCalled();
+    });
+
     it("uploads a dropped image", async () => {
       upload.mockResolvedValue(uploaded("img4"));
       render(<Harness maxLength={500} />);
