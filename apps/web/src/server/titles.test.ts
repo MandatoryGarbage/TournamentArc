@@ -1,4 +1,5 @@
 import { SEEDED_TITLES, seedTitles } from "@tournamentarc/db";
+import { normalizeTitleName } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
 import { db } from "./testing/db";
 import { InvalidInputError, TitleExistsError } from "./errors";
@@ -19,6 +20,14 @@ describe("seedTitles", () => {
     });
     expect(counts).toHaveLength(SEEDED_TITLES.length);
     expect(counts.every((c) => c._count === 1)).toBe(true);
+  });
+});
+
+describe("SEEDED_TITLES", () => {
+  it("has no two names that only differ in case, accents, spacing or punctuation", () => {
+    const names = SEEDED_TITLES.map(normalizeTitleName);
+
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
   });
 });
 
