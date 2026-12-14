@@ -74,6 +74,30 @@ describe("the Match queue", () => {
     expect(rows[1]).toHaveTextContent("Cara");
   });
 
+  it("marks a Participant who is playing another Match, and still lets the Match be called", async () => {
+    const { user } = renderQueue([
+      row({
+        matchId: "m1",
+        side: "ROUND_ROBIN",
+        busyParticipantIds: ["b"],
+        participantA: { participantId: "a", entryName: "Alice", seed: 1 },
+        participantB: { participantId: "b", entryName: "Bob", seed: 2 },
+      }),
+      row({
+        matchId: "m2",
+        side: "ROUND_ROBIN",
+        participantA: { participantId: "c", entryName: "Cara", seed: 3 },
+      }),
+    ]);
+
+    const [marked, idle] = screen.getAllByRole("listitem");
+    expect(marked).toHaveTextContent("Bob is playing");
+    expect(marked).not.toHaveTextContent("Alice is playing");
+    expect(idle).not.toHaveTextContent("is playing");
+    await user.click(within(marked!).getByRole("button", { name: "Call" }));
+    expect(actions.call).toHaveBeenCalled();
+  });
+
   it("calls and uncalls a Match with one tap", async () => {
     const { user } = renderQueue([
       row({ matchId: "m1" }),
