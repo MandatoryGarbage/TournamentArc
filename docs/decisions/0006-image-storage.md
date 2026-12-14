@@ -1,6 +1,6 @@
 # 0006: Image storage
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 
 ## Context
