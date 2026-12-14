@@ -22,6 +22,8 @@ This spec covers what TournamentArc needs to store and which operations it has t
 
 **Not supported:** changing Format between Stages, adding Participants after the first Stage starts, adding or editing Stages after the Tournament starts, re-seeding between Stages, forfeits (only DQs), and tie-breaks in Placements.
 
+**Round robin** is specced separately in [Round robin](round-robin.md) (ADR-0007). It allows a round robin first Stage before the Bracket, with Tie-breakers in its Standings; everything here still holds for the Bracket.
+
 ## 2. What is stored
 
 Relationships are given as cardinalities. "Derived" means the bracket engine can work it out from other stored data, so it doesn't have to be stored (but may be cached).
