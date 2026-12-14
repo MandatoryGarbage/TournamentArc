@@ -1,4 +1,5 @@
-import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
+import type { StageStatus, TournamentStatus } from "@tournamentarc/db";
+import { FORMAT_NAMES } from "@tournamentarc/shared";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { EventLogo } from "@/components/event-images";
@@ -19,12 +20,6 @@ import { RegisterPanel } from "./register-panel";
 
 // What the Tournament page draws (ui-core spec §7.1) from the Tournament page read. Plain data in,
 // so the route (a Server Component) renders it directly and tests render it with a fixture.
-
-const formatNames: Record<Format, string> = {
-  SINGLE_ELIMINATION: "Single Elimination",
-  DOUBLE_ELIMINATION: "Double Elimination",
-  ROUND_ROBIN: "Round robin",
-};
 
 export const statusNames: Record<TournamentStatus | StageStatus, string> = {
   DRAFT: "Draft",
@@ -69,7 +64,7 @@ function Header({ page }: { page: TournamentPage }) {
       <p className="text-sm text-muted-foreground">
         <span>{page.title.name}</span>
         <span aria-hidden> · </span>
-        <span>{formatNames[page.format]}</span>
+        <span>{FORMAT_NAMES[page.format]}</span>
       </p>
       {/* Once it has started, the start time is no longer shown. */}
       {page.status === "DRAFT" && page.schedule && (

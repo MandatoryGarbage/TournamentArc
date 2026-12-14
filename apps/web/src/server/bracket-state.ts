@@ -14,7 +14,13 @@ import type { BracketSide, Match, MatchStatus, Prisma } from "@tournamentarc/db"
 import { StaleMatchVersionError } from "./errors";
 import type { Tx } from "./operation";
 import { bracketSide, type BracketMatchSide } from "./tournament-format";
-import { storedStages, toEngineFormat, type SeededParticipant, type StoredStages } from "./stage-checks";
+import {
+  checkStored,
+  storedStages,
+  toEngineFormat,
+  type SeededParticipant,
+  type StoredStages,
+} from "./stage-checks";
 
 // The bridge between stored Matches and the bracket engine's Match states (spec §2, "The engine and
 // the database"). The engine names Participants by stored Seed and Matches by position in the
@@ -149,6 +155,18 @@ export interface LoadedBracket {
 export type BracketLoad =
   | ({ status: "ok" } & LoadedBracket)
   | {
+      /**
+       * Stage 1 is a round robin Stage, which isn't laid out as a Bracket (spec §2.2): round robin
+       * Matches have their own operations (start-round-robin.ts). `blocked` and `warnings` are the
+       * round robin Stage checks for the Participants so far, and `stored` what was read.
+       */
+      status: "roundRobin";
+      blocked: StageProblem[];
+      warnings: StageProblem[];
+      participants: SeededParticipant[];
+      stored: StoredStages;
+    }
+  | {
       /** The Stages can't be laid out: only possible in Draft, since Start Stage needs them to pass. */
       status: "blocked";
       blocked: StageProblem[];
@@ -167,6 +185,17 @@ export type BracketLoad =
 export async function loadBracket(tx: Tx, tournamentId: string): Promise<BracketLoad> {
   // One after another: a transaction has one connection, and pg warns about overlapping queries on it.
   const stored = await storedStages(tx, tournamentId);
+  if (stored.roundRobin) {
+    const check = checkStored(stored);
+    return {
+      status: "roundRobin",
+      blocked: check.blocked,
+      warnings: check.warnings,
+      participants: stored.participants,
+      stored,
+    };
+  }
+  if (!stored.format) throw new Error(`Tournament ${tournamentId} has no Stages`);
   const tournament = await tx.tournament.findUniqueOrThrow({
     where: { id: tournamentId },
     select: {

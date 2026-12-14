@@ -8,6 +8,7 @@ import {
   slugify,
   type CreateTitleInput,
   type ScheduleInput,
+  type TournamentFormat,
 } from "@tournamentarc/shared";
 import { MarkdownField } from "@/components/markdown/markdown-field";
 import { SaveStatus } from "@/components/save-status";
@@ -21,7 +22,7 @@ import { NO_SCHEDULE, scheduleToCreate, type ScheduleDraft } from "@/lib/schedul
 import { tournamentHref, tournamentManageHref } from "@/lib/tournament-paths";
 import { TitlePicker, type TitleOption } from "./title-picker";
 
-type Format = "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
+type Format = TournamentFormat;
 
 export interface CreateTournamentFormInput {
   name: string;
@@ -171,6 +172,8 @@ export function CreateTournamentForm({
         >
           <option value="DOUBLE_ELIMINATION">Double Elimination</option>
           <option value="SINGLE_ELIMINATION">Single Elimination</option>
+          {/* "Round robin → Single/Double Elimination" stays hidden until the Bracket can be built from the Qualifiers (#272). */}
+          <option value="ROUND_ROBIN">Round robin</option>
         </select>
       </div>
 

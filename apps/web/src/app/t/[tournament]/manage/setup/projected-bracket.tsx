@@ -1,6 +1,8 @@
 import { Bracket } from "@/components/bracket";
 import type { BracketPreview } from "@/server/preview";
 
+type RoundRobinPreviewData = Extract<BracketPreview, { status: "roundRobin" }>;
+
 /**
  * The Projected Bracket (spec §5.8): the previewed layout drawn with the Bracket component, one
  * drawing per Pool (a Stage with one Pool is one drawing), with each first-Stage Pool's Byes noted.
@@ -19,6 +21,7 @@ export function ProjectedBracketView({
   /** Custom Round names in force (`activeRoundNames`). */
   roundNames: Readonly<Record<string, string>>;
 }) {
+  if (preview.status === "roundRobin") return <RoundRobinPreview preview={preview} />;
   if (preview.status === "blocked") {
     return (
       <div className="flex flex-col gap-1 text-sm">
@@ -70,6 +73,55 @@ export function ProjectedBracketView({
           );
         }),
       )}
+    </div>
+  );
+}
+
+/**
+ * A round robin Stage before it starts (round-robin spec §6): each Pool with the Participants snaked into
+ * it, and its Rounds with the Match of each, as the schedule will be. The Pools can't be shown while the
+ * checks block them (too few or too many Participants in a Pool): the problems are in the checklist.
+ */
+function RoundRobinPreview({ preview }: { preview: RoundRobinPreviewData }) {
+  if (preview.participants.length === 0) {
+    return <p className="text-sm text-muted-foreground">Add Participants to see the Pools.</p>;
+  }
+  if (preview.blocked.length > 0 && preview.pools.length === 0) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <p className="text-muted-foreground">The Pools can&apos;t be projected yet:</p>
+        <ul className="text-destructive">
+          {preview.blocked.map((p, i) => (
+            <li key={i}>{p.message}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="text-sm text-muted-foreground">Projected, may change.</p>
+      {preview.pools.map((pool) => {
+        const label =
+          preview.pools.length > 1 ? `${preview.stageName}, Pool ${pool.number}` : preview.stageName;
+        return (
+          <section key={pool.poolId} aria-label={label} className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold">{label}</h3>
+            <p className="text-sm">{pool.participants.map((p) => `${p.seed}. ${p.entryName}`).join(", ")}</p>
+            <ol className="flex flex-col gap-1 text-sm">
+              {pool.rounds.map((round) => (
+                <li key={round.round}>
+                  <span className="font-medium">Round {round.round}:</span>{" "}
+                  {round.matches.map((m) => `${m.a.entryName} vs ${m.b.entryName}`).join("; ")}
+                  {round.sitsOut && (
+                    <span className="text-muted-foreground"> ({round.sitsOut.entryName} sits out)</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })}
     </div>
   );
 }

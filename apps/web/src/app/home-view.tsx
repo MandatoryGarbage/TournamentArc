@@ -1,5 +1,5 @@
-import type { EventStaffRole, Format } from "@tournamentarc/db";
-import type { HomeEntry, MyEntry, TournamentListItem } from "@tournamentarc/shared";
+import type { EventStaffRole } from "@tournamentarc/db";
+import { FORMAT_NAMES, type HomeEntry, type MyEntry, type TournamentListItem } from "@tournamentarc/shared";
 import Link from "next/link";
 import { SignInAgreement } from "@/components/site-footer";
 import { StartTime } from "@/components/schedule/start-time";
@@ -13,12 +13,6 @@ import { EnteredSection } from "./entered-section";
 
 // What the home page draws (ui-core spec §4, events spec §6.4). Plain data in, so tests render it
 // with fixtures.
-
-const formatNames: Record<Format, string> = {
-  SINGLE_ELIMINATION: "Single Elimination",
-  DOUBLE_ELIMINATION: "Double Elimination",
-  ROUND_ROBIN: "Round robin",
-};
 
 const statusNames: Record<TournamentListItem["status"], string> = {
   DRAFT: "Draft",
@@ -268,7 +262,7 @@ function TournamentRow({
           )}
           {t.title.name}
           <span aria-hidden> · </span>
-          {formatNames[t.format]}
+          {FORMAT_NAMES[t.format]}
           <span aria-hidden> · </span>
           {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
         </span>

@@ -19,6 +19,7 @@ const checklist: ReadinessChecklist = {
   hasEnoughParticipants: true,
   stagesValid: true,
   seedsComplete: true,
+  startBlock: null,
   ready: true,
 };
 
@@ -29,12 +30,13 @@ const setup: SetupPage = {
   description: null,
   eventSlug: null,
   schedule: null,
-  title: { titleId: "title2", name: "Tekken 8" },
+  title: { titleId: "title2", name: "Tekken 8", defaultFirstTo: 3 },
   titles: [
     { titleId: "title1", name: "Street Fighter 6" },
     { titleId: "title2", name: "Tekken 8" },
   ],
   format: "DOUBLE_ELIMINATION",
+  bracketFormat: "DOUBLE_ELIMINATION",
   grandFinalsReset: true,
   nameRoundsFrom: "TOP_8",
   roundNames: {},
@@ -54,6 +56,19 @@ const setup: SetupPage = {
 const saved = () => vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-12" } }));
 
 describe("ReadinessChecklistView", () => {
+  it("says why Stage 1 can't start when only the Bracket after a round robin Stage is missing", () => {
+    renderWithTheme(
+      <ReadinessChecklistView
+        checklist={{
+          ...checklist,
+          ready: false,
+          startBlock: "The Bracket can't be built from Qualifiers yet.",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("start-block")).toHaveTextContent("can't be built from Qualifiers yet");
+  });
+
   it("shows a ready Tournament as all clear", () => {
     renderWithTheme(<ReadinessChecklistView checklist={checklist} />);
     const items = within(screen.getByRole("list", { name: "Readiness checklist" })).getAllByRole("listitem");
@@ -74,6 +89,7 @@ describe("ReadinessChecklistView", () => {
           seededCount: 20,
           seedsComplete: false,
           stagesValid: false,
+          startBlock: null,
           ready: false,
           blocked: [{ code: "cutTooLarge", stage: 1, message: "Stage 1's Cut is too large" }],
           warnings: [{ code: "poolUnderTwiceQualifiers", stage: 1, pool: 2, message: "Pool 2 is small" }],
@@ -258,6 +274,21 @@ describe("RegistrationControl", () => {
   });
 });
 
+/** The Stage a new Double Elimination Tournament starts with, under the Title's First To of 3. */
+const defaultStage: SetupPage["stages"][number] = {
+  stageId: "s1",
+  number: 1,
+  name: "Bracket",
+  slug: "bracket",
+  format: "DOUBLE_ELIMINATION",
+  cut: null,
+  poolCount: 1,
+  defaultFirstTo: 3,
+  firstToOverrides: [],
+  qualifiersPerPool: null,
+  tieBreakers: [],
+};
+
 describe("SettingsSection", () => {
   it("saves only what changed", async () => {
     const action = saved();
@@ -276,6 +307,54 @@ describe("SettingsSection", () => {
       format: "SINGLE_ELIMINATION",
     });
     expect(screen.getByRole("status")).toHaveTextContent("Settings saved");
+  });
+
+  it("offers round robin, and shows it as a Format that replaces the Stages", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(
+      <SettingsSection setup={{ ...setup, stages: [defaultStage] }} action={action} />,
+    );
+
+    expect(
+      within(screen.getByLabelText("Format"))
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Single Elimination", "Double Elimination", "Round robin"]);
+    await user.selectOptions(screen.getByLabelText("Format"), "ROUND_ROBIN");
+
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "replaces the Stages with the ones Round robin starts with",
+    );
+    // The Stages still have the defaults, so there's nothing to confirm.
+    expect(screen.queryByLabelText("You have changed the Stages. Replace them.")).toBeNull();
+    // Round robin has no Rounds to name, and no Grand Finals Reset.
+    expect(screen.queryByLabelText("Name Rounds from")).toBeNull();
+    expect(screen.queryByLabelText("Grand Finals Reset")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", format: "ROUND_ROBIN" });
+  });
+
+  it("asks before replacing Stages that were edited, and doesn't save until it's confirmed", async () => {
+    const action = saved();
+    const edited = { ...setup, stages: [{ ...defaultStage, poolCount: 2 }] };
+    const { user } = renderWithTheme(<SettingsSection setup={edited} action={action} />);
+
+    await user.selectOptions(screen.getByLabelText("Format"), "ROUND_ROBIN");
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    await user.click(screen.getByLabelText("You have changed the Stages. Replace them."));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(action).toHaveBeenCalledWith({ tournamentId: "t1", format: "ROUND_ROBIN" });
+  });
+
+  it("changes between Single and Double Elimination without asking, as before", async () => {
+    const edited = { ...setup, stages: [{ ...defaultStage, poolCount: 2 }] };
+    const { user } = renderWithTheme(<SettingsSection setup={edited} action={saved()} />);
+
+    await user.selectOptions(screen.getByLabelText("Format"), "SINGLE_ELIMINATION");
+
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
   });
 
   it("saves a description alone", async () => {

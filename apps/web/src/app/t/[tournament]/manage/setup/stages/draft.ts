@@ -32,7 +32,7 @@ export interface StageDraft {
   overrides: OverrideDraft[];
 }
 
-export const engineFormat = (format: SetupPage["format"]): Format =>
+export const engineFormat = (format: NonNullable<SetupPage["bracketFormat"]>): Format =>
   format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
 
 // Keys end up in DOM ids, so what the server renders must equal what the client hydrates: saved

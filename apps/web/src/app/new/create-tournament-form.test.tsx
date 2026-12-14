@@ -92,7 +92,7 @@ describe("CreateTournamentForm", () => {
       within(format)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Double Elimination", "Single Elimination"]);
+    ).toEqual(["Double Elimination", "Single Elimination", "Round robin"]);
     expect(screen.getByLabelText("Grand Finals Reset")).toBeChecked();
 
     await user.selectOptions(format, "SINGLE_ELIMINATION");
@@ -356,5 +356,31 @@ describe("Title field", () => {
     await user.click(screen.getByRole("option", { name: /^Add "/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/didn.t answer in time/);
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});
+
+describe("CreateTournamentForm's Format", () => {
+  it("offers Double Elimination, Single Elimination and round robin, and creates a round robin Tournament", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+    const format = screen.getByLabelText("Format");
+    expect(
+      within(format)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Double Elimination", "Single Elimination", "Round robin"]);
+
+    await user.type(screen.getByLabelText("Name"), "Pools only");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.selectOptions(format, "ROUND_ROBIN");
+    // The Reset is a Double Elimination setting.
+    expect(screen.queryByLabelText("Grand Finals Reset")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ format: "ROUND_ROBIN", grandFinalsReset: true }),
+    );
   });
 });

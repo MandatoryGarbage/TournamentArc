@@ -1,4 +1,6 @@
-import type { BracketSide, Format } from "@tournamentarc/db";
+import type { TieBreaker as EngineTieBreaker } from "@tournamentarc/bracket-engine";
+import type { BracketSide, Format, TieBreaker } from "@tournamentarc/db";
+import { formatOfStages, type TournamentFormat } from "@tournamentarc/shared";
 
 // The Format belongs to each Stage (docs/specs/round-robin.md §2.1), so a Tournament's Format is worked
 // out from its Stages. `Tournament.format` is only written, in step with them, until the contract
@@ -15,14 +17,11 @@ interface StageFormat {
 }
 
 /**
- * The Format a Tournament is shown with: its last Stage's. That's its elimination Format when it has a
- * Bracket (every Stage after a round robin one is elimination, all the same) and ROUND_ROBIN for a
- * round robin-only Tournament. Stages in play order.
+ * The Format a Tournament is shown with (spec §2.1): one of the five, worked out from its Stages in
+ * play order.
  */
-export function tournamentFormat(stages: readonly StageFormat[]): Format {
-  const last = stages.at(-1);
-  if (!last) throw new Error("A Tournament always has at least one Stage");
-  return last.format;
+export function tournamentFormat(stages: readonly StageFormat[]): TournamentFormat {
+  return formatOfStages(stages);
 }
 
 /** The Format of the Bracket (the elimination Stages), or `null` when there is none: round robin only. */
@@ -35,4 +34,25 @@ export function bracketFormat(stages: readonly StageFormat[]): EliminationFormat
 export function bracketSide(side: BracketSide): BracketMatchSide {
   if (side === "ROUND_ROBIN") throw new Error("A round robin Match isn't in the Bracket");
   return side;
+}
+
+const engineTieBreakers: Record<TieBreaker, Exclude<EngineTieBreaker, "seed">> = {
+  HEAD_TO_HEAD: "headToHead",
+  GAME_DIFFERENCE: "gameDifference",
+  GAMES_WON: "gamesWon",
+};
+const storedTieBreakers: Record<Exclude<EngineTieBreaker, "seed">, TieBreaker> = {
+  headToHead: "HEAD_TO_HEAD",
+  gameDifference: "GAME_DIFFERENCE",
+  gamesWon: "GAMES_WON",
+};
+
+/** A Stage's stored Tie-breakers as the engine takes them: the same order, with Seed always last. */
+export function toEngineTieBreakers(stored: readonly TieBreaker[]): EngineTieBreaker[] {
+  return [...stored.map((t) => engineTieBreakers[t]), "seed"];
+}
+
+/** The engine's Tie-breakers as stored: Seed is implied, so it isn't. */
+export function toStoredTieBreakers(engine: readonly EngineTieBreaker[]): TieBreaker[] {
+  return engine.flatMap((t) => (t === "seed" ? [] : [storedTieBreakers[t]]));
 }

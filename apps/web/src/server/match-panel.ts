@@ -4,7 +4,6 @@ import { NotFoundError } from "./errors";
 import { effectiveRoleOf } from "./effective-role";
 import { parseInput, requireStaffRole, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
-import { bracketSide } from "./tournament-format";
 
 // The Match panel's read (UI spec §6.4): one Match of a Tournament, in any status.
 
@@ -52,7 +51,7 @@ function toPanel(
     stageName: match.pool.stage.name,
     poolNumber: match.pool.number,
     poolLabel: match.pool.label,
-    side: bracketSide(match.side),
+    side: match.side,
     round: match.round,
     roundName: roundName(match),
     position: match.position,

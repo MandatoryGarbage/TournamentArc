@@ -7,7 +7,6 @@ import {
 } from "@tournamentarc/bracket-engine";
 import type {
   BracketSide,
-  Format,
   MatchOutcome,
   MatchStatus,
   NameRoundsFrom,
@@ -20,6 +19,7 @@ import {
   roundNamingThreshold,
   tournamentPageInput,
   type Schedule,
+  type TournamentFormat,
   type TournamentPageInput,
 } from "@tournamentarc/shared";
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
@@ -153,7 +153,7 @@ export interface TournamentPage {
    */
   eventTournaments: { slug: string; name: string; status: TournamentStatus }[];
   title: { titleId: string; name: string };
-  format: Format;
+  format: TournamentFormat;
   status: TournamentStatus;
   /**
    * When it's scheduled to start, in its venue's time zone (its Event's, in an Event), or `null`. Kept

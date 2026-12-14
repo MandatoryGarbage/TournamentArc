@@ -57,6 +57,11 @@ export function ReadinessChecklistView({ checklist }: { checklist: ReadinessChec
               : `${plural(unseeded, "Participant", "Participants")} without a Seed`}
         </Item>
       </ul>
+      {checklist.startBlock && (
+        <p className={cn("text-sm", levelClass.blocked)} data-testid="start-block">
+          {checklist.startBlock}
+        </p>
+      )}
       {(blocked.length > 0 || warnings.length > 0) && (
         <ul className="flex flex-col gap-0.5 text-sm">
           {blocked.map((p, i) => (

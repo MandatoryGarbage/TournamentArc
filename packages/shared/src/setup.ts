@@ -16,10 +16,64 @@ const description = z
   .max(DESCRIPTION_MAX_LENGTH)
   .refine(hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES);
 
-/** The elimination Formats: all a Tournament can be created or edited with until round robin setup lands (#268). */
-export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
-/** Every Format a Stage can have (docs/specs/round-robin.md §2.1). */
+/**
+ * The five Formats a Tournament has (docs/specs/round-robin.md §2.1): what Create and Edit settings take,
+ * and what its header and Home show. The last two are shape 2, a round robin Stage followed by a Bracket.
+ */
+export const format = z.enum([
+  "SINGLE_ELIMINATION",
+  "DOUBLE_ELIMINATION",
+  "ROUND_ROBIN",
+  "ROUND_ROBIN_SINGLE_ELIMINATION",
+  "ROUND_ROBIN_DOUBLE_ELIMINATION",
+]);
+export type TournamentFormat = z.infer<typeof format>;
+/** Every Format a single Stage can have (docs/specs/round-robin.md §2.1). */
 export const stageFormat = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION", "ROUND_ROBIN"]);
+export type StageFormat = z.infer<typeof stageFormat>;
+
+/** The names shown for each Format (spec §2.1). */
+export const FORMAT_NAMES: Record<TournamentFormat, string> = {
+  SINGLE_ELIMINATION: "Single Elimination",
+  DOUBLE_ELIMINATION: "Double Elimination",
+  ROUND_ROBIN: "Round robin",
+  ROUND_ROBIN_SINGLE_ELIMINATION: "Round robin → Single Elimination",
+  ROUND_ROBIN_DOUBLE_ELIMINATION: "Round robin → Double Elimination",
+};
+
+/** The Format of the Bracket in a Tournament Format, or `null` when it has none (round robin only). */
+export function bracketFormatOf(choice: TournamentFormat): Exclude<StageFormat, "ROUND_ROBIN"> | null {
+  if (choice === "ROUND_ROBIN") return null;
+  return choice.endsWith("DOUBLE_ELIMINATION") ? "DOUBLE_ELIMINATION" : "SINGLE_ELIMINATION";
+}
+
+/** Whether a Tournament Format starts with a round robin Stage. */
+export const hasRoundRobin = (choice: TournamentFormat): boolean => choice.startsWith("ROUND_ROBIN");
+
+/**
+ * Whether changing a Tournament's Format keeps its Stages: only the Bracket's Format changes (Single ↔
+ * Double Elimination, with or without a round robin Stage before it). Any other change rebuilds them as
+ * the new Format's defaults (round-robin spec §3.1).
+ */
+export function keepsStages(from: TournamentFormat, to: TournamentFormat): boolean {
+  return hasRoundRobin(from) === hasRoundRobin(to) && (from === "ROUND_ROBIN") === (to === "ROUND_ROBIN");
+}
+
+/** The Tournament Format its Stages' Formats (in play order) make up. */
+export function formatOfStages(stages: readonly { format: StageFormat }[]): TournamentFormat {
+  const first = stages[0];
+  const last = stages.at(-1);
+  if (!first || !last) throw new Error("A Tournament always has at least one Stage");
+  if (first.format !== "ROUND_ROBIN") return last.format;
+  if (stages.length === 1) return "ROUND_ROBIN";
+  return last.format === "DOUBLE_ELIMINATION"
+    ? "ROUND_ROBIN_DOUBLE_ELIMINATION"
+    : "ROUND_ROBIN_SINGLE_ELIMINATION";
+}
+
+/** The Tie-breakers Admins choose and order (Seed is implied last): the Stage's list as the database stores it. */
+export const tieBreaker = z.enum(["HEAD_TO_HEAD", "GAME_DIFFERENCE", "GAMES_WON"]);
+export type TieBreakerChoice = z.infer<typeof tieBreaker>;
 export const role = z.enum(["ADMIN", "ORGANIZER"]);
 
 /** The "Name Rounds from" setting (CONTEXT.md, Round). */
@@ -192,11 +246,15 @@ export const firstToOverrideInput = z.object({
 
 export const stageDefinitionInput = z.object({
   name,
-  /** `null` on the last Stage only. */
+  /** `null` on the last Stage only. A round robin Stage's Cut is worked out, so it's ignored there. */
   cut: count.nullable(),
   poolCount: count,
   defaultFirstTo: count,
   firstToOverrides: z.array(firstToOverrideInput).default([]),
+  /** Round robin Stage only, when a Bracket follows: how many of each Pool's top Finishes qualify. */
+  qualifiersPerPool: count.nullable().optional(),
+  /** Round robin Stage only, in the Admin's order (Seed is implied last). Left out, it stays as it was. */
+  tieBreakers: z.array(tieBreaker).max(3).optional(),
 });
 
 /** Replaces every Stage with this list, in play order. */

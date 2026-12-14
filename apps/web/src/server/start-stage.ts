@@ -16,6 +16,7 @@ import {
 } from "./live-updates";
 import { publishEventOfTournament } from "./event-operation";
 import { lockTournament, parseInput, type Db } from "./operation";
+import { createRoundRobinMatches } from "./start-round-robin";
 
 export interface StartStageResult {
   stage: Stage;
@@ -43,6 +44,10 @@ const previousStageNotCompleted = (position: number) =>
  * Participants, Seeds and Stage definitions, since every setup operation needs the Tournament in Draft.
  * It also publishes the Tournament (an Admin can Unpublish it again, which pauses its results), and ends check-in (registration
  * spec §6.1). Participants who haven't checked in never block the start: the setup page's `checkIn` warns.
+ *
+ * Stage 1 may be a round robin Stage (round-robin spec §4.1): then every Match of every Pool is created, all
+ * Ready, and checked the same way by the round robin checks (start-round-robin.ts). A round robin Stage with a
+ * Bracket after it can't be started yet (BRACKET_AFTER_ROUND_ROBIN_NOT_BUILT, #272).
  *
  * After commit, publishes `stage.started` and a `match.updated` for each of its Matches.
  */
@@ -73,30 +78,44 @@ export async function startStage(
     // The layout reruns the Stage checks for the actual Participants.
     const bracket = await loadBracket(tx, tournamentId);
     let acceptedWarnings: StageProblem[] = [];
-    if (stage.position === 1) {
-      const unseeded = bracket.participants.filter((p) => !p.seeded);
-      if (unseeded.length > 0) {
-        throw new RuleViolationError(
-          "PARTICIPANTS_UNSEEDED",
-          `Every Participant needs a Seed before the first Stage starts: ${unseeded.map((p) => p.entryName).join(", ")} ${unseeded.length === 1 ? "has" : "have"} none`,
-        );
+    let matches: Match[];
+    if (bracket.status === "roundRobin") {
+      // Only Stage 1 can be round robin, and every Match of it is created at once.
+      if (stage.position !== 1) throw new Error(`Stage ${stage.position} can't be round robin`);
+      ({ matches, acceptedWarnings } = await createRoundRobinMatches(
+        tx,
+        tournamentId,
+        stage.id,
+        bracket,
+        acceptWarnings,
+      ));
+    } else {
+      if (stage.position === 1) {
+        const unseeded = bracket.participants.filter((p) => !p.seeded);
+        if (unseeded.length > 0) {
+          throw new RuleViolationError(
+            "PARTICIPANTS_UNSEEDED",
+            `Every Participant needs a Seed before the first Stage starts: ${unseeded.map((p) => p.entryName).join(", ")} ${unseeded.length === 1 ? "has" : "have"} none`,
+          );
+        }
+        if (bracket.status === "blocked") throw new StagesBlockedError(bracket.blocked, bracket.warnings);
+        if (bracket.warnings.length > 0 && !acceptWarnings) {
+          throw new StageWarningsNotAcceptedError(bracket.warnings);
+        }
+        acceptedWarnings = bracket.warnings;
       }
-      if (bracket.status === "blocked") throw new StagesBlockedError(bracket.blocked, bracket.warnings);
-      if (bracket.warnings.length > 0 && !acceptWarnings) {
-        throw new StageWarningsNotAcceptedError(bracket.warnings);
-      }
-      acceptedWarnings = bracket.warnings;
-    }
-    // Stage definitions and Participants are locked once Stage 1 starts, so they still pass.
-    if (bracket.status === "blocked") throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
+      // Stage definitions and Participants are locked once Stage 1 starts, so they still pass.
+      if (bracket.status === "blocked")
+        throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
 
-    const progression = engineStartStage(bracket.running, bracket.matches, stage.position);
-    if (progression.status === "rejected") {
-      // The stored Stage statuses agreed, so the stored Matches disagree with them.
-      if (progression.code === "previousStageNotComplete") throw previousStageNotCompleted(stage.position);
-      throw new Error(`The engine refused to start ${stage.name}: ${progression.message}`);
+      const progression = engineStartStage(bracket.running, bracket.matches, stage.position);
+      if (progression.status === "rejected") {
+        // The stored Stage statuses agreed, so the stored Matches disagree with them.
+        if (progression.code === "previousStageNotComplete") throw previousStageNotCompleted(stage.position);
+        throw new Error(`The engine refused to start ${stage.name}: ${progression.message}`);
+      }
+      matches = await saveProgression(tx, bracket, progression);
     }
-    const matches = await saveProgression(tx, bracket, progression);
 
     const started = await tx.stage.update({
       where: { id: stage.id },
