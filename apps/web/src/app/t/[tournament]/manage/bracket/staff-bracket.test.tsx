@@ -77,6 +77,7 @@ function page(stages: PageStage[]): TournamentPage {
     matches: [match],
     placements: [],
     bracket: bracketData(layout, { stageNames: ["Pools", "Top 4"] }),
+    roundRobin: null,
     projected: false,
     blocked: [],
   };

@@ -1,5 +1,5 @@
 import type { StageStatus, TournamentStatus } from "@tournamentarc/db";
-import { FORMAT_NAMES } from "@tournamentarc/shared";
+import { FORMAT_NAMES, hasRoundRobin } from "@tournamentarc/shared";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { EventLogo } from "@/components/event-images";
@@ -16,6 +16,7 @@ import { tournamentHref } from "@/lib/tournament-paths";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
+import { isRoundRobinStage, RoundRobinStageContent } from "./round-robin-pool-grid";
 import { RegisterPanel } from "./register-panel";
 
 // What the Tournament page draws (ui-core spec §7.1) from the Tournament page read. Plain data in,
@@ -105,6 +106,8 @@ function Header({ page }: { page: TournamentPage }) {
 
 /** A Published Tournament in Draft: the Participants in Seed order and the Projected Bracket. */
 function Draft({ page }: { page: TournamentPage }) {
+  const roundRobinStage = page.stages.find((s) => isRoundRobinStage(page, s));
+  const roundRobin = roundRobinStage !== undefined;
   return (
     <>
       <section aria-labelledby="participants-heading" className="flex flex-col gap-3">
@@ -131,11 +134,18 @@ function Draft({ page }: { page: TournamentPage }) {
       <section aria-labelledby="projected-heading" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="projected-heading" className="text-lg font-semibold">
-            Projected Bracket
+            {roundRobin
+              ? roundRobinStage!.pools.length > 1
+                ? "Projected Pools"
+                : "Projected Pool"
+              : "Projected Bracket"}
           </h2>
           <Badge variant="outline">Projected, may change</Badge>
         </div>
-        {page.bracket ? (
+        {roundRobin ? (
+          // A round robin Tournament shows its Pool or Pools and their schedule (round-robin spec §6).
+          <RoundRobinStageContent page={page} stage={roundRobinStage!} />
+        ) : page.bracket ? (
           <Bracket {...page.bracket} />
         ) : (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
@@ -200,6 +210,7 @@ function StageHeading({ stage, id }: { stage: PageStage; id?: string }) {
 
 /** A Stage with several Pools shows the Pool grid; a Stage with one Pool shows its Bracket. */
 function StageContent({ page, stage }: { page: TournamentPage; stage: PageStage }) {
+  if (isRoundRobinStage(page, stage)) return <RoundRobinStageContent page={page} stage={stage} />;
   if (stage.pools.length > 1) return <PoolGrid page={page} stage={stage} />;
   const pool = stage.pools[0];
   if (!pool || !page.bracket) return null;
@@ -235,7 +246,11 @@ function Placements({ page }: { page: TournamentPage }) {
         {final ? "Placements" : "Placements so far"}
       </h2>
       {groups.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nobody has been knocked out yet.</p>
+        <p className="text-sm text-muted-foreground">
+          {hasRoundRobin(page.format)
+            ? "Placements are set once the Pool completes. The Standings show the order so far."
+            : "Nobody has been knocked out yet."}
+        </p>
       ) : (
         <ol className="divide-y rounded-lg border">
           {groups.map((group) => {

@@ -256,6 +256,49 @@ function Body({ card, theme }: { card: Card; theme: Theme }) {
           ))}
         </div>
       );
+    case "standings":
+      return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, width: 1104 }}>
+          <div style={{ display: "flex", fontSize: 24, fontWeight: 700, color: theme.muted }}>
+            {body.soFar ? "Standings so far" : "Standings"}
+          </div>
+          {body.rows.map((row) => (
+            <div key={row.position} style={{ display: "flex", alignItems: "center", gap: 20 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 56,
+                  height: 56,
+                  borderRadius: 28,
+                  fontSize: 30,
+                  fontWeight: 700,
+                  flexShrink: 0,
+                  backgroundColor: row.position === 1 ? theme.accent : theme.panel,
+                  color: row.position === 1 ? theme.accentText : theme.text,
+                }}
+              >
+                {String(row.position)}
+              </div>
+              <div
+                style={{
+                  ...ellipsis,
+                  fontSize: row.position === 1 ? 40 : 34,
+                  fontWeight: row.position === 1 ? 700 : 400,
+                  maxWidth: 800,
+                  opacity: row.dq ? 0.55 : 1,
+                }}
+              >
+                {row.dq ? `${row.name} (DQ)` : row.name}
+              </div>
+              <div style={{ display: "flex", marginLeft: "auto", fontSize: 34, color: theme.muted }}>
+                {`${row.won}–${row.lost}`}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
     case "pool": {
       const count = Math.max(body.columns.length, 1);
       const gap = 20;

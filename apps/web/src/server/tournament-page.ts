@@ -1,9 +1,12 @@
 import {
   roundRobinPlacements,
+  roundRobinProgress,
+  snakePools,
   tournamentPlacements,
   tournamentProgress,
   type MatchPosition,
   type Qualifiers,
+  type RoundRobinStage,
   type StageProblem,
 } from "@tournamentarc/bracket-engine";
 import type {
@@ -25,8 +28,9 @@ import {
 } from "@tournamentarc/shared";
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
+import type { RoundRobinData } from "@/components/round-robin/model";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
-import { loadRoundRobin } from "./round-robin-state";
+import { loadRoundRobin, roundRobinKey } from "./round-robin-state";
 import { effectiveRoleOf } from "./effective-role";
 import type { DescriptionImages } from "@/components/markdown/markdown-content";
 import { loadDescriptionImages } from "./description-images";
@@ -35,7 +39,7 @@ import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
-import { tournamentFormat } from "./tournament-format";
+import { toEngineTieBreakers, tournamentFormat } from "./tournament-format";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -185,6 +189,13 @@ export interface TournamentPage {
    * (Draft only), and then `blocked` says why.
    */
   bracket: BracketData | null;
+  /**
+   * What the round robin views draw from, when Stage 1 is a round robin Stage (round-robin spec §7):
+   * its Pools, Matches and rules, from which the Standings are worked out. Before the Stage starts
+   * it has no Matches and the views draw the schedule. `null` for an elimination Tournament, and
+   * while the round robin Stage can't be laid out yet (Draft only; `blocked` says why).
+   */
+  roundRobin: RoundRobinData | null;
   /** Draft: `bracket` is the Projected Bracket, which may change. */
   projected: boolean;
   /** Why there's no `bracket`. Empty whenever there is one. */
@@ -242,9 +253,10 @@ export async function tournamentPage(
     // One after another: a transaction has one connection, and pg warns about overlapping queries.
     const staff = viewerId === null ? undefined : await effectiveRoleOf(tx, tournament.id, viewerId);
     const bracket = await loadBracket(tx, tournament.id);
-    // A round robin-only Tournament's Placements are its Pool's Standings (round-robin spec §5).
+    // Once the round robin Stage has started its Matches are stored: the Standings (and, for a round
+    // robin-only Tournament, the Placements, round-robin spec §5) are worked out from them.
     const roundRobin =
-      bracket.status === "roundRobin" && tournament.stages.length === 1
+      bracket.status === "roundRobin" && tournament.status !== "DRAFT"
         ? await loadRoundRobin(tx, tournament.id)
         : null;
     return { tournament, staff, bracket, roundRobin };
@@ -272,6 +284,44 @@ export async function tournamentPage(
   const progress = ok && tournamentProgress(ok.running, ok.matches);
   const states = matchStates(ok?.matches ?? []);
 
+  // The round robin Stage's views draw from this. Before it starts the Pools are the Seeds snaked
+  // (with placeholder Seeds for anyone not seeded yet), and nothing is stored.
+  const first = tournament.stages[0];
+  let roundRobinData: RoundRobinData | null = null;
+  if (bracket.status === "roundRobin" && first) {
+    const dqd = new Set(participants.filter((p) => p.dqFromTournament).map((p) => p.participantId));
+    const stage: RoundRobinStage | null = roundRobin
+      ? roundRobin.stage
+      : bracket.blocked.length === 0 && bracket.participants.length > 0
+        ? {
+            pools: snakePools(
+              bracket.participants.map((p) => p.seed),
+              first.poolCount,
+            ),
+            firstTo: first.defaultFirstTo,
+            tieBreakers: toEngineTieBreakers(first.tieBreakers),
+            qualifiersPerPool: first.qualifiersPerPool,
+            dqFromTournament: [],
+          }
+        : null;
+    if (stage) {
+      roundRobinData = {
+        stage,
+        participants: bracket.participants.map((p) => ({
+          seed: p.seed,
+          entryName: p.entryName,
+          dqFromTournament: dqd.has(p.participantId),
+        })),
+        matches: (roundRobin?.matches ?? []).map((m) => {
+          const row = roundRobin!.rows.get(roundRobinKey(m.position))!;
+          return { ...m, matchId: row.id, version: row.version };
+        }),
+        cut: first.qualifiersPerPool === null ? null : first.poolCount * first.qualifiersPerPool,
+      };
+    }
+  }
+  const roundRobinComplete = roundRobin && roundRobinProgress(roundRobin.stage, roundRobin.matches);
+
   const stages: PageStage[] = tournament.stages.map((stage, s) => ({
     stageId: stage.id,
     name: stage.name,
@@ -294,7 +344,10 @@ export async function tournamentPage(
         poolId: pool.id,
         number: pool.number,
         label: pool.label,
-        complete: (progress && progress.stages[s]?.pools[p]?.complete) ?? false,
+        complete:
+          (s === 0 && roundRobinComplete
+            ? roundRobinComplete.pools[p]?.complete
+            : progress && progress.stages[s]?.pools[p]?.complete) ?? false,
         qualifierCount: ok?.running.layout.stages[s]?.pools[p]?.qualifiers ?? null,
         qualifiers,
         section,
@@ -334,7 +387,7 @@ export async function tournamentPage(
   // None until the Pool completes (round-robin spec §5), from confirmed results.
   const placed = ok
     ? tournamentPlacements(ok.running, ok.matches)
-    : roundRobin
+    : roundRobin && tournament.stages.length === 1
       ? roundRobinPlacements(roundRobin.stage, roundRobin.matches)
       : [];
   const placements: PagePlacement[] = placed.flatMap((p) =>
@@ -385,8 +438,9 @@ export async function tournamentPage(
     matches,
     placements,
     bracket: bracketData,
+    roundRobin: roundRobinData,
     projected: tournament.status === "DRAFT",
-    blocked: bracket.status === "blocked" ? bracket.blocked : [],
+    blocked: bracket.status === "ok" ? [] : bracket.blocked,
   };
 }
 

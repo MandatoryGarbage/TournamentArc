@@ -85,6 +85,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     matches: [],
     placements: [],
     bracket: null,
+    roundRobin: null,
     projected: false,
     blocked: [],
     ...extra,
