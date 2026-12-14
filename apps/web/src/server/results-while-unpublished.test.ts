@@ -2,6 +2,7 @@ import type { Match, Participant } from "@tournamentarc/db";
 import { describe, expect, it } from "vitest";
 import { correctResult } from "./corrections";
 import { dqFromTournament, undoDqFromTournament } from "./dq-from-tournament";
+import { WinnerChangeNotConfirmedError } from "./errors";
 import { callMatch, dqInMatch, reportResult, uncallMatch } from "./matches";
 import { db } from "./testing/db";
 import { setUpStartedStage } from "./testing/fixtures";
@@ -36,6 +37,18 @@ const dqIn = (userId: string, match: Match, participant: Participant) =>
     dqParticipantId: participant.id,
   });
 
+/** Runs a winner-changing operation, confirming the later Matches it clears the way the UI does. */
+async function confirming<T>(
+  run: (confirmedClears?: { matchId: string; version: number }[]) => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof WinnerChangeNotConfirmedError)) throw error;
+    return run(error.clears.map((m) => ({ matchId: m.id, version: m.version })));
+  }
+}
+
 const fresh = (match: Match) => db.match.findUniqueOrThrow({ where: { id: match.id } });
 
 describe("results while a Started Tournament is Unpublished", () => {
@@ -69,12 +82,15 @@ describe("results while a Started Tournament is Unpublished", () => {
     const completedDq = await fresh(dqd);
 
     for (const target of [completedPlayed, completedDq]) {
-      const corrected = await correctResult(db, organizer.id, {
-        tournamentId: tournament.id,
-        matchId: target.id,
-        version: target.version,
-        result: { outcome: "PLAYED", scoreA: 0, scoreB: 2 },
-      });
+      const corrected = await confirming((confirmedClears) =>
+        correctResult(db, organizer.id, {
+          tournamentId: tournament.id,
+          matchId: target.id,
+          version: target.version,
+          result: { outcome: "PLAYED", scoreA: 0, scoreB: 2 },
+          confirmedClears,
+        }),
+      );
       expect(corrected.match).toMatchObject({ scoreA: 0, scoreB: 2 });
     }
   });
@@ -90,10 +106,13 @@ describe("results while a Started Tournament is Unpublished", () => {
       (await db.participant.findUniqueOrThrow({ where: { id: participants[3]!.id } })).tournamentDqAt,
     ).not.toBeNull();
 
-    await undoDqFromTournament(db, organizer.id, {
-      tournamentId: tournament.id,
-      participantId: participants[3]!.id,
-    });
+    await confirming((confirmedClears) =>
+      undoDqFromTournament(db, organizer.id, {
+        tournamentId: tournament.id,
+        participantId: participants[3]!.id,
+        confirmedClears,
+      }),
+    );
     expect(
       (await db.participant.findUniqueOrThrow({ where: { id: participants[3]!.id } })).tournamentDqAt,
     ).toBeNull();
