@@ -123,7 +123,9 @@ export async function correctionPreview(
         match,
         clears: [],
         blockedBy: [],
-        roundRobin: result ? roundRobinImpactOf(loaded, match, reportedFrom(result, match, loaded.seeds)) : null,
+        roundRobin: result
+          ? roundRobinImpactOf(loaded, match, reportedFrom(result, match, loaded.seeds))
+          : null,
       };
     }
     const bracket = await loadStartedBracket(tx, tournamentId);
@@ -207,7 +209,12 @@ async function correctRoundRobinMatch(
     }
     throw new Error(`The engine refused the correction: ${correction.message}`);
   }
-  const corrected = correction.matches.find((m) => m.position.round === position.round && m.position.pool === position.pool && m.position.position === position.position)!;
+  const corrected = correction.matches.find(
+    (m) =>
+      m.position.round === position.round &&
+      m.position.pool === position.pool &&
+      m.position.position === position.position,
+  )!;
   const winnerChanged = loaded.seeds.participantIdOf(corrected.result!.winner) !== row.winnerId;
   const written = await saveRoundRobin(tx, loaded, correction, {
     reportedBy: { position, userId: actingUserId },

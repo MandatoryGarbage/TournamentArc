@@ -62,7 +62,8 @@ export const snapshotRoundKey = (side: LiveMatch["side"], round: number): string
  * A Match's identity in the Tournament: its place in the Bracket, or for a round robin Match its
  * Pool (by id, as the browser has it), Round and position.
  */
-export type QueuedPosition = MatchPosition | { side: "roundRobin"; poolId: string; round: number; position: number };
+export type QueuedPosition =
+  MatchPosition | { side: "roundRobin"; poolId: string; round: number; position: number };
 
 /** A result as an Organizer reports it, in database terms (Participant ids). */
 export type QueuedResult =

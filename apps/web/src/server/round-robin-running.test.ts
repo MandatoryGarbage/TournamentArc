@@ -94,9 +94,12 @@ async function playAll(pool: Pool, except: [number, number][] = []) {
 
 const storedPlacements = async (tournamentId: string) =>
   Object.fromEntries(
-    (await db.placement.findMany({ where: { participant: { tournamentId } }, include: { participant: true } })).map(
-      (p) => [p.participant.entryName, `${p.number}${p.byDq ? " DQ" : ""}`],
-    ),
+    (
+      await db.placement.findMany({
+        where: { participant: { tournamentId } },
+        include: { participant: true },
+      })
+    ).map((p) => [p.participant.entryName, `${p.number}${p.byDq ? " DQ" : ""}`]),
   );
 
 /** Starts a Stage after the Pool, as shape 2 will have it: the Pool qualifies two, and the Bracket is Started. */
@@ -152,9 +155,10 @@ describe("the Match queue in a round robin Pool", () => {
 
     const busyOf = (a: number, b: number) =>
       rows
-        .filter((r) =>
-          [r.participantA.entryName, r.participantB.entryName].sort().join() ===
-          [`Player ${a}`, `Player ${b}`].sort().join(),
+        .filter(
+          (r) =>
+            [r.participantA.entryName, r.participantB.entryName].sort().join() ===
+            [`Player ${a}`, `Player ${b}`].sort().join(),
         )
         .map((r) => r.busyParticipantIds)[0]!;
     // The called Match itself isn't marked, and neither is a Match of two idle Participants.
@@ -197,7 +201,10 @@ describe("the Match queue in a round robin Pool", () => {
     await pool.win(1, 2);
     const poolRow = await db.pool.findFirstOrThrow({ where: { stage: { tournamentId: pool.tournamentId } } });
 
-    const rows = await matchQueue(db, pool.organizer.id, { tournamentId: pool.tournamentId, poolId: poolRow.id });
+    const rows = await matchQueue(db, pool.organizer.id, {
+      tournamentId: pool.tournamentId,
+      poolId: poolRow.id,
+    });
     const none = await matchQueue(db, pool.organizer.id, { tournamentId: pool.tournamentId, poolId: "nope" });
 
     expect(rows).toHaveLength(9);
@@ -293,15 +300,21 @@ describe("reporting a round robin Match", () => {
       "Player 4": "4",
       "Player 5": "5",
     });
-    expect((await placementsForTournament(db, { tournamentId: pool.tournamentId })).map((p) => [p.entryName, p.number]))
-      .toEqual([
-        ["Player 1", 1],
-        ["Player 2", 2],
-        ["Player 3", 3],
-        ["Player 4", 4],
-        ["Player 5", 5],
-      ]);
-    const player = await db.player.findFirstOrThrow({ where: { participants: { some: { id: pool.participants[2]!.id } } } });
+    expect(
+      (await placementsForTournament(db, { tournamentId: pool.tournamentId })).map((p) => [
+        p.entryName,
+        p.number,
+      ]),
+    ).toEqual([
+      ["Player 1", 1],
+      ["Player 2", 2],
+      ["Player 3", 3],
+      ["Player 4", 4],
+      ["Player 5", 5],
+    ]);
+    const player = await db.player.findFirstOrThrow({
+      where: { participants: { some: { id: pool.participants[2]!.id } } },
+    });
     expect(await placementsForPlayer(db, { playerId: player.id })).toMatchObject([
       { format: "ROUND_ROBIN", number: 3 },
     ]);
@@ -660,7 +673,9 @@ describe("correcting a round robin result", () => {
     await playAll(pool);
     expect(await storedPlacements(pool.tournamentId)).toMatchObject({ "Player 1": "1", "Player 2": "2" });
     const match = await pool.between(1, 2);
-    const others = await db.match.findMany({ where: { tournamentId: pool.tournamentId, id: { not: match.id } } });
+    const others = await db.match.findMany({
+      where: { tournamentId: pool.tournamentId, id: { not: match.id } },
+    });
     const { publisher, published } = recordingPublisher();
 
     const result = await correctResult(
@@ -682,7 +697,10 @@ describe("correcting a round robin result", () => {
     expect(result.winnerChanged).toBe(true);
     expect(result.matches).toHaveLength(1);
     expect(result.removedMatches).toEqual([]);
-    expect(result.match).toMatchObject({ winnerId: pool.participants[1]!.id, reportedById: pool.organizer.id });
+    expect(result.match).toMatchObject({
+      winnerId: pool.participants[1]!.id,
+      reportedById: pool.organizer.id,
+    });
     // No other Match changed.
     expect(await db.match.findMany({ where: { id: { in: others.map((m) => m.id) } } })).toEqual(others);
     // The Pool stays complete: only match.updated is published (spec §4.7).
@@ -748,7 +766,11 @@ describe("correcting a round robin result", () => {
         scoreB: match.participantAId === pool.participants[0]!.id ? 0 : 2,
       },
     });
-    expect(played.match).toMatchObject({ outcome: "PLAYED", dqParticipantId: null, winnerId: pool.participants[0]!.id });
+    expect(played.match).toMatchObject({
+      outcome: "PLAYED",
+      dqParticipantId: null,
+      winnerId: pool.participants[0]!.id,
+    });
   });
 
   it("is refused for a Match that isn't Completed", async () => {
@@ -853,7 +875,10 @@ describe("the Match panel and the offline snapshot", () => {
     const pool = await startedPool(4);
     const match = await pool.between(1, 2);
 
-    const panel = await matchPanel(db, pool.organizer.id, { tournamentId: pool.tournamentId, matchId: match.id });
+    const panel = await matchPanel(db, pool.organizer.id, {
+      tournamentId: pool.tournamentId,
+      matchId: match.id,
+    });
 
     expect(panel).toMatchObject({ side: "ROUND_ROBIN", stageName: "Pools", poolNumber: 1, status: "READY" });
     expect(panel.roundName).toMatch(/^Round \d$/);

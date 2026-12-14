@@ -114,7 +114,10 @@ describe("projecting Queued round robin reports", () => {
     const snapshot = makeRoundRobinSnapshot({ players: 3 });
     let queue = queueBetween(snapshot, [], 1, 2, aWins, "a");
     queue = queueBetween(snapshot, queue, 1, 3, aWins, "b");
-    expect(projectQueue(snapshot, queue).pools.get("pool-1-1")).toEqual({ complete: false, provisional: false });
+    expect(projectQueue(snapshot, queue).pools.get("pool-1-1")).toEqual({
+      complete: false,
+      provisional: false,
+    });
 
     queue = queueBetween(snapshot, queue, 2, 3, aWins, "c");
     const projection = projectQueue(snapshot, queue);

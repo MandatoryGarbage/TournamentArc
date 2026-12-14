@@ -227,7 +227,8 @@ export function overlayBracketMatches(
   projection: QueueProjection | null,
 ): BracketOverlay {
   // A round robin Stage has no Bracket to draw.
-  if (!snapshot || snapshot.roundRobin || !hasProvisional(projection)) return { matches, provisional: noPositions };
+  if (!snapshot || snapshot.roundRobin || !hasProvisional(projection))
+    return { matches, provisional: noPositions };
   const index = seedIndex(snapshot.seeds);
   const projected = new Map<string, MatchState>();
   for (const m of projection.matches) {

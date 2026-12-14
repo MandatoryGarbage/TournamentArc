@@ -71,7 +71,12 @@ const engineStatus: Record<Exclude<MatchStatus, "PENDING">, RoundRobinMatchState
 function resultColumns(state: RoundRobinMatchState, seeds: SeedMap) {
   const { result } = state;
   return {
-    status: state.status === "completed" ? ("COMPLETED" as const) : state.status === "inProgress" ? ("IN_PROGRESS" as const) : ("READY" as const),
+    status:
+      state.status === "completed"
+        ? ("COMPLETED" as const)
+        : state.status === "inProgress"
+          ? ("IN_PROGRESS" as const)
+          : ("READY" as const),
     winnerId: result ? seeds.participantIdOf(result.winner) : null,
     outcome: result ? (result.outcome === "dq" ? ("DQ" as const) : ("PLAYED" as const)) : null,
     scoreA: result?.outcome === "played" ? result.scoreA : null,
@@ -291,7 +296,8 @@ export async function saveRoundRobinCompletion(
     }
   }
 
-  if (loaded.roundRobinOnly && (was.complete || now.complete)) await storeRoundRobinPlacements(tx, loaded, after);
+  if (loaded.roundRobinOnly && (was.complete || now.complete))
+    await storeRoundRobinPlacements(tx, loaded, after);
   return result;
 }
 

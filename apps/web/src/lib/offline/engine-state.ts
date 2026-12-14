@@ -44,7 +44,9 @@ export const positionKey = (p: QueuedPosition): string =>
     : `${p.side}:${p.round}:${p.position}`;
 
 /** A stored Match's identity: its place in the Bracket, or its Pool, Round and position in a round robin Pool. */
-export function queuedPosition(row: Pick<LiveMatch, "side" | "round" | "position" | "poolId">): QueuedPosition {
+export function queuedPosition(
+  row: Pick<LiveMatch, "side" | "round" | "position" | "poolId">,
+): QueuedPosition {
   if (row.side === "ROUND_ROBIN") {
     return { side: "roundRobin", poolId: row.poolId, round: row.round, position: row.position };
   }
@@ -248,7 +250,12 @@ export function mergeMatches(held: readonly LiveMatch[], incoming: readonly Live
   return added.length === 0 ? merged : [...merged, ...added].sort(bracketOrder);
 }
 
-const sideOrder: Record<LiveMatch["side"], number> = { ROUND_ROBIN: 0, WINNERS: 1, LOSERS: 2, GRAND_FINALS: 3 };
+const sideOrder: Record<LiveMatch["side"], number> = {
+  ROUND_ROBIN: 0,
+  WINNERS: 1,
+  LOSERS: 2,
+  GRAND_FINALS: 3,
+};
 /** Bracket order, as the server returns Matches: side, round, position. Round robin Matches go by Round, then Pool. */
 export const bracketOrder = (a: LiveMatch, b: LiveMatch): number =>
   sideOrder[a.side] - sideOrder[b.side] ||

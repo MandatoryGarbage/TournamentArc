@@ -199,7 +199,13 @@ export function makeRoundRobinSnapshot(
     seeds: seedRecord,
     stages: [{ id: "stage-1", number: 1, status: "STARTED", poolIds }],
     participants: seedList.map((seed) => ({ id: participantId(seed), entryName: `Player ${seed}`, seed })),
-    pools: poolIds.map((id, i) => ({ id, number: i + 1, label: null, stageId: "stage-1", stageName: "Pools" })),
+    pools: poolIds.map((id, i) => ({
+      id,
+      number: i + 1,
+      label: null,
+      stageId: "stage-1",
+      stageName: "Pools",
+    })),
     roundNames: {},
   };
 }
@@ -314,12 +320,7 @@ export class FakeServer {
     if (position.side === "roundRobin") throw new Error("A round robin position in a Bracket");
     const running = this.snapshot.running!;
     const states = [...this.matches.values()].sort(bracketOrder).map((m) => toMatchState(m, this.index));
-    const progression = reportResult(
-      running,
-      states,
-      position,
-      toReportedResult(result, this.index),
-    );
+    const progression = reportResult(running, states, position, toReportedResult(result, this.index));
     if (progression.status === "rejected") {
       const rule = progression.code === "matchNotReady" ? "MATCH_NOT_READY" : "INVALID_SCORE";
       return { failure: { kind: "RuleViolationError", rule, message: progression.message } };
@@ -360,14 +361,27 @@ export class FakeServer {
     const states = rows.map((m) => toRoundRobinState(m, poolIds.indexOf(m.poolId) + 1, this.index));
     const key = positionKey(position);
     const at = rows.findIndex((m) => positionKey(queuedPosition(m)) === key);
-    const progression = reportRoundRobinResult(stage, states, states[at]!.position, toReportedResult(result, this.index));
+    const progression = reportRoundRobinResult(
+      stage,
+      states,
+      states[at]!.position,
+      toReportedResult(result, this.index),
+    );
     if (progression.status === "rejected") {
       const rule = progression.code === "matchNotReady" ? "MATCH_NOT_READY" : "INVALID_SCORE";
       return { failure: { kind: "RuleViolationError", rule, message: progression.message } };
     }
     const written: LiveMatch[] = [];
     progression.matches.forEach((state, i) => {
-      if (!progression.updated.some((p) => p.pool === state.position.pool && p.round === state.position.round && p.position === state.position.position)) return;
+      if (
+        !progression.updated.some(
+          (p) =>
+            p.pool === state.position.pool &&
+            p.round === state.position.round &&
+            p.position === state.position.position,
+        )
+      )
+        return;
       const row = rows[i]!;
       const next = { ...withState(row, state, this.index), version: row.version + 1 };
       this.matches.set(row.id, { ...next, reportedAt: next.reportedAt ?? "2026-12-03T10:00:00.000Z" });

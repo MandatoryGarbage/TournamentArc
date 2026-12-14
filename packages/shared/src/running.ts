@@ -62,7 +62,11 @@ export const correctedResult = z.discriminatedUnion("outcome", [
  * the corrected `result` being considered, to show how the Pool's Standings would change
  * (round-robin spec §4.5).
  */
-export const correctionPreviewInput = z.object({ tournamentId: id, matchId: id, result: correctedResult.optional() });
+export const correctionPreviewInput = z.object({
+  tournamentId: id,
+  matchId: id,
+  result: correctedResult.optional(),
+});
 export type CorrectionPreviewInput = z.input<typeof correctionPreviewInput>;
 
 /** Correct result (spec §4.4). */

@@ -96,39 +96,42 @@ export async function correctionPreviewView(
     else if (m.status === "READY") result = "Ready";
     return { matchId: m.id, version: m.version, title: `${a} vs ${b}`, where, result };
   };
-  const standings = roundRobin && (() => {
-    const pool = poolOf.get(roundRobin.poolId) ?? null;
-    const entry = (id: string) => name(id) ?? "A Participant";
-    const where = pool ? [pool.stage.name, pool.label ?? `Pool ${pool.number}`].join(" · ") : "Pool";
-    const positionOf = (lines: typeof roundRobin.before) => new Map(lines.map((l) => [l.participantId, l.position]));
-    const was = positionOf(roundRobin.before);
-    const now = positionOf(roundRobin.after);
-    const lines = (list: typeof roundRobin.before, other: Map<string, number>): StandingsLineView[] =>
-      list.map((l) => {
-        const diff = l.gamesWon - l.gamesLost;
-        return {
-          participantId: l.participantId,
-          entryName: entry(l.participantId),
-          position: l.position,
-          record: `${l.matchesWon}–${l.matchesLost}`,
-          gameDifference: diff > 0 ? `+${diff}` : `${diff}`,
-          dq: l.dqFromTournament,
-          otherPosition: other.get(l.participantId) ?? l.position,
-        };
-      });
-    const q = roundRobin.qualifiers;
-    return {
-      where,
-      before: lines(roundRobin.before, now),
-      after: lines(roundRobin.after, was),
-      changesFinish: roundRobin.changesFinish,
-      qualifiers: q && {
-        before: q.before.map(entry),
-        after: q.after.map(entry),
-        changed: q.before.join() !== q.after.join(),
-      },
-      blocked: roundRobin.blocked,
-    };
-  })();
+  const standings =
+    roundRobin &&
+    (() => {
+      const pool = poolOf.get(roundRobin.poolId) ?? null;
+      const entry = (id: string) => name(id) ?? "A Participant";
+      const where = pool ? [pool.stage.name, pool.label ?? `Pool ${pool.number}`].join(" · ") : "Pool";
+      const positionOf = (lines: typeof roundRobin.before) =>
+        new Map(lines.map((l) => [l.participantId, l.position]));
+      const was = positionOf(roundRobin.before);
+      const now = positionOf(roundRobin.after);
+      const lines = (list: typeof roundRobin.before, other: Map<string, number>): StandingsLineView[] =>
+        list.map((l) => {
+          const diff = l.gamesWon - l.gamesLost;
+          return {
+            participantId: l.participantId,
+            entryName: entry(l.participantId),
+            position: l.position,
+            record: `${l.matchesWon}–${l.matchesLost}`,
+            gameDifference: diff > 0 ? `+${diff}` : `${diff}`,
+            dq: l.dqFromTournament,
+            otherPosition: other.get(l.participantId) ?? l.position,
+          };
+        });
+      const q = roundRobin.qualifiers;
+      return {
+        where,
+        before: lines(roundRobin.before, now),
+        after: lines(roundRobin.after, was),
+        changesFinish: roundRobin.changesFinish,
+        qualifiers: q && {
+          before: q.before.map(entry),
+          after: q.after.map(entry),
+          changed: q.before.join() !== q.after.join(),
+        },
+        blocked: roundRobin.blocked,
+      };
+    })();
   return { clears: clears.map(describe), blockedBy: blockedBy.map(describe), standings: standings ?? null };
 }

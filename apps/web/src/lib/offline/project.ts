@@ -201,16 +201,27 @@ function bracketModel(snapshot: BracketSnapshot, index: SeedIndex): Model {
     base: snapshot.matches.map((m) => toMatchState(m, index)),
     keyOf: (state) => positionKey((state as MatchState).position),
     report(states, r, reported) {
-      const progression = reportResult(running, states as MatchState[], (states.find(
-        (s) => positionKey((s as MatchState).position) === positionKey(r.position),
-      ) as MatchState).position, reported);
+      const progression = reportResult(
+        running,
+        states as MatchState[],
+        (
+          states.find(
+            (s) => positionKey((s as MatchState).position) === positionKey(r.position),
+          ) as MatchState
+        ).position,
+        reported,
+      );
       if (progression.status === "rejected") {
         return { reason: engineReason(progression.code), message: progression.message };
       }
       return progression.matches;
     },
     create: (state) =>
-      newMatch(state as MatchState, poolIdOf(snapshot, layout.get(positionKey((state as MatchState).position))), index),
+      newMatch(
+        state as MatchState,
+        poolIdOf(snapshot, layout.get(positionKey((state as MatchState).position))),
+        index,
+      ),
     pools(before, after) {
       const was = tournamentProgress(running, before as MatchState[]);
       const now = tournamentProgress(running, after as MatchState[]);
@@ -245,7 +256,9 @@ function roundRobinModel(snapshot: BracketSnapshot, index: SeedIndex): Model {
       .map((m) => toRoundRobinState(m, poolNumber.get(m.poolId)!, index)),
     keyOf: (state) => roundRobinStateKey(poolIds, state as RoundRobinMatchState),
     report(states, r, reported) {
-      const at = states.find((s) => roundRobinStateKey(poolIds, s as RoundRobinMatchState) === positionKey(r.position));
+      const at = states.find(
+        (s) => roundRobinStateKey(poolIds, s as RoundRobinMatchState) === positionKey(r.position),
+      );
       const progression = reportRoundRobinResult(
         stage,
         states as RoundRobinMatchState[],

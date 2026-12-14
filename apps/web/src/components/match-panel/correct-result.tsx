@@ -216,7 +216,11 @@ export function CorrectResult({
     <div className="space-y-3 border-t pt-4">
       <h3 className="text-sm font-medium">Correct result</h3>
 
-      {preview.saving && <p className="text-sm text-muted-foreground">Checking later Matches…</p>}
+      {preview.saving && (
+        <p className="text-sm text-muted-foreground">
+          {roundRobin ? "Checking the Standings…" : "Checking later Matches…"}
+        </p>
+      )}
       {problem && (
         <p role="alert" className="text-sm text-destructive">
           {problem}

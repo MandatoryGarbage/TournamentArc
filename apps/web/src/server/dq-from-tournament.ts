@@ -23,12 +23,7 @@ import {
 } from "./bracket-state";
 import { impactOf, requireConfirmed, saveReopening, type CorrectResultResult } from "./corrections";
 import { NotFoundError, RuleViolationError } from "./errors";
-import {
-  loadStartedBracket,
-  roundRobinPositionOf,
-  saveCompletion,
-  type ReportResultResult,
-} from "./matches";
+import { loadStartedBracket, roundRobinPositionOf, saveCompletion, type ReportResultResult } from "./matches";
 import {
   loadRoundRobin,
   saveRoundRobin,
@@ -116,7 +111,12 @@ export async function dqFromTournament(
         throw new Error(`The engine refused DQ from the Tournament: ${progression.message}`);
       }
       const matches = await saveRoundRobin(tx, roundRobin, progression);
-      const completion = await saveRoundRobinCompletion(tx, roundRobin, roundRobin.matches, progression.matches);
+      const completion = await saveRoundRobinCompletion(
+        tx,
+        roundRobin,
+        roundRobin.matches,
+        progression.matches,
+      );
       return {
         participant,
         matches,

@@ -61,7 +61,9 @@ export async function matchQueue(
 
   // Array.prototype.sort is stable, so each group keeps the Round order from the query.
   const name = roundNamer(naming);
-  return matches.map((m) => toRow(m, name, playing)).sort((a, b) => groupOrder[a.status] - groupOrder[b.status]);
+  return matches
+    .map((m) => toRow(m, name, playing))
+    .sort((a, b) => groupOrder[a.status] - groupOrder[b.status]);
 }
 
 function toRow(

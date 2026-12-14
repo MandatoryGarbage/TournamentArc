@@ -75,7 +75,8 @@ export function StandingsChange({ standings }: { standings: StandingsChangeView 
       </div>
       {standings.qualifiers?.changed && (
         <p className="text-sm wrap-anywhere">
-          Qualifiers change: {standings.qualifiers.before.join(", ")} become {standings.qualifiers.after.join(", ")}.
+          Qualifiers change: {standings.qualifiers.before.join(", ")} become{" "}
+          {standings.qualifiers.after.join(", ")}.
         </p>
       )}
     </div>
