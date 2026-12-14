@@ -31,8 +31,8 @@ export interface StandingsLineView {
   gameDifference: string;
   /** Whether the Participant is DQ'd from the Tournament. */
   dq: boolean;
-  /** Whether their position is different on the other side of the correction. */
-  moved: boolean;
+  /** Their position on the other side of the correction: after it for a "before" line, before it for an "after" line. */
+  otherPosition: number;
 }
 
 /** What a round robin correction does to its Pool (round-robin spec §4.5). */
@@ -113,7 +113,7 @@ export async function correctionPreviewView(
           record: `${l.matchesWon}–${l.matchesLost}`,
           gameDifference: diff > 0 ? `+${diff}` : `${diff}`,
           dq: l.dqFromTournament,
-          moved: other.get(l.participantId) !== l.position,
+          otherPosition: other.get(l.participantId) ?? l.position,
         };
       });
     const q = roundRobin.qualifiers;

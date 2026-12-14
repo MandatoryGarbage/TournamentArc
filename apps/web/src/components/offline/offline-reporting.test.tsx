@@ -289,7 +289,7 @@ describe("offline reporting on the Bracket", () => {
     h.loadPanel.mockRejectedValue(new Error("offline"));
     const index = seedIndex(snapshot.seeds);
     const states = snapshot.matches.map((m) => toMatchState(m, index));
-    const data = bracketData(snapshot.running.layout, { matches: states });
+    const data = bracketData(snapshot.running!.layout, { matches: states });
     const stored = snapshot.matches.map((m, i) => ({
       matchId: m.id,
       version: m.version,

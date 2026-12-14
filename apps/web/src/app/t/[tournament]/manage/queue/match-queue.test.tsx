@@ -37,6 +37,7 @@ function row(overrides: Partial<MatchQueueRow> & { matchId: string }): MatchQueu
     firstTo: 3,
     participantA: { participantId: "a", entryName: "Alice", seed: 1 },
     participantB: { participantId: "b", entryName: "Bob", seed: 2 },
+    busyParticipantIds: [],
     ...overrides,
   };
 }

@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import type { CorrectionPreviewMatch } from "@/server/correction-view";
+import type {
+  CorrectionPreviewMatch,
+  StandingsChangeView,
+  StandingsLineView,
+} from "@/server/correction-view";
 import { Button } from "@/components/ui/button";
 import { type Outcome, WinnerBlock } from "./outcome";
 
@@ -20,6 +24,64 @@ export function ClearedMatches({ matches }: { matches: CorrectionPreviewMatch[] 
   );
 }
 
+/** One side of a Pool's Standings in the correction preview: position, Entry Name and record. */
+function StandingsList({
+  title,
+  lines,
+  showWas,
+}: {
+  title: string;
+  lines: StandingsLineView[];
+  /** Mark who moved: "(was 2nd)". */
+  showWas?: boolean;
+}) {
+  return (
+    <div className="min-w-0 space-y-1">
+      <h4 className="text-sm font-medium">{title}</h4>
+      <ol className="space-y-1 text-sm">
+        {lines.map((l) => (
+          <li
+            key={l.participantId}
+            data-moved={l.otherPosition !== l.position}
+            className="flex gap-2 wrap-anywhere"
+          >
+            <span className="w-5 shrink-0 text-right tabular-nums">{l.position}.</span>
+            <span className={l.otherPosition !== l.position ? "font-semibold" : undefined}>
+              {l.entryName}
+              {l.dq && " (DQ'd)"}{" "}
+              <span className="font-normal text-muted-foreground">
+                {l.record}, {l.gameDifference} Games
+                {showWas && l.otherPosition !== l.position && `, was ${l.otherPosition}`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/**
+ * A round robin correction that changes a position (round-robin spec §4.5): the Pool's Standings before
+ * and after, with who moved, and which Qualifiers change when a Bracket follows.
+ */
+export function StandingsChange({ standings }: { standings: StandingsChangeView }) {
+  return (
+    <div className="space-y-3" data-standings-change>
+      <p className="text-sm font-medium">{standings.where}: the Standings change.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <StandingsList title="Standings before" lines={standings.before} />
+        <StandingsList title="Standings after" lines={standings.after} showWas />
+      </div>
+      {standings.qualifiers?.changed && (
+        <p className="text-sm wrap-anywhere">
+          Qualifiers change: {standings.qualifiers.before.join(", ")} become {standings.qualifiers.after.join(", ")}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * The correction preview (UI spec §6.5): changing the winner clears these later Matches. The new
  * winner leads, with what the result was before under it, and the Confirm button names them. The
@@ -32,6 +94,7 @@ export function CorrectionPreview({
   clears,
   changed,
   winnerChanged = true,
+  standings = null,
   saving,
   onConfirm,
   onCancel,
@@ -45,6 +108,8 @@ export function CorrectionPreview({
   changed: boolean;
   /** False when only the Score changes: the label and Confirm say so, and nothing is cleared. */
   winnerChanged?: boolean;
+  /** A round robin Match: the Pool's Standings before and after. Nothing else is ever cleared there. */
+  standings?: StandingsChangeView | null;
   saving: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -94,6 +159,7 @@ export function CorrectionPreview({
           : `It clears ${clears.length} later ${clears.length === 1 ? "Match" : "Matches"} back to waiting for their Participants:`}
       </p>
       {clears.length > 0 && <ClearedMatches matches={clears} />}
+      {standings?.changesFinish && <StandingsChange standings={standings} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <Button
           type="button"

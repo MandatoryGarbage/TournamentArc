@@ -7,9 +7,9 @@ import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { failureMessage } from "@/lib/operations/messages";
 import { useOperation } from "@/lib/operations/use-operation";
-import type { CorrectionPreviewMatch } from "@/server/correction-view";
+import type { CorrectionPreviewMatch, StandingsChangeView } from "@/server/correction-view";
 import { correctionPreviewAction, correctResultPanelAction } from "./correction-actions";
-import { ClearedMatches, CorrectionPreview } from "./correction-preview";
+import { ClearedMatches, CorrectionPreview, StandingsChange } from "./correction-preview";
 import { isStale } from "./match-changed";
 import { type Outcome, outcomeOf } from "./outcome";
 
@@ -20,6 +20,8 @@ interface Pending {
   /** What it turns the result into, winner first. */
   next: Outcome;
   clears: CorrectionPreviewMatch[];
+  /** A round robin Match: how the Pool's Standings change. */
+  standings: StandingsChangeView | null;
   /** The list differs from the one shown before: the server refused the earlier confirmation. */
   changed: boolean;
   /** False for a keyboard correction that keeps the winner: it still waits for Confirm. */
@@ -28,6 +30,8 @@ interface Pending {
 
 const BLOCKED =
   "A later Stage has already started, so the winner can't be changed. You can still correct the Score without changing the winner.";
+const BLOCKED_FINISH =
+  "The next Stage has already started, and this correction would change a Finish in the Pool, so it can't be made. A correction that moves nobody is still allowed.";
 
 /**
  * Correct result for a Completed Match (UI spec §6.5), inside the Match panel. The same Score input
@@ -64,6 +68,8 @@ export function CorrectResult({
   const [open, setOpen] = useState(proposed !== undefined);
   const started = useRef(false);
   const [blocked, setBlocked] = useState<CorrectionPreviewMatch[] | null>(null);
+  /** A round robin correction that would change a Finish after the next Stage started: refused. */
+  const [blockedFinish, setBlockedFinish] = useState<StandingsChangeView | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -105,15 +111,25 @@ export function CorrectResult({
   const winner = byId(result.winnerId);
   const other = winner === a ? b : a;
 
-  /** Looks up what a winner change would clear now. `null` if the lookup failed. */
-  async function lookUp() {
+  const roundRobin = match.side === "ROUND_ROBIN";
+
+  /**
+   * Looks up what a winner change would clear now, and in a round robin Pool how the Standings would
+   * change with `corrected`. `null` if the lookup failed.
+   */
+  async function lookUp(corrected?: Corrected) {
     setProblem(null);
-    const r = await preview.run({ tournamentId, matchId: match.matchId });
+    const r = await preview.run({
+      tournamentId,
+      matchId: match.matchId,
+      ...(roundRobin && corrected ? { result: corrected } : {}),
+    });
     if (!r.ok) {
       setProblem(failureMessage(r.error));
       return null;
     }
     setBlocked(r.value.blockedBy.length > 0 ? r.value.blockedBy : null);
+    setBlockedFinish(r.value.standings?.blocked ? r.value.standings : null);
     return r.value;
   }
 
@@ -127,17 +143,25 @@ export function CorrectResult({
     setPending(null);
     correct.reset();
     const winnerChanged = winnerId !== result!.winnerId;
-    if (!winnerChanged && !previewFirst) {
+    // In a round robin Pool even a Score-only correction can move someone (Game difference), so it
+    // looks up the Standings first and only waits for Confirm when something moves.
+    if (!winnerChanged && !previewFirst && !roundRobin) {
       await correct.run({ ...base, result: corrected });
       return;
     }
-    const found = await lookUp();
-    if (!found || found.blockedBy.length > 0) return;
+    const found = await lookUp(corrected);
+    if (!found || found.blockedBy.length > 0 || found.standings?.blocked) return;
+    const moves = found.standings?.changesFinish ?? false;
+    if (roundRobin && !winnerChanged && !previewFirst && !moves) {
+      await correct.run({ ...base, result: corrected });
+      return;
+    }
     const next = outcomeOf({ scoreA: null, scoreB: null, ...corrected, winnerId }, a, b);
     setPending({
       result: corrected,
       next,
       clears: winnerChanged ? found.clears : [],
+      standings: found.standings,
       changed: false,
       winnerChanged,
     });
@@ -157,15 +181,15 @@ export function CorrectResult({
     const r = await correct.run({
       ...base,
       result: pending.result,
-      ...(pending.winnerChanged
+      ...(pending.winnerChanged && !roundRobin
         ? { confirmedClears: pending.clears.map((m) => ({ matchId: m.matchId, version: m.version })) }
         : {}),
     });
     if (!r.ok && r.error.kind === "WinnerChangeNotConfirmedError") {
       // The Matches to clear changed since the preview: show the new list, and confirm again.
-      const found = await lookUp();
+      const found = await lookUp(pending.result);
       if (found && found.blockedBy.length === 0) {
-        setPending({ ...pending, clears: found.clears, changed: true });
+        setPending({ ...pending, clears: found.clears, standings: found.standings, changed: true });
       } else setPending(null);
     }
   }
@@ -204,6 +228,12 @@ export function CorrectResult({
           <ClearedMatches matches={blocked} />
         </div>
       )}
+      {blockedFinish && (
+        <div role="note" className="space-y-2 rounded-md border p-3 text-sm">
+          <p>{BLOCKED_FINISH}</p>
+          <StandingsChange standings={blockedFinish} />
+        </div>
+      )}
 
       {pending ? (
         <CorrectionPreview
@@ -212,6 +242,7 @@ export function CorrectResult({
           clears={pending.clears}
           changed={pending.changed}
           winnerChanged={pending.winnerChanged}
+          standings={pending.standings}
           saving={busy}
           onConfirm={() => void confirm()}
           onCancel={cancel}

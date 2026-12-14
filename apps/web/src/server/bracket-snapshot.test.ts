@@ -44,8 +44,8 @@ describe("bracketSnapshot", () => {
     });
     expect(snap.matches.map((m) => m.id)).toEqual(rows.map((r) => r.id));
     expect(snap.matches.length).toBeGreaterThan(0);
-    expect(snap.running.layout.matches.length).toBeGreaterThan(0);
-    expect(snap.running.dqFromTournament).toEqual([]);
+    expect(snap.running!.layout.matches.length).toBeGreaterThan(0);
+    expect(snap.running!.dqFromTournament).toEqual([]);
   });
 
   it("carries the display data the offline queue and Match panel draw from", async () => {
@@ -97,12 +97,12 @@ describe("bracketSnapshot", () => {
       stages: [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 3 }],
     });
     const snap = (await bracketSnapshot(db, organizer.id, { tournamentId: tournament.id }))!;
-    const order = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 };
+    const order = { ROUND_ROBIN: 0, WINNERS: 1, LOSERS: 2, GRAND_FINALS: 3 };
     const keys = snap.matches.map((m) => [order[m.side], m.round, m.position]);
     expect(keys).toEqual([...keys].sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!));
     expect(new Set(snap.matches.map((m) => m.side))).toEqual(new Set(["WINNERS", "LOSERS", "GRAND_FINALS"]));
     expect(Object.keys(snap.seeds)).toHaveLength(8);
-    expect(snap.running.layout.matches).toHaveLength(snap.matches.length);
+    expect(snap.running!.layout.matches).toHaveLength(snap.matches.length);
   });
 
   it("is null before Stage 1 starts", async () => {
