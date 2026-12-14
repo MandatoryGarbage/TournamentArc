@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { PURGE_AFTER_DAYS, purgeRemovedImages, retireUnreferencedDescriptionImages } from "./image-cleanup";
+import {
+  PURGE_AFTER_DAYS,
+  purgeRemovedImages,
+  retireUnreferencedDescriptionImages,
+  retireUnusedUploads,
+} from "./image-cleanup";
 import { db } from "./testing/db";
 import { createUser, setUpEvent, setUpTournament } from "./testing/fixtures";
 import { readObject, testStore } from "./testing/storage";
@@ -78,7 +83,10 @@ describe("purgeRemovedImages", () => {
 async function descriptionImage(
   userId: string,
   ageDays: number,
-  options: { lastReferencedDaysAgo?: number; kind?: "DESCRIPTION" | "AVATAR" } = {},
+  options: {
+    lastReferencedDaysAgo?: number;
+    kind?: "DESCRIPTION" | "AVATAR" | "EVENT_BANNER" | "EVENT_LOGO";
+  } = {},
 ) {
   return db.image.create({
     data: {
@@ -197,5 +205,104 @@ describe("retireUnreferencedDescriptionImages", () => {
     const later = new Date(now.getTime() + (PURGE_AFTER_DAYS + 1) * DAY);
     await purgeRemovedImages(db, testStore, later);
     expect(await db.image.findUnique({ where: { id: stale.id } })).toBeNull();
+  });
+});
+
+describe("retireUnusedUploads", () => {
+  type UploadKind = "AVATAR" | "EVENT_BANNER" | "EVENT_LOGO";
+  const upload = (userId: string, kind: UploadKind, ageDays: number) =>
+    descriptionImage(userId, ageDays, { kind });
+
+  it("marks an unused avatar, banner and logo older than 7 days removed", async () => {
+    const user = await createUser();
+    const images = await Promise.all(
+      (["AVATAR", "EVENT_BANNER", "EVENT_LOGO"] as const).map((kind) =>
+        upload(user.id, kind, PURGE_AFTER_DAYS + 1),
+      ),
+    );
+    const now = new Date();
+
+    const result = await retireUnusedUploads(db, now);
+
+    expect(result.failed).toBe(0);
+    expect(result.removed).toBeGreaterThanOrEqual(3);
+    for (const image of images) expect(await removedAt(image.id)).toEqual(now);
+  });
+
+  it("keeps one newer than 7 days, and one in use", async () => {
+    const { event, admin } = await setUpEvent();
+    const fresh = await upload(admin.id, "EVENT_BANNER", PURGE_AFTER_DAYS - 1);
+    const avatar = await upload(admin.id, "AVATAR", 100);
+    const banner = await upload(admin.id, "EVENT_BANNER", 100);
+    const logo = await upload(admin.id, "EVENT_LOGO", 100);
+    await db.user.update({ where: { id: admin.id }, data: { avatarImageId: avatar.id } });
+    await db.event.update({
+      where: { id: event.id },
+      data: { bannerImageId: banner.id, logoImageId: logo.id },
+    });
+
+    await retireUnusedUploads(db);
+
+    for (const image of [fresh, avatar, banner, logo]) expect(await removedAt(image.id)).toBeNull();
+  });
+
+  it("marks the banner and logo of a deleted or taken-down Event removed", async () => {
+    const { event, admin } = await setUpEvent();
+    const banner = await upload(admin.id, "EVENT_BANNER", 100);
+    const logo = await upload(admin.id, "EVENT_LOGO", 100);
+    await db.event.update({
+      where: { id: event.id },
+      data: { bannerImageId: banner.id, logoImageId: logo.id, deletedAt: new Date() },
+    });
+
+    await retireUnusedUploads(db);
+
+    expect(await removedAt(banner.id)).not.toBeNull();
+    expect(await removedAt(logo.id)).not.toBeNull();
+    // The Event row keeps its ids.
+    expect(await db.event.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({
+      bannerImageId: banner.id,
+      logoImageId: logo.id,
+    });
+  });
+
+  it("leaves an already-removed Image's removedAt alone, and is the same on a second run", async () => {
+    const user = await createUser();
+    const earlier = new Date(Date.now() - 3 * DAY);
+    const old = await upload(user.id, "AVATAR", 100);
+    const alreadyRemoved = await upload(user.id, "AVATAR", 100);
+    await db.image.update({ where: { id: alreadyRemoved.id }, data: { removedAt: earlier } });
+    const now = new Date();
+
+    await retireUnusedUploads(db, now);
+    const second = await retireUnusedUploads(db, new Date(now.getTime() + 1000));
+
+    expect(second.removed).toBe(0);
+    expect(await removedAt(old.id)).toEqual(now);
+    expect((await removedAt(alreadyRemoved.id))?.getTime()).toBe(earlier.getTime());
+  });
+
+  it("carries on when one Image can't be marked", async () => {
+    const user = await createUser();
+    const stuck = await upload(user.id, "AVATAR", 100);
+    const fine = await upload(user.id, "AVATAR", 100);
+    const failing = Object.create(db, {
+      image: {
+        value: {
+          findMany: db.image.findMany.bind(db.image),
+          updateMany: (args: { where: { id: string } }) => {
+            if (args.where.id === stuck.id) throw new Error("db hiccup");
+            return db.image.updateMany(args as never);
+          },
+        },
+      },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await retireUnusedUploads(failing);
+
+    expect(result.failed).toBe(1);
+    expect(await removedAt(stuck.id)).toBeNull();
+    expect(await removedAt(fine.id)).not.toBeNull();
   });
 });

@@ -105,3 +105,56 @@ async function referencedDescriptionImageIds(db: PrismaClient): Promise<Set<stri
   }
   return ids;
 }
+
+export interface RetireUnusedResult {
+  /** Unused avatars, banners and logos uploaded over 7 days ago, marked removed. */
+  removed: number;
+  /** Images that couldn't be marked, left for the next run. */
+  failed: number;
+}
+
+/**
+ * Marks avatars, Event banners and Event logos that nothing uses as removed, once they were uploaded
+ * more than 7 days ago, so the purge job deletes them 7 days after that (ADR-0006, Cleanup). This
+ * catches an upload that was never saved (a new Event's banner picked and then abandoned, say).
+ *
+ * An avatar is used while a User's `avatarImageId` is it; a banner or logo while an Event that isn't
+ * deleted or taken down (`deletedAt` null) has it as its banner or logo. A deleted or taken-down
+ * Event's banner and logo stop counting as used, as its description images stop counting as referenced.
+ * Already-removed Images keep their `removedAt`. Safe to run twice in a row; one Image failing is
+ * logged and doesn't stop the others.
+ */
+export async function retireUnusedUploads(
+  db: PrismaClient,
+  now: Date = new Date(),
+): Promise<RetireUnusedResult> {
+  const cutoff = new Date(now.getTime() - PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000);
+  const liveEvent = { deletedAt: null };
+  const unused = await db.image.findMany({
+    where: {
+      kind: { in: ["AVATAR", "EVENT_BANNER", "EVENT_LOGO"] },
+      removedAt: null,
+      createdAt: { lt: cutoff },
+      avatarOf: { none: {} },
+      bannerOf: { none: liveEvent },
+      logoOf: { none: liveEvent },
+    },
+    select: { id: true },
+  });
+
+  const result: RetireUnusedResult = { removed: 0, failed: 0 };
+  for (const { id } of unused) {
+    try {
+      // `removedAt: null` keeps a row removed in the meantime (by a Take down, say) as it was.
+      const { count } = await db.image.updateMany({
+        where: { id, removedAt: null },
+        data: { removedAt: now },
+      });
+      result.removed += count;
+    } catch (error) {
+      result.failed++;
+      console.error(`purge-images: could not mark Image ${id} removed:`, error);
+    }
+  }
+  return result;
+}

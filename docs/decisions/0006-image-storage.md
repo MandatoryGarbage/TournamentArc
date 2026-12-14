@@ -68,7 +68,8 @@ uploaded it, its bucket keys, sizes and dimensions, when it was created, and whe
 **Cleanup and moderation.**
 
 - Replacing or removing an avatar, banner or logo marks the old Image removed. A description image that no saved
-  description references for 7 days is marked removed too.
+  description references for 7 days is marked removed too. So is an avatar, banner or logo that nothing uses
+  (including one of a deleted or taken-down Event) 7 days after it was uploaded: one picked and never saved.
 - A scheduled job deletes the bucket objects of Images marked removed more than 7 days ago. Bucket lifecycle
   rules aren't used, because their deletions can't be undone and they don't know what the database references.
 - A site admin can **Take down** an Image from the Take down page (`/admin/take-down`), by pasting its `/img` link, which marks it removed at once. Taking down or deleting a
