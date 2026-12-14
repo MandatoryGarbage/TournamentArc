@@ -63,13 +63,18 @@ export default async function ManageLayout({
           <QueueChip className="ml-auto" />
         </div>
         {area.status === "STARTED" && !area.published && <ResultsPausedNotice className="mb-4" />}
-        <div className="flex gap-8">
+        {/* The Bracket section uses the whole window (issue #260): the sidebar moves to its left edge and
+            the drawings get the rest. The rows above stay where they are on every section. */}
+        <div className="flex gap-8 lg:has-[[data-staff-bracket]]:[margin-inline:min(0px,calc(50%_-_50vw_+_1.5rem))]">
           <ManageNav
             tournament={area}
             role={area.role}
             eventLinks={eventArea && <ManageEventLinks area={eventArea} variant="sidebar" />}
           />
-          <main className="min-w-0 flex-1">{children}</main>
+          {/* The column beside the sidebar is 48rem, left-aligned, and not centered in the window. */}
+          <main className="min-w-0 flex-1 [--bracket-bleed:0px] [--bracket-column:48rem] [--bracket-justify:flex-start]">
+            {children}
+          </main>
         </div>
       </div>
     </OfflineReporting>

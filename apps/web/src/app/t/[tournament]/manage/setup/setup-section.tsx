@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 /**
  * The frame every setup section sits in: a titled card the dashboard can link to (`#{id}`). Each
@@ -9,15 +10,17 @@ export function SetupSection({
   id,
   title,
   description,
+  className,
   children,
 }: {
   id: string;
   title: string;
   description?: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Card id={id} className="scroll-mt-4" aria-labelledby={`${id}-title`} role="region">
+    <Card id={id} className={cn("scroll-mt-4", className)} aria-labelledby={`${id}-title`} role="region">
       <CardHeader>
         <CardTitle id={`${id}-title`} className="text-lg">
           {title}

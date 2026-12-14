@@ -3,6 +3,7 @@
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { useDragPan } from "./drag-pan";
 import { BOX_HEIGHT, Node } from "./match-box";
 import type { BracketProps } from "./types";
 import type { BracketView, NodeView, SideView } from "./view";
@@ -22,8 +23,13 @@ const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
 
 /**
  * The tree view of a Bracket section (spec §7.2, §7.3): the Winners Bracket ending in Grand Finals,
- * then the Losers Bracket. It scrolls in both directions, and zooms with the buttons or a two-finger
- * pinch. Pages render `Bracket`, which lays out the view and switches between this and Round-by-Round.
+ * then the Losers Bracket. It scrolls in both directions, pans by dragging with a mouse, and zooms with
+ * the buttons or a two-finger pinch. Pages render `Bracket`, which lays out the view and switches between
+ * this and Round-by-Round.
+ *
+ * On a desktop the drawing grows past the page's column, up to the window's width (issue #260), and
+ * stays at the column's width while it fits. A page whose column isn't centered in the window, or is
+ * another width, says so with `--bracket-bleed`, `--bracket-justify` and `--bracket-column`.
  */
 export function BracketTree({
   view,
@@ -37,10 +43,11 @@ export function BracketTree({
 }) {
   const [zoom, setZoom] = useState(1);
   const pinch = usePinchZoom(zoom, setZoom);
+  const pan = useDragPan();
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 lg:max-w-(--bracket-column)">
         {controls}
         <div className="ml-auto flex items-center gap-1">
           <Button
@@ -66,11 +73,36 @@ export function BracketTree({
           </Button>
         </div>
       </div>
-      <div className="overflow-auto rounded-lg border bg-muted/30 p-4 [touch-action:pan-x_pan-y]" {...pinch}>
-        <div className="flex w-max flex-col gap-8">
-          {view.sides.map((side) => (
-            <BracketSide key={side.side} side={side} zoom={zoom} onMatchSelect={onMatchSelect} />
-          ))}
+      <div className="lg:flex lg:[justify-content:var(--bracket-justify,center)] lg:[margin-inline:var(--bracket-bleed,min(0px,calc(50%_-_50vw_+_1.5rem)))]">
+        {/* No taller than the window on a desktop, so the sideways scrollbar stays in reach. */}
+        <div
+          role="group"
+          aria-label="Drawing area"
+          tabIndex={0}
+          className="overflow-auto rounded-lg border bg-muted/30 p-4 outline-none [touch-action:pan-x_pan-y] focus-visible:ring-[3px] focus-visible:ring-ring/50 data-pannable:cursor-grab data-pannable:select-none data-panning:cursor-grabbing! data-panning:**:cursor-grabbing! lg:max-h-[calc(100dvh-5rem)] lg:w-max lg:max-w-full lg:min-w-[min(var(--bracket-column,62rem),100%)]"
+          {...pan}
+          onPointerDown={(e) => {
+            pinch.onPointerDown(e);
+            pan.onPointerDown(e);
+          }}
+          onPointerMove={(e) => {
+            pinch.onPointerMove(e);
+            pan.onPointerMove(e);
+          }}
+          onPointerUp={(e) => {
+            pinch.onPointerUp(e);
+            pan.onPointerUp(e);
+          }}
+          onPointerCancel={(e) => {
+            pinch.onPointerCancel(e);
+            pan.onPointerCancel(e);
+          }}
+        >
+          <div className="flex w-max flex-col gap-8">
+            {view.sides.map((side) => (
+              <BracketSide key={side.side} side={side} zoom={zoom} onMatchSelect={onMatchSelect} />
+            ))}
+          </div>
         </div>
       </div>
     </div>

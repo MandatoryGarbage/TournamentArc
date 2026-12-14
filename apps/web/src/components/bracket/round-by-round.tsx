@@ -45,7 +45,8 @@ export function RoundByRound({
   const tabs = sides.length > 0 && sides.some((s) => s.side.title !== null);
 
   return (
-    <div className="flex flex-col gap-2">
+    // A list stays at the column's width, also where the page is widened for the tree (issue #260).
+    <div className="flex flex-col gap-2 lg:max-w-(--bracket-column)">
       {controls && <div className="flex flex-wrap items-center gap-2">{controls}</div>}
       {tabs && current && (
         <Tabs value={current.side.side} onValueChange={(value) => setChosenSide(value as Side)}>
