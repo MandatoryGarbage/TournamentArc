@@ -182,7 +182,6 @@ describe("homeList", () => {
 
     it("lose the start once they've started", async () => {
       const overdue = await scheduled(at(-1));
-      await db.stage.deleteMany({ where: { tournamentId: overdue.tournament.id } });
       await createStages(overdue.tournament.id, [
         { name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 },
       ]);

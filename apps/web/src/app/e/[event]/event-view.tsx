@@ -15,6 +15,11 @@ import { PlayersList } from "./players-list";
 import { EventRegisterSection } from "./register-section";
 
 const tournamentStatusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
+const formatNames = {
+  SINGLE_ELIMINATION: "Single Elimination",
+  DOUBLE_ELIMINATION: "Double Elimination",
+  ROUND_ROBIN: "Round robin",
+} as const;
 
 /**
  * The Event page (events spec §6.2): the header, the Tournaments (each with where it is, or its top 8
@@ -113,7 +118,7 @@ function TournamentCard({
         <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
           <span>{t.title}</span>
           <span aria-hidden>·</span>
-          <span>{t.format === "SINGLE_ELIMINATION" ? "Single Elimination" : "Double Elimination"}</span>
+          <span>{formatNames[t.format]}</span>
           <span aria-hidden>·</span>
           <span>{tournamentStatusNames[t.status]}</span>
           <span aria-hidden>·</span>

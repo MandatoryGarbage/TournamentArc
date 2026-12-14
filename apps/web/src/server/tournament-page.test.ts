@@ -1,3 +1,4 @@
+import { bracketSide } from "./tournament-format";
 import { describe, expect, it } from "vitest";
 import { loadBracket, positionKey } from "./bracket-state";
 import { dqFromTournament } from "./dq-from-tournament";
@@ -11,9 +12,9 @@ import {
   playStage,
   setUpSeeded,
   setUpStartedStage,
-  removeStages,
   setUpTournament,
   type StageInput,
+  createStages,
 } from "./testing/fixtures";
 import {
   pageMatchAt,
@@ -159,14 +160,18 @@ describe("tournamentPage", () => {
 
   it("returns no Bracket, and why, when the Stages can't be laid out yet", async () => {
     const { tournament, admin } = await setUpTournament();
-    await removeStages(tournament.id);
     await enterParticipants(tournament.id, 3);
+    // A Cut larger than the Participants there are.
+    await createStages(tournament.id, [
+      { name: "Pools", cut: 8, poolCount: 2, defaultFirstTo: 2 },
+      { name: "Top 8", cut: null, poolCount: 1, defaultFirstTo: 3 },
+    ]);
 
     const page = await tournamentPage(db, admin.id, { slug: tournament.slug });
 
     expect(page.bracket).toBeNull();
     expect(page.blocked.length).toBeGreaterThan(0);
-    expect(page.stages).toEqual([]);
+    expect(page.stages).toHaveLength(2);
   });
 
   it("returns every Match of a Started Double Elimination Tournament with Pools, ready to act on", async () => {
@@ -194,7 +199,7 @@ describe("tournamentPage", () => {
         stageId: stageIds[0],
         poolId: m.poolId,
         position: {
-          side: { WINNERS: "winners", LOSERS: "losers", GRAND_FINALS: "grandFinals" }[m.side],
+          side: { WINNERS: "winners", LOSERS: "losers", GRAND_FINALS: "grandFinals" }[bracketSide(m.side)],
           round: m.round,
           position: m.position,
         },

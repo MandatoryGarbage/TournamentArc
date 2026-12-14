@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Schedule } from "./schedule";
 import type { EventStatus, eventStaffRole } from "./events";
-import type { format, role } from "./setup";
+import type { role, stageFormat } from "./setup";
 
 // Inputs to the public reads (docs/specs/tournament-core.md §3.3). They need no Staff role.
 
@@ -38,7 +38,7 @@ export interface TournamentListItem {
   /** The slug of the Event it's in, or `null` for a standalone Tournament. */
   eventSlug: string | null;
   title: { titleId: string; name: string };
-  format: z.infer<typeof format>;
+  format: z.infer<typeof stageFormat>;
   status: TournamentListStatus;
   participantCount: number;
   /** While it's Started, where it is: "Top 8 · 3 on now". `null` otherwise. */

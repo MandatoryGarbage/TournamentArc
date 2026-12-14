@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type {
   BracketSide,
   Event,
-  Format,
   Participant,
   Player,
   Title,
@@ -20,6 +19,7 @@ import { defineStages } from "../stages";
 import { addStaff } from "../staff";
 import { startStage } from "../start-stage";
 import { createTournament, editTournamentSettings } from "../tournaments";
+import type { EliminationFormat as Format } from "../tournament-format";
 import { db } from "./db";
 
 // Builders for integration tests. Every row gets a unique name or email, so tests never collide.
@@ -165,16 +165,15 @@ export async function createStages(
     "stage",
     RESERVED_STAGE_SLUGS,
   );
-  // Replaces the default "Bracket" Stage a new Tournament starts with.
-  await db.stage.deleteMany({ where: { tournamentId } });
-  await db.stage.createMany({
-    data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1, slug: slugs[i]! })),
-  });
-}
-
-/** Removes every Stage, including the default "Bracket" one, for tests of a Tournament with none. */
-export async function removeStages(tournamentId: string): Promise<void> {
-  await db.stage.deleteMany({ where: { tournamentId } });
+  // Replaces the default "Bracket" Stage a new Tournament starts with, keeping its Format.
+  const { format } = await db.stage.findFirstOrThrow({ where: { tournamentId }, select: { format: true } });
+  // In one transaction: Tournaments are never seen without a Stage, as Home lists them in parallel tests.
+  await db.$transaction([
+    db.stage.deleteMany({ where: { tournamentId } }),
+    db.stage.createMany({
+      data: stages.map((s, i) => ({ ...s, format, tournamentId, position: i + 1, slug: slugs[i]! })),
+    }),
+  ]);
 }
 
 /**

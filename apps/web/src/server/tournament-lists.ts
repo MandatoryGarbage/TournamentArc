@@ -15,6 +15,7 @@ import {
 import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import type { Db } from "./operation";
 import { scheduleOf } from "./schedule";
+import { tournamentFormat } from "./tournament-format";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The home page's lists (ui-core spec §4, §10; events spec §6.4): the public list of Published
@@ -68,7 +69,7 @@ function toListItem(row: ListRow, event: EventRef | null): TournamentListItem {
     slug: row.slug,
     eventSlug: event?.slug ?? null,
     title: { titleId: row.title.id, name: row.title.name },
-    format: row.format,
+    format: tournamentFormat(row.stages),
     status: row.status,
     participantCount: row._count.participants,
     progress: progressOf(row),

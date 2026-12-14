@@ -8,6 +8,7 @@ import {
 import { effectiveRoleOf } from "./effective-role";
 import { parseInput, requireStaffRole, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
+import { bracketSide } from "./tournament-format";
 
 // The Match queue (UI spec §6.1, CONTEXT.md): the Matches an Organizer can act on now.
 
@@ -83,7 +84,7 @@ function toRow(
     poolId: match.pool.id,
     poolNumber: match.pool.number,
     poolLabel: match.pool.label,
-    side: match.side,
+    side: bracketSide(match.side),
     round: match.round,
     roundName: roundName(match),
     position: match.position,

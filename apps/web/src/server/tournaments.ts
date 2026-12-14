@@ -23,6 +23,7 @@ import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./sl
 import { NO_START, startColumns } from "./schedule";
 import { checkFormatChange } from "./stage-checks";
 import { DEFAULT_STAGE_NAME, DEFAULT_STAGE_SLUG } from "./stages";
+import { bracketFormat } from "./tournament-format";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -82,6 +83,7 @@ export async function createTournament(
               position: 1,
               name: DEFAULT_STAGE_NAME,
               slug: DEFAULT_STAGE_SLUG,
+              format,
               cut: null,
               poolCount: 1,
               defaultFirstTo: title.defaultFirstTo,
@@ -137,9 +139,16 @@ export async function editTournamentSettings(
 
       const current = await tx.tournament.findUniqueOrThrow({
         where: { id: tournamentId },
-        select: { format: true, slug: true, published: true, eventId: true, titleId: true },
+        select: { slug: true, published: true, eventId: true, titleId: true },
       });
-      const { format } = current;
+      const format = bracketFormat(
+        await tx.stage.findMany({
+          where: { tournamentId },
+          orderBy: { position: "asc" },
+          select: { format: true },
+        }),
+      );
+      if (!format) throw new Error(`Tournament ${tournamentId} has no elimination Stages`);
       if (settings.slug !== undefined && settings.slug !== current.slug) {
         if (current.published) {
           throw new RuleViolationError(
@@ -176,6 +185,13 @@ export async function editTournamentSettings(
               };
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
+      // The Format lives on the Stages: `Tournament.format` is only kept in step with them (written above).
+      if (settings.format) {
+        await tx.stage.updateMany({
+          where: { tournamentId, format: { not: "ROUND_ROBIN" } },
+          data: { format: settings.format },
+        });
+      }
       if (newTitle && newTitle.id !== current.titleId) {
         await followTitleDefaultFirstTo(tx, tournamentId, current.titleId, newTitle);
       }

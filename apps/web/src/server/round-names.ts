@@ -1,12 +1,13 @@
 import { bracketSize, roundName, type BracketSide, type RoundNaming } from "@tournamentarc/bracket-engine";
-import type { BracketSide as StoredSide, Match } from "@tournamentarc/db";
+import type { Match } from "@tournamentarc/db";
 import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
 import type { Db, Tx } from "./operation";
+import { bracketFormat, bracketSide, type BracketMatchSide } from "./tournament-format";
 
 // Round names for the reads that list stored Matches (the Match queue, the panels, the correction
 // preview). The name always comes from bracket-engine's `roundName`, so it matches the Bracket.
 
-const engineSide: Record<StoredSide, BracketSide> = {
+const engineSide: Record<BracketMatchSide, BracketSide> = {
   WINNERS: "winners",
   LOSERS: "losers",
   GRAND_FINALS: "grandFinals",
@@ -20,13 +21,14 @@ export async function roundNaming(db: Db | Tx, tournamentId: string): Promise<Ro
   const tournament = await db.tournament.findUniqueOrThrow({
     where: { id: tournamentId },
     select: {
-      format: true,
+      stages: { select: { format: true }, orderBy: { position: "asc" } },
       nameRoundsFrom: true,
       roundNames: true,
       _count: { select: { participants: true } },
     },
   });
-  const format = tournament.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
+  const format =
+    bracketFormat(tournament.stages) === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
   const size = bracketSize(Math.max(2, tournament._count.participants));
   return {
     format,
@@ -37,5 +39,5 @@ export async function roundNaming(db: Db | Tx, tournamentId: string): Promise<Ro
 }
 
 export function roundNamer(naming: RoundNaming): RoundNamer {
-  return (m) => roundName(naming, { side: engineSide[m.side], round: m.round });
+  return (m) => roundName(naming, { side: engineSide[bracketSide(m.side)], round: m.round });
 }

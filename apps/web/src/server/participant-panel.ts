@@ -15,6 +15,7 @@ import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import { NotFoundError } from "./errors";
 import { parseInput, requireStaffRole, type Db, type Tx } from "./operation";
 import { roundNamer, roundNaming } from "./round-names";
+import { bracketSide } from "./tournament-format";
 
 // The Participants page and Participant panel reads (UI spec §6.6). Organizer (or Admin) only.
 
@@ -137,7 +138,7 @@ export async function undoDqPreview(
       stageName: pool.stage.name,
       poolLabel: pool.label,
       poolNumber: pool.number,
-      side: m.side,
+      side: bracketSide(m.side),
       round: m.round,
       roundName: roundName(m),
       participantA: a,

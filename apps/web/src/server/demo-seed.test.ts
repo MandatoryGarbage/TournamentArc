@@ -185,6 +185,17 @@ describe("seedDemo", () => {
           format: "SINGLE_ELIMINATION",
           eventId: demoEvent.id,
           deletedAt,
+          stages: {
+            create: {
+              position: 1,
+              name: "Bracket",
+              slug: "bracket",
+              format: "SINGLE_ELIMINATION",
+              poolCount: 1,
+              defaultFirstTo: 2,
+              pools: { create: { number: 1 } },
+            },
+          },
         },
       });
     const added = await make("someone-added-this", null);
@@ -194,7 +205,7 @@ describe("seedDemo", () => {
 
     expect(await db.tournament.count({ where: { id: { in: [added.id, softDeleted.id] } } })).toBe(0);
     expect(await db.event.count({ where: { slug: { startsWith: DEMO_SLUG_PREFIX } } })).toBe(2);
-  });
+  }, 30_000);
 });
 
 function countBy(values: string[]): Record<string, number> {

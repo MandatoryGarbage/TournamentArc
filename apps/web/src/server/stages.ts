@@ -10,6 +10,7 @@ import { StagesBlockedError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
 import { STAGE_SLUG_FALLBACK } from "./slugs";
 import { checkStructure, runStageChecks } from "./stage-checks";
+import { bracketFormat } from "./tournament-format";
 
 /** The Stage every new Tournament starts with (createTournament). */
 export const DEFAULT_STAGE_NAME = "Bracket";
@@ -40,7 +41,8 @@ export interface DefineStagesResult {
  * Draft, their slugs are fixed once the Tournament starts.
  *
  * Stages can be planned before every Participant has registered, so only their structure has to be
- * valid under the Tournament's Format, whatever the number of Participants (checkStructure). A broken
+ * valid under the Format of the Stages being replaced (they're all the same elimination Format until
+ * round robin setup lands, #268), whatever the number of Participants (checkStructure). A broken
  * structure is rejected with StagesBlockedError, carrying the engine's problems, and nothing is
  * saved. Problems that only come from the Participants entered so far come back in `stageCheck`.
  */
@@ -60,10 +62,15 @@ export async function defineStages(
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
 
-    const { format } = await tx.tournament.findUniqueOrThrow({
-      where: { id: tournamentId },
-      select: { format: true },
-    });
+    // A Tournament always has a Stage, so the Format is the one they have now. Every new Stage keeps it.
+    const format = bracketFormat(
+      await tx.stage.findMany({
+        where: { tournamentId },
+        orderBy: { position: "asc" },
+        select: { format: true },
+      }),
+    );
+    if (!format) throw new Error(`Tournament ${tournamentId} has no elimination Stages to redefine`);
     const structureCheck = checkStructure(format, definitions);
     if (structureCheck.blocked.length > 0) {
       throw new StagesBlockedError(structureCheck.blocked, structureCheck.warnings);
@@ -86,6 +93,7 @@ export async function defineStages(
             position: i + 1,
             name: stage.name,
             slug: slugs[i]!,
+            format,
             cut: stage.cut,
             poolCount: stage.poolCount,
             defaultFirstTo: stage.defaultFirstTo,

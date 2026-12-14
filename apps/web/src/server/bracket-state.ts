@@ -13,6 +13,7 @@ import {
 import type { BracketSide, Match, MatchStatus, Prisma } from "@tournamentarc/db";
 import { StaleMatchVersionError } from "./errors";
 import type { Tx } from "./operation";
+import { bracketSide, type BracketMatchSide } from "./tournament-format";
 import { storedStages, toEngineFormat, type SeededParticipant, type StoredStages } from "./stage-checks";
 
 // The bridge between stored Matches and the bracket engine's Match states (spec §2, "The engine and
@@ -26,7 +27,7 @@ const sides: Record<EngineSide, BracketSide> = {
   losers: "LOSERS",
   grandFinals: "GRAND_FINALS",
 };
-const engineSides: Record<BracketSide, EngineSide> = {
+const engineSides: Record<BracketMatchSide, EngineSide> = {
   WINNERS: "winners",
   LOSERS: "losers",
   GRAND_FINALS: "grandFinals",
@@ -98,7 +99,7 @@ export function toMatchState(row: MatchStateColumns, seeds: SeedMap): MatchState
         : { outcome: "played", winner, scoreA: row.scoreA!, scoreB: row.scoreB! };
   }
   return {
-    position: { side: engineSides[row.side], round: row.round, position: row.position },
+    position: { side: engineSides[bracketSide(row.side)], round: row.round, position: row.position },
     participantA: seed(row.participantAId),
     participantB: seed(row.participantBId),
     status: engineStatuses[row.status],
@@ -180,7 +181,8 @@ export async function loadBracket(tx: Tx, tournamentId: string): Promise<Bracket
   // In Bracket order: the engine returns the Matches it changes in the order given, so this is the
   // order operations return them in. Without it, Postgres may return rows in any order.
   const rows = await tx.match.findMany({
-    where: { tournamentId },
+    // Round robin Matches aren't part of the Bracket.
+    where: { tournamentId, side: { not: "ROUND_ROBIN" } },
     orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
   });
 

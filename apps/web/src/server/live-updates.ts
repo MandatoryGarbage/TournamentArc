@@ -11,6 +11,7 @@ import type { CorrectResultResult } from "./corrections";
 import type { DqFromTournamentResult, UndoDqFromTournamentResult } from "./dq-from-tournament";
 import type { ReportResultResult } from "./matches";
 import type { StartStageResult } from "./start-stage";
+import { bracketSide } from "./tournament-format";
 
 // Live-update events (spec §3.4, ADR-0001 "Live-update flow"). An operation that changes a running
 // Tournament commits its transaction, then publishes the events its result lists to Redis, where
@@ -124,7 +125,7 @@ export function toLiveMatch(match: Match): LiveMatch {
   return {
     id: match.id,
     poolId: match.poolId,
-    side: match.side,
+    side: bracketSide(match.side),
     round: match.round,
     position: match.position,
     participantAId: match.participantAId,

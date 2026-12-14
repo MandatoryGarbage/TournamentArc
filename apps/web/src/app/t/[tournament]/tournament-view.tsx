@@ -23,6 +23,7 @@ import { RegisterPanel } from "./register-panel";
 const formatNames: Record<Format, string> = {
   SINGLE_ELIMINATION: "Single Elimination",
   DOUBLE_ELIMINATION: "Double Elimination",
+  ROUND_ROBIN: "Round robin",
 };
 
 export const statusNames: Record<TournamentStatus | StageStatus, string> = {

@@ -16,7 +16,10 @@ const description = z
   .max(DESCRIPTION_MAX_LENGTH)
   .refine(hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES);
 
+/** The elimination Formats: all a Tournament can be created or edited with until round robin setup lands (#268). */
 export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
+/** Every Format a Stage can have (docs/specs/round-robin.md §2.1). */
+export const stageFormat = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION", "ROUND_ROBIN"]);
 export const role = z.enum(["ADMIN", "ORGANIZER"]);
 
 /** The "Name Rounds from" setting (CONTEXT.md, Round). */

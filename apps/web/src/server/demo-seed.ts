@@ -1,7 +1,8 @@
-import { seedTitles, type Format, type User } from "@tournamentarc/db";
+import { seedTitles, type User } from "@tournamentarc/db";
 import type { LiveUpdatePublisher } from "./live-updates";
 import { callMatch, dqInMatch, reportResult } from "./matches";
 import type { Db } from "./operation";
+import type { EliminationFormat } from "./tournament-format";
 import { addParticipant } from "./participants";
 import { setSeeds } from "./seeds";
 import { addStaff } from "./staff";
@@ -37,7 +38,7 @@ interface DemoTournament {
   slug: string;
   name: string;
   title: string;
-  format: Format;
+  format: EliminationFormat;
   participants: number;
   stages: { name: string; cut: number | null; poolCount: number; defaultFirstTo: number }[];
   seeded: boolean;

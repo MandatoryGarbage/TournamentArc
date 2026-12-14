@@ -10,7 +10,6 @@ import {
   createStages,
   enterParticipants,
   setTournamentStatus,
-  removeStages,
   setUpTournament,
 } from "./testing/fixtures";
 
@@ -246,19 +245,6 @@ describe("Stage checks after a Participant change", () => {
     { name: "Bracket", cut: 4, poolCount: 1, defaultFirstTo: 2 },
     { name: "Top 4", cut: null, poolCount: 1, defaultFirstTo: 3 },
   ];
-
-  it("are skipped while no Stages are defined", async () => {
-    const { tournament, admin } = await setUpTournament();
-    await removeStages(tournament.id);
-
-    const { stageCheck } = await addParticipant(db, admin.id, {
-      tournamentId: tournament.id,
-      player: { name: "Alex" },
-      entryName: "Alex",
-    });
-
-    expect(stageCheck).toBeNull();
-  });
 
   it("rerun when a Participant is added, without failing while Stages are blocked", async () => {
     const { tournament, admin } = await setUpTournament();

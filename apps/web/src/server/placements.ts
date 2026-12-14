@@ -9,6 +9,7 @@ import {
 import type { LoadedBracket } from "./bracket-state";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db, type Tx } from "./operation";
+import { tournamentFormat } from "./tournament-format";
 
 // Placements (spec §3.3, §4.6). The engine derives them from Match results. They're stored once the
 // Tournament completes, so the per-Player read (the base for future rankings) doesn't recompute
@@ -134,7 +135,7 @@ export async function placementsForPlayer(db: Db, input: PlayerPlacementsInput):
                 select: {
                   id: true,
                   name: true,
-                  format: true,
+                  stages: { select: { format: true }, orderBy: { position: "asc" } },
                   title: { select: { id: true, name: true } },
                   _count: { select: { participants: true } },
                 },
@@ -153,7 +154,7 @@ export async function placementsForPlayer(db: Db, input: PlayerPlacementsInput):
     tournamentName: tournament.name,
     titleId: tournament.title.id,
     titleName: tournament.title.name,
-    format: tournament.format,
+    format: tournamentFormat(tournament.stages),
     participantCount: tournament._count.participants,
     participantId: p.id,
     entryName: p.entryName,
