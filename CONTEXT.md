@@ -1,13 +1,13 @@
 # TournamentArc
 
-A platform where organizers run elimination tournaments, split into stages, while players and spectators follow along live.
+A platform where organizers run elimination and round robin tournaments, split into stages, while players and spectators follow along live.
 
 ## Language
 
 ### Structure
 
 **Tournament**:
-A single competitive event for one Title, run by one or more Admins, with one Format and one or more Stages played in order. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can **unpublish** it from any state: it's hidden from the public and registration closes, and publishing it again restores it as it was. A Tournament that's in progress and Unpublished is **paused**: its results can't be reported or corrected until it's Published again, while staff can still see everything and keep seating. An Admin can also **delete** a Tournament from any state, without unpublishing it first: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
+A single competitive event for one Title, run by one or more Admins, with one or more Stages played in order, each with its Format. All Stages are defined before the Tournament starts (when its first Stage starts). After that, no Stage can be added or changed. A Tournament is either **Unpublished** (only its staff can see it) or **Published** (anyone can see it). An Admin publishes it, and starting the first Stage publishes it automatically. An Admin can **unpublish** it from any state: it's hidden from the public and registration closes, and publishing it again restores it as it was. A Tournament that's in progress and Unpublished is **paused**: its results can't be reported or corrected until it's Published again, while staff can still see everything and keep seating. An Admin can also **delete** a Tournament from any state, without unpublishing it first: it's then treated as not existing everywhere, its staff included, but its slug stays reserved.
 A Tournament can have an optional **start time**: a date and time stored as a UTC instant plus the venue's time zone (its Event's, in an Event), shown in the venue's time zone with the viewer's own beside it. It can be changed while in Draft, and once the Tournament starts, when it actually started is what's shown. A Tournament in an Event has to start within the Event's dates. A Tournament either stands alone or is one of the Tournaments in an Event. It can have an optional Markdown **description** (format notes, rules, venue and stream info), shown on its page and editable by an Admin at any status; it is shown formatted, never as HTML. An Admin can put images in it (up to 20), uploaded to our own server and shown from there; an image from anywhere else is never shown. An Event's description works the same way.
 _Avoid_: Event (an Event holds Tournaments), competition, public/private (say Published/Unpublished), bracket (the scene often says "bracket" for a Tournament, but here Bracket means its structure)
 
@@ -29,11 +29,11 @@ The video game a Tournament is played in. A Tournament is for exactly one Title.
 _Avoid_: Game (a Game is one game inside a Match), videogame
 
 **Format**:
-The elimination rules a Tournament uses from start to finish: **Single Elimination** or **Double Elimination**. Every Stage in a Tournament uses the same Format.
+The rules a Stage is played by: **Single Elimination**, **Double Elimination** or **Round robin**. Only the first Stage can be Round robin. The Stages after it are all Single Elimination or all Double Elimination, and a Round robin-only Tournament has one Stage with one Pool. A Tournament's Format is read from its Stages: Single Elimination, Double Elimination, Round robin, or Round robin → Single or Double Elimination (ADR-0007).
 _Avoid_: Type, mode, style
 
 **Bracket**:
-The one complete elimination bracket that holds every Participant in a Tournament. Stages and Pools are slices of it, not brackets of their own (see ADR-0002).
+The one complete elimination bracket made up of a Tournament's elimination Stages. Stages and Pools are slices of it, not brackets of their own (see ADR-0002). In a Tournament that starts with Round robin, it holds that Stage's Qualifiers, placed by their Bracket Seed, and a Round robin-only Tournament has none (ADR-0007).
 _Avoid_: Full bracket, tree, draw
 
 **Projected Bracket**:
@@ -41,31 +41,35 @@ The Bracket as it would resolve if the higher Seed won every Match, laid out fro
 _Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
-One phase of a Tournament: a span of Rounds of the Bracket, ending at a Cut. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete. A new Tournament starts with one Stage named "Bracket" (one Pool, no Cut, so it runs the whole Bracket), with First To taken from its Title's default. An Admin can rename, edit or delete it and add Stages around it. If the Admin changes the Title in Draft, its First To follows the new Title's default, unless the Admin has already changed it by hand.
+One phase of a Tournament, with its own Format: a span of Rounds of the Bracket ending at a Cut, or a Round robin Stage made of Round robin Pools. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete. A new Tournament starts with one Stage named "Bracket" (one Pool, no Cut, so it runs the whole Bracket), with First To taken from its Title's default. An Admin can rename, edit or delete it and add Stages around it. If the Admin changes the Title in Draft, its First To follows the new Title's default, unless the Admin has already changed it by hand.
 _Avoid_: Phase, round, bracket
 
 **Pool**:
-One section of a Stage's part of the Bracket, played on its own. Which Pool a Participant lands in follows from their Seed, so moving someone to another Pool means changing their Seed. A Stage like Top 48 has exactly one Pool. Pool sizes can differ because of Byes. A Pool is complete once its Qualifiers are known.
+One section of a Stage, played on its own. In an elimination Stage it's a section of the Stage's part of the Bracket, and Pool sizes can differ because of Byes. A **Round robin Pool** is 3 to 8 Participants who each play every other once; Participants are snaked into the Stage's Pools by Seed (any number of Pools), so sizes differ by at most one. Either way, which Pool a Participant lands in follows from their Seed, so moving someone to another Pool means changing their Seed. A Stage like Top 48 has exactly one Pool. A Pool is complete once its Qualifiers are known: in a Round robin Pool, when its last Match is Completed.
 _Avoid_: Group, division, flight
 
 **Cut**:
-How many Participants a Stage sends on to the next Stage, such as "the first Cut is Top 32". A Cut has to be a point the Bracket naturally passes through: in Double Elimination, Top 32 is 16 still in the Winners Bracket plus 16 in the Losers Bracket, and Top 48 is 16 plus 32. The Admin sets the Cut and the number of Pools (always a power of two), and the number of Qualifiers per Pool follows from those two.
+How many Participants a Stage sends on to the next Stage, such as "the first Cut is Top 32". A Cut has to be a point the Bracket naturally passes through: in Double Elimination, Top 32 is 16 still in the Winners Bracket plus 16 in the Losers Bracket, and Top 48 is 16 plus 32. The Admin sets the Cut and the number of Pools (always a power of two), and the number of Qualifiers per Pool follows from those two. In a Round robin Stage it's the other way round: the Admin sets the number of Pools and the Qualifiers per Pool, which are the same for every Pool, and the Cut is their product.
 _Avoid_: Top N (fine as a Stage name), advancement count
 
 **Qualifier**:
-A Participant who makes it out of a Pool into the next Stage. In Double Elimination, they leave from either the Winners Bracket or the Losers Bracket and start the next Stage on that same side. Their slot in the next Stage is the slot they hold in the Bracket, so it depends on where they qualified from, not on their Seed.
+A Participant who makes it out of a Pool into the next Stage. In Double Elimination, they leave from either the Winners Bracket or the Losers Bracket and start the next Stage on that same side. Their slot in the next Stage is the slot they hold in the Bracket, so it depends on where they qualified from, not on their Seed. A Qualifier from a Round robin Pool is one of its top Finishes; they enter the Bracket by their Bracket Seed, always in the Winners Bracket.
 _Avoid_: Advancer, survivor
 
 **Seed**:
-A Participant's starting rank, which places them in the Bracket and decides who they meet first. Seeding happens once for the whole Tournament: an Admin sets Seeds by hand before the first Stage starts. Later Stages are never re-seeded.
+A Participant's starting rank, which places them in the Bracket and decides who they meet first. Seeding happens once for the whole Tournament: an Admin sets Seeds by hand before the first Stage starts. Later Stages are never re-seeded. After a Round robin Stage, Qualifiers get a Bracket Seed, which the engine works out and nobody sets.
 _Avoid_: Rank, rating, placement
+
+**Bracket Seed**:
+Where a Qualifier from a Round robin Stage is placed in the Bracket: every 1st Finish ordered by Seed, then every 2nd Finish by Seed, and so on, with Qualifiers of the same Finish swapped so two from the same Pool are in opposite halves where possible. Worked out by the engine when the second Stage starts, never set by hand. The Participant's Seed doesn't change.
+_Avoid_: Re-seed, bracket position
 
 **Bye**:
 An empty slot in the Bracket when there are fewer Participants than slots. The Participant who would face it moves straight on. A Bye is not a Match.
 _Avoid_: Walkover, free win
 
 **Round**:
-One column of Matches in the Winners Bracket or Losers Bracket. Later Rounds are named by how many Participants are still in the Tournament when they start, counted on a full Bracket: "Winners Semis" (8 left), "Winners Finals", "Losers Top 8", "Losers Quarters" (6 left), "Losers Semis", "Losers Finals"; in Single Elimination "Quarters", "Semis", "Finals". Earlier Rounds are numbered, such as "Round 2" or "Losers Round 3". Where naming starts is the Tournament's **Name Rounds from** setting: Top 8 (the default), Top 16, Top 32 or Off (every Round numbered). An Admin can also give any Round a **custom name** ("Pools Finals"), which replaces the generated one everywhere. It belongs to the Round for the whole Bracket, and is cleared when the Format or the Bracket's size changes.
+One column of Matches in the Winners Bracket or Losers Bracket. Later Rounds are named by how many Participants are still in the Tournament when they start, counted on a full Bracket: "Winners Semis" (8 left), "Winners Finals", "Losers Top 8", "Losers Quarters" (6 left), "Losers Semis", "Losers Finals"; in Single Elimination "Quarters", "Semis", "Finals". Earlier Rounds are numbered, such as "Round 2" or "Losers Round 3". A Round robin Pool has Rounds too, in which everyone plays at most once, numbered "Round 1", "Round 2"… within the Pool; with an odd number of Participants one sits out each Round, which isn't a Bye. Where naming starts is the Tournament's **Name Rounds from** setting: Top 8 (the default), Top 16, Top 32 or Off (every Round numbered). An Admin can also give any Round a **custom name** ("Pools Finals"), which replaces the generated one everywhere. It belongs to the Round for the whole Bracket, and is cleared when the Format or the Bracket's size changes.
 _Avoid_: Game, stage
 
 **Winners Bracket**:
@@ -84,14 +88,26 @@ _Avoid_: Finals, GF
 A second Grand Finals Match, played when the Participant from the Losers Bracket wins the first one. An Admin can turn it on or off for each Tournament. It's on by default.
 _Avoid_: Bracket reset, true finals
 
+**Standings**:
+The order of a Round robin Pool's Participants: most Matches won first, then the Stage's Tie-breakers among those level, with Participants DQ'd from the Tournament below everyone who wasn't. Shown "so far" while the Pool runs, with each Participant's Matches and Games won and lost. Worked out from confirmed results only, never stored.
+_Avoid_: Table, leaderboard, ranking, Placement (a Placement is in the whole Tournament)
+
+**Finish**:
+A Participant's position in their Round robin Pool's Standings once its last Match is Completed: 1st, 2nd and so on. A Pool's top Finishes are its Qualifiers.
+_Avoid_: Pool placement, rank
+
+**Tie-breaker**:
+A rule that orders Participants in a Round robin Pool with the same number of Matches won: **Head-to-head** (Matches won between them), **Game difference**, **Games won** and **Seed**. The Admin picks which of the first three to use and in what order, for each Round robin Stage. Seed is always last, so every tie is decided and an Organizer never orders one by hand. When a Tie-breaker splits a tied group, each part still tied starts again from the first Tie-breaker.
+_Avoid_: Tiebreak, tiebreaker rule, seeding
+
 ### Matches
 
 **Match queue**:
-The Matches an Organizer can act on now: every Ready and In Progress Match in started Stages, earliest Round first, which can be narrowed to one Pool. Pending and Completed Matches aren't in it.
+The Matches an Organizer can act on now: every Ready and In Progress Match in started Stages, earliest Round first, which can be narrowed to one Pool. A Round robin Match whose Participant is playing another Match is marked as such. Pending and Completed Matches aren't in it.
 _Avoid_: Call list, schedule, station queue
 
 **Match**:
-One contest between two Participants inside a Pool. It ends with a winner and either a Score or a DQ. A Match moves through **Pending** (waiting on an earlier Match for a Participant), **Ready** (both Participants known), optionally **In Progress** (called to play, set by an Organizer), and **Completed**.
+One contest between two Participants inside a Pool. It ends with a winner and either a Score or a DQ. A Match moves through **Pending** (waiting on an earlier Match for a Participant), **Ready** (both Participants known; every Round robin Match is Ready as soon as its Stage starts), optionally **In Progress** (called to play, set by an Organizer), and **Completed**.
 _Avoid_: Set, game, fixture, heat
 
 **Game**:
@@ -103,7 +119,7 @@ The number of Games each Participant won in a Match, such as 3–1 or 2–0.
 _Avoid_: Result (a Score is one part of a result)
 
 **First To**:
-How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that can be raised for its Top N Matches (for example, First To 3 for Top 3: Winners Finals, Losers Finals and Grand Finals). A Match is in the Top N when everyone in it is sure to finish in the top N Placements.
+How many Games a Participant needs to win a Match. Each Stage has a default (for example, First To 2) that an elimination Stage can raise for its Top N Matches (a Round robin Stage uses its default for every Match) (for example, First To 3 for Top 3: Winners Finals, Losers Finals and Grand Finals). A Match is in the Top N when everyone in it is sure to finish in the top N Placements.
 _Avoid_: Best-of (fine in UI copy, but First To is the stored value)
 
 **DQ**:
@@ -111,7 +127,7 @@ A Match outcome where an Organizer disqualifies one Participant from that Match:
 _Avoid_: Forfeit, walkover, no-show, drop
 
 **DQ from the Tournament**:
-A Participant is removed from the rest of a Tournament: their current Match and every Match they'd still play end as DQs. An Organizer can undo it.
+A Participant is removed from the rest of a Tournament: their current Match and every Match they'd still play end as DQs. In a Round robin Pool, their results already played stand, and they drop below everyone in the Pool who wasn't DQ'd, so they can't qualify. An Organizer can undo it.
 _Avoid_: Drop, withdrawal, ban
 
 **Queued report**:
@@ -123,8 +139,8 @@ A result, or a Match slot, drawn on an Organizer's device from Queued reports an
 _Avoid_: Pending (a Match status), projected (assumes Seeds win), unsaved
 
 **Placement**:
-A Participant's finishing position in a Tournament. Everyone knocked out in the same Round of the Bracket shares the same Placement (5th, 7th, 9th, 13th, 17th, 25th, 33rd, 49th…), no matter which Pool they were in. There are never tie-breaks. A Participant knocked out by a DQ gets the Placement of that Round, unless they never played a Match, in which case they get no Placement.
-_Avoid_: Rank, standing, result
+A Participant's finishing position in a Tournament. Everyone knocked out in the same Round of the Bracket shares the same Placement (5th, 7th, 9th, 13th, 17th, 25th, 33rd, 49th…), no matter which Pool they were in. The Bracket has no tie-breaks. In a Round robin-only Tournament a Participant's Placement is their Finish. When Round robin Pools feed a Bracket, everyone who didn't qualify shares a Placement with everyone of the same Finish in the other Pools, below the whole Bracket. A Participant knocked out by a DQ gets the Placement of that Round (or Finish), unless they never played a Match, in which case they get no Placement.
+_Avoid_: Rank, standing (Standings are within a Round robin Pool), result
 
 ### People
 
