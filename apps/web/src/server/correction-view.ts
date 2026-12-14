@@ -19,11 +19,43 @@ export interface CorrectionPreviewMatch {
   result: string;
 }
 
+/** One line of a Pool's Standings in the correction preview. */
+export interface StandingsLineView {
+  participantId: string;
+  entryName: string;
+  /** From 1. */
+  position: number;
+  /** "2–1": Matches won and lost. */
+  record: string;
+  /** "+3": Games won minus Games lost. */
+  gameDifference: string;
+  /** Whether the Participant is DQ'd from the Tournament. */
+  dq: boolean;
+  /** Their position on the other side of the correction: after it for a "before" line, before it for an "after" line. */
+  otherPosition: number;
+}
+
+/** What a round robin correction does to its Pool (round-robin spec §4.5). */
+export interface StandingsChangeView {
+  /** "Pools · Pool 1" */
+  where: string;
+  before: StandingsLineView[];
+  after: StandingsLineView[];
+  /** Whether any Participant's position changes. */
+  changesFinish: boolean;
+  /** Qualifiers by Entry Name before and after, when a Bracket follows and the Pool is complete. */
+  qualifiers: { before: string[]; after: string[]; changed: boolean } | null;
+  /** The next Stage has started and this would change a Finish: the correction is refused. */
+  blocked: boolean;
+}
+
 export interface CorrectionPreviewView {
   /** Every later Match a winner-changing correction clears, in Bracket order. */
   clears: CorrectionPreviewMatch[];
   /** Those of `clears` in a later Stage that has already started: a winner change is refused while there are any. */
   blockedBy: CorrectionPreviewMatch[];
+  /** A round robin Match: the Pool's Standings before and after the corrected result. `null` otherwise, or when none was asked about. */
+  standings: StandingsChangeView | null;
 }
 
 /** Organizer (or Admin), read-only: correctionPreview, with names and results in words. */
@@ -33,12 +65,12 @@ export async function correctionPreviewView(
   input: CorrectionPreviewInput,
 ): Promise<CorrectionPreviewView> {
   const { tournamentId } = parseInput(correctionPreviewInput, input);
-  const { clears, blockedBy } = await correctionPreview(db, actingUserId, input);
+  const { match, clears, blockedBy, roundRobin } = await correctionPreview(db, actingUserId, input);
   const rows = [...new Map([...clears, ...blockedBy].map((m) => [m.id, m])).values()];
   const [participants, pools, naming] = await Promise.all([
     db.participant.findMany({ where: { tournamentId }, select: { id: true, entryName: true } }),
     db.pool.findMany({
-      where: { id: { in: rows.map((m) => m.poolId) } },
+      where: { id: { in: [...new Set([match.poolId, ...rows.map((m) => m.poolId)])] } },
       include: { stage: { select: { name: true } } },
     }),
     roundNaming(db, tournamentId),
@@ -64,5 +96,42 @@ export async function correctionPreviewView(
     else if (m.status === "READY") result = "Ready";
     return { matchId: m.id, version: m.version, title: `${a} vs ${b}`, where, result };
   };
-  return { clears: clears.map(describe), blockedBy: blockedBy.map(describe) };
+  const standings =
+    roundRobin &&
+    (() => {
+      const pool = poolOf.get(roundRobin.poolId) ?? null;
+      const entry = (id: string) => name(id) ?? "A Participant";
+      const where = pool ? [pool.stage.name, pool.label ?? `Pool ${pool.number}`].join(" · ") : "Pool";
+      const positionOf = (lines: typeof roundRobin.before) =>
+        new Map(lines.map((l) => [l.participantId, l.position]));
+      const was = positionOf(roundRobin.before);
+      const now = positionOf(roundRobin.after);
+      const lines = (list: typeof roundRobin.before, other: Map<string, number>): StandingsLineView[] =>
+        list.map((l) => {
+          const diff = l.gamesWon - l.gamesLost;
+          return {
+            participantId: l.participantId,
+            entryName: entry(l.participantId),
+            position: l.position,
+            record: `${l.matchesWon}–${l.matchesLost}`,
+            gameDifference: diff > 0 ? `+${diff}` : `${diff}`,
+            dq: l.dqFromTournament,
+            otherPosition: other.get(l.participantId) ?? l.position,
+          };
+        });
+      const q = roundRobin.qualifiers;
+      return {
+        where,
+        before: lines(roundRobin.before, now),
+        after: lines(roundRobin.after, was),
+        changesFinish: roundRobin.changesFinish,
+        qualifiers: q && {
+          before: q.before.map(entry),
+          after: q.after.map(entry),
+          changed: q.before.join() !== q.after.join(),
+        },
+        blocked: roundRobin.blocked,
+      };
+    })();
+  return { clears: clears.map(describe), blockedBy: blockedBy.map(describe), standings: standings ?? null };
 }

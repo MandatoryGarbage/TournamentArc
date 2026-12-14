@@ -1,4 +1,5 @@
 import {
+  roundRobinPlacements,
   tournamentPlacements,
   tournamentProgress,
   type MatchPosition,
@@ -25,6 +26,7 @@ import {
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
+import { loadRoundRobin } from "./round-robin-state";
 import { effectiveRoleOf } from "./effective-role";
 import type { DescriptionImages } from "@/components/markdown/markdown-content";
 import { loadDescriptionImages } from "./description-images";
@@ -240,10 +242,15 @@ export async function tournamentPage(
     // One after another: a transaction has one connection, and pg warns about overlapping queries.
     const staff = viewerId === null ? undefined : await effectiveRoleOf(tx, tournament.id, viewerId);
     const bracket = await loadBracket(tx, tournament.id);
-    return { tournament, staff, bracket };
+    // A round robin-only Tournament's Placements are its Pool's Standings (round-robin spec §5).
+    const roundRobin =
+      bracket.status === "roundRobin" && tournament.stages.length === 1
+        ? await loadRoundRobin(tx, tournament.id)
+        : null;
+    return { tournament, staff, bracket, roundRobin };
   }, snapshot);
 
-  const { tournament, staff, bracket } = read;
+  const { tournament, staff, bracket, roundRobin } = read;
   const participantsById = new Map(tournament.participants.map((p) => [p.id, p]));
 
   // Seeds as the engine knows them (placeholders for unseeded Participants in Draft).
@@ -324,11 +331,15 @@ export async function tournamentPage(
       })
     : [];
 
-  const placements: PagePlacement[] = ok
-    ? tournamentPlacements(ok.running, ok.matches).flatMap((p) =>
-        p.placement === null ? [] : [{ ...participantOf(p.seed), number: p.placement, byDq: p.byDq }],
-      )
-    : [];
+  // None until the Pool completes (round-robin spec §5), from confirmed results.
+  const placed = ok
+    ? tournamentPlacements(ok.running, ok.matches)
+    : roundRobin
+      ? roundRobinPlacements(roundRobin.stage, roundRobin.matches)
+      : [];
+  const placements: PagePlacement[] = placed.flatMap((p) =>
+    p.placement === null ? [] : [{ ...participantOf(p.seed), number: p.placement, byDq: p.byDq }],
+  );
 
   const dqd = new Set(participants.filter((p) => p.dqFromTournament).map((p) => p.participantId));
   const bracketData: BracketData | null = ok && {

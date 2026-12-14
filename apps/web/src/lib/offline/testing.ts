@@ -1,11 +1,16 @@
 import {
+  DEFAULT_TIE_BREAKERS,
   reportResult,
+  reportRoundRobinResult,
   roundName,
+  snakePools,
+  startRoundRobinStage,
   startStage,
   tournamentLayout,
   type Format,
   type MatchPosition,
   type MatchState,
+  type RoundRobinStage,
   type RunningTournament,
   type StageDefinition,
 } from "@tournamentarc/bracket-engine";
@@ -17,15 +22,18 @@ import {
   matchPosition,
   newMatch,
   positionKey,
+  queuedPosition,
   seedIndex,
   toMatchState,
   toReportedResult,
+  toRoundRobinState,
   withState,
 } from "./engine-state";
 import { projectQueue } from "./project";
 import {
   snapshotRoundKey,
   type BracketSnapshot,
+  type QueuedPosition,
   type QueuedReport,
   type QueuedResult,
   type SendQueuedReport,
@@ -120,6 +128,7 @@ export function makeSnapshot(options: FixtureOptions = {}): BracketSnapshot {
   return {
     tournamentId: "t1",
     running,
+    roundRobin: null,
     matches: rows,
     seeds: seedRecord,
     stages: result.layout.stages.map((s) => ({
@@ -142,8 +151,77 @@ export function makeSnapshot(options: FixtureOptions = {}): BracketSnapshot {
   };
 }
 
-export function rowAt(matches: readonly LiveMatch[], position: MatchPosition): LiveMatch {
-  const row = matches.find((m) => positionKey(matchPosition(m)) === positionKey(position));
+/**
+ * A started round robin-only Tournament as the server would store it: one Pool (or `pools`) of
+ * `players` Participants, Seeds 1..n snaked into Pools, every Match Ready at version 1.
+ * Match ids are `rr1`, `rr2`… in schedule order.
+ */
+export function makeRoundRobinSnapshot(
+  options: { players?: number; pools?: number; firstTo?: number; dqFromTournament?: number[] } = {},
+): BracketSnapshot {
+  const { players = 5, pools = 1, firstTo = 2, dqFromTournament = [] } = options;
+  const seedList = Array.from({ length: players }, (_, i) => i + 1);
+  const seedRecord = Object.fromEntries(seedList.map((s) => [participantId(s), s]));
+  const index = seedIndex(seedRecord);
+  const stage: RoundRobinStage = {
+    pools: snakePools(seedList, pools),
+    firstTo,
+    tieBreakers: [...DEFAULT_TIE_BREAKERS],
+    qualifiersPerPool: null,
+    dqFromTournament,
+  };
+  const started = startRoundRobinStage(stage, []);
+  if (started.status !== "ok") throw new Error(started.message);
+  const poolIds = Array.from({ length: pools }, (_, i) => `pool-1-${i + 1}`);
+  const rows: LiveMatch[] = started.matches.map((m, i) => ({
+    id: `rr${i + 1}`,
+    poolId: poolIds[m.position.pool - 1]!,
+    side: "ROUND_ROBIN",
+    round: m.position.round,
+    position: m.position.position,
+    participantAId: participantId(m.participantA),
+    participantBId: participantId(m.participantB),
+    status: "READY",
+    firstTo: m.firstTo,
+    winnerId: null,
+    outcome: null,
+    scoreA: null,
+    scoreB: null,
+    dqParticipantId: null,
+    reportedAt: null,
+    version: 1,
+  }));
+  return {
+    tournamentId: "t1",
+    running: null,
+    roundRobin: { stage },
+    matches: rows,
+    seeds: seedRecord,
+    stages: [{ id: "stage-1", number: 1, status: "STARTED", poolIds }],
+    participants: seedList.map((seed) => ({ id: participantId(seed), entryName: `Player ${seed}`, seed })),
+    pools: poolIds.map((id, i) => ({
+      id,
+      number: i + 1,
+      label: null,
+      stageId: "stage-1",
+      stageName: "Pools",
+    })),
+    roundNames: {},
+  };
+}
+
+/** The round robin Match between two Seeds in a snapshot, whatever order they're named in. */
+export function roundRobinRowOf(matches: readonly LiveMatch[], seedA: number, seedB: number): LiveMatch {
+  const ids = [participantId(seedA), participantId(seedB)].sort();
+  const row = matches.find(
+    (m) => m.side === "ROUND_ROBIN" && [m.participantAId, m.participantBId].sort().join() === ids.join(),
+  );
+  if (!row) throw new Error(`No round robin Match between ${seedA} and ${seedB}`);
+  return row;
+}
+
+export function rowAt(matches: readonly LiveMatch[], position: QueuedPosition): LiveMatch {
+  const row = matches.find((m) => positionKey(queuedPosition(m)) === positionKey(position));
   if (!row) throw new Error(`No Match at ${positionKey(position)}`);
   return row;
 }
@@ -155,7 +233,7 @@ export function rowAt(matches: readonly LiveMatch[], position: MatchPosition): L
 export function queueReport(
   snapshot: BracketSnapshot,
   queue: readonly QueuedReport[],
-  position: MatchPosition,
+  position: QueuedPosition,
   result: QueuedResult,
   id?: string,
 ): QueuedReport[] {
@@ -205,12 +283,12 @@ export class FakeServer {
   }
 
   /** The server's copy of a Match by position. */
-  at(position: MatchPosition): LiveMatch {
+  at(position: QueuedPosition): LiveMatch {
     return rowAt([...this.matches.values()], position);
   }
 
   /** Another Organizer's report, applied directly. Returns the Matches it wrote. */
-  external(position: MatchPosition, result: QueuedResult): LiveMatch[] {
+  external(position: QueuedPosition, result: QueuedResult): LiveMatch[] {
     const out = this.apply(position, result);
     if ("failure" in out) throw new Error(`External report rejected: ${JSON.stringify(out.failure)}`);
     return out.written;
@@ -225,7 +303,7 @@ export class FakeServer {
     if (row.version !== version) {
       return { ok: false, error: { kind: "StaleMatchVersionError", matchId, currentVersion: row.version } };
     }
-    const out = this.apply(matchPosition(row), result);
+    const out = this.apply(queuedPosition(row), result);
     if ("failure" in out) return { ok: false, error: out.failure };
     if (fault && "lostResponse" in fault) return { ok: false, error: fault.lostResponse };
     return { ok: true, value: { matches: out.written } };
@@ -235,23 +313,21 @@ export class FakeServer {
     this.matches.get(matchId) ?? null;
 
   private apply(
-    position: MatchPosition,
+    position: QueuedPosition,
     result: QueuedResult,
   ): { written: LiveMatch[] } | { failure: OperationFailure } {
+    if (this.snapshot.roundRobin) return this.applyRoundRobin(position, result);
+    if (position.side === "roundRobin") throw new Error("A round robin position in a Bracket");
+    const running = this.snapshot.running!;
     const states = [...this.matches.values()].sort(bracketOrder).map((m) => toMatchState(m, this.index));
-    const progression = reportResult(
-      this.snapshot.running,
-      states,
-      position,
-      toReportedResult(result, this.index),
-    );
+    const progression = reportResult(running, states, position, toReportedResult(result, this.index));
     if (progression.status === "rejected") {
       const rule = progression.code === "matchNotReady" ? "MATCH_NOT_READY" : "INVALID_SCORE";
       return { failure: { kind: "RuleViolationError", rule, message: progression.message } };
     }
     const byKey = new Map(progression.matches.map((m: MatchState) => [positionKey(m.position), m]));
     const layoutMatch = (p: MatchPosition) =>
-      [...this.snapshot.running.layout.matches, this.snapshot.running.layout.grandFinalsReset!].find(
+      [...running.layout.matches, running.layout.grandFinalsReset!].find(
         (m) => m && positionKey(m.position) === positionKey(p),
       )!;
     const written: LiveMatch[] = [];
@@ -271,6 +347,46 @@ export class FakeServer {
       this.matches.set(row.id, { ...next, reportedAt: next.reportedAt ?? "2026-12-03T10:00:00.000Z" });
       written.push(this.matches.get(row.id)!);
     }
+    return { written };
+  }
+
+  /** Round robin: the engine's round robin report completes just the one Match. */
+  private applyRoundRobin(
+    position: QueuedPosition,
+    result: QueuedResult,
+  ): { written: LiveMatch[] } | { failure: OperationFailure } {
+    const { stage } = this.snapshot.roundRobin!;
+    const poolIds = this.snapshot.stages[0]!.poolIds;
+    const rows = [...this.matches.values()];
+    const states = rows.map((m) => toRoundRobinState(m, poolIds.indexOf(m.poolId) + 1, this.index));
+    const key = positionKey(position);
+    const at = rows.findIndex((m) => positionKey(queuedPosition(m)) === key);
+    const progression = reportRoundRobinResult(
+      stage,
+      states,
+      states[at]!.position,
+      toReportedResult(result, this.index),
+    );
+    if (progression.status === "rejected") {
+      const rule = progression.code === "matchNotReady" ? "MATCH_NOT_READY" : "INVALID_SCORE";
+      return { failure: { kind: "RuleViolationError", rule, message: progression.message } };
+    }
+    const written: LiveMatch[] = [];
+    progression.matches.forEach((state, i) => {
+      if (
+        !progression.updated.some(
+          (p) =>
+            p.pool === state.position.pool &&
+            p.round === state.position.round &&
+            p.position === state.position.position,
+        )
+      )
+        return;
+      const row = rows[i]!;
+      const next = { ...withState(row, state, this.index), version: row.version + 1 };
+      this.matches.set(row.id, { ...next, reportedAt: next.reportedAt ?? "2026-12-03T10:00:00.000Z" });
+      written.push(this.matches.get(row.id)!);
+    });
     return { written };
   }
 }
@@ -297,11 +413,12 @@ export function queueRowsOf(snapshot: BracketSnapshot): MatchQueueRow[] {
         poolLabel: pool.label,
         side: m.side,
         round: m.round,
-        roundName: snapshot.roundNames[`${m.side}:${m.round}`]!,
+        roundName: snapshot.roundNames[`${m.side}:${m.round}`] ?? `Round ${m.round}`,
         position: m.position,
         firstTo: m.firstTo,
         participantA: person(m.participantAId),
         participantB: person(m.participantBId),
+        busyParticipantIds: [],
       };
     });
 }

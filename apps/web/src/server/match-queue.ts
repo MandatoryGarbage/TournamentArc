@@ -35,7 +35,7 @@ export async function matchQueue(
 ): Promise<MatchQueueRow[]> {
   const { tournamentId, poolId } = parseInput(matchQueueInput, input);
 
-  const { matches, naming } = await db.$transaction(async (tx) => {
+  const { matches, playing, naming } = await db.$transaction(async (tx) => {
     // Either Staff role will do: an Admin also counts as an Organizer.
     requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
@@ -51,12 +51,19 @@ export async function matchQueue(
       include: { participantA: true, participantB: true, pool: { include: { stage: true } } },
       orderBy: [{ round: "asc" }, { side: "asc" }, { pool: { number: "asc" } }, { position: "asc" }],
     });
-    return { matches, naming: await roundNaming(tx, tournamentId) };
+    // Who is playing right now, across every Pool: the Pool filter only narrows what's listed.
+    const playing = await tx.match.findMany({
+      where: { tournamentId, status: "IN_PROGRESS", pool: { stage: { status: "STARTED" } } },
+      select: { id: true, participantAId: true, participantBId: true },
+    });
+    return { matches, playing, naming: await roundNaming(tx, tournamentId) };
   }, snapshot);
 
   // Array.prototype.sort is stable, so each group keeps the Round order from the query.
   const name = roundNamer(naming);
-  return matches.map((m) => toRow(m, name)).sort((a, b) => groupOrder[a.status] - groupOrder[b.status]);
+  return matches
+    .map((m) => toRow(m, name, playing))
+    .sort((a, b) => groupOrder[a.status] - groupOrder[b.status]);
 }
 
 function toRow(
@@ -66,6 +73,7 @@ function toRow(
     pool: { id: string; number: number; label: string | null; stage: { id: string; name: string } };
   },
   roundName: RoundNamer,
+  playing: readonly { id: string; participantAId: string | null; participantBId: string | null }[],
 ): MatchQueueRow {
   if (match.status !== "READY" && match.status !== "IN_PROGRESS") {
     throw new Error(`Match ${match.id} is ${match.status}, so it isn't in the Match queue`);
@@ -90,7 +98,25 @@ function toRow(
     firstTo: match.firstTo,
     participantA: toParticipant(match, match.participantA),
     participantB: toParticipant(match, match.participantB),
+    busyParticipantIds: busyParticipants(match, playing),
   };
+}
+
+/**
+ * The Participants of a Ready round robin Match who are playing another Match, In Progress (round
+ * robin spec §4.2). Nobody is marked in a Match that's itself In Progress, or outside a Pool.
+ */
+function busyParticipants(
+  match: Match,
+  playing: readonly { id: string; participantAId: string | null; participantBId: string | null }[],
+): string[] {
+  if (match.side !== "ROUND_ROBIN" || match.status !== "READY") return [];
+  const busy = new Set(
+    playing.flatMap((p) => (p.id === match.id ? [] : [p.participantAId, p.participantBId])),
+  );
+  return [match.participantAId, match.participantBId].filter(
+    (id): id is string => id !== null && busy.has(id),
+  );
 }
 
 function toParticipant(match: Match, participant: Participant | null): MatchQueueParticipant {

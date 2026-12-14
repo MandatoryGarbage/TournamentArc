@@ -2,7 +2,7 @@ import type { LiveMatch, LiveUpdateEvent } from "@tournamentarc/shared";
 import type { ConnectionState } from "@/lib/live/use-live-tournament";
 import type { ActionResult, LocalRejectionReason, OperationFailure } from "@/lib/operations/result";
 import { retryDelay } from "./backoff";
-import { mergeMatches } from "./engine-state";
+import { mergeMatches, queuedPosition } from "./engine-state";
 import {
   checkReport,
   discard as discardReports,
@@ -465,11 +465,7 @@ export function createOfflineStore(deps: OfflineDeps) {
     }
     const report = {
       matchId,
-      position: {
-        side: ({ WINNERS: "winners", LOSERS: "losers", GRAND_FINALS: "grandFinals" } as const)[match.side],
-        round: match.round,
-        position: match.position,
-      },
+      position: queuedPosition(match),
       participantAId: match.participantAId,
       participantBId: match.participantBId,
       result,

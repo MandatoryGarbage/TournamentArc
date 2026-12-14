@@ -34,6 +34,7 @@ function row(matchId: string, a: string, b: string, version = 1): MatchQueueRow 
     firstTo: 3,
     participantA: { participantId: `${matchId}a`, entryName: a, seed: 1 },
     participantB: { participantId: `${matchId}b`, entryName: b, seed: 2 },
+    busyParticipantIds: [],
   };
 }
 

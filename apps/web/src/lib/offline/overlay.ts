@@ -65,6 +65,7 @@ function displayRow(
     firstTo: match.firstTo,
     participantA: { participantId: a.id, entryName: a.entryName, seed: a.seed },
     participantB: { participantId: b.id, entryName: b.entryName, seed: b.seed },
+    busyParticipantIds: [],
   };
 }
 
@@ -225,7 +226,9 @@ export function overlayBracketMatches(
   snapshot: BracketSnapshot | null,
   projection: QueueProjection | null,
 ): BracketOverlay {
-  if (!snapshot || !hasProvisional(projection)) return { matches, provisional: noPositions };
+  // A round robin Stage has no Bracket to draw.
+  if (!snapshot || snapshot.roundRobin || !hasProvisional(projection))
+    return { matches, provisional: noPositions };
   const index = seedIndex(snapshot.seeds);
   const projected = new Map<string, MatchState>();
   for (const m of projection.matches) {
@@ -255,7 +258,12 @@ export function overlayMatchRefs<T extends BracketMatchRef>(
   if (!hasProvisional(projection)) return stored;
   const held = new Set(stored.map((m) => positionKey(m.position)));
   const extra = projection.matches
-    .filter((m) => !held.has(positionKey(matchPosition(m))) && projection.provisionalMatchIds.has(m.id))
+    .filter(
+      (m) =>
+        m.side !== "ROUND_ROBIN" &&
+        !held.has(positionKey(matchPosition(m))) &&
+        projection.provisionalMatchIds.has(m.id),
+    )
     .map((m): BracketMatchRef => ({ matchId: m.id, position: matchPosition(m), version: m.version }));
   return extra.length === 0 ? stored : [...stored, ...extra];
 }

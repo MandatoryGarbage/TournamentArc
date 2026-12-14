@@ -11,7 +11,6 @@ import type { CorrectResultResult } from "./corrections";
 import type { DqFromTournamentResult, UndoDqFromTournamentResult } from "./dq-from-tournament";
 import type { ReportResultResult } from "./matches";
 import type { StartStageResult } from "./start-stage";
-import { bracketSide } from "./tournament-format";
 
 // Live-update events (spec §3.4, ADR-0001 "Live-update flow"). An operation that changes a running
 // Tournament commits its transaction, then publishes the events its result lists to Redis, where
@@ -125,7 +124,7 @@ export function toLiveMatch(match: Match): LiveMatch {
   return {
     id: match.id,
     poolId: match.poolId,
-    side: bracketSide(match.side),
+    side: match.side,
     round: match.round,
     position: match.position,
     participantAId: match.participantAId,
@@ -156,10 +155,7 @@ function toLiveParticipant(participant: Participant): LiveParticipant {
 }
 
 function matchUpdated(tournamentId: string, matches: readonly Match[], removed = false): LiveUpdateEvent[] {
-  // Round robin Matches have no Bracket side to carry yet: their live updates come with running Pools (#269).
-  return matches
-    .filter((m) => m.side !== "ROUND_ROBIN")
-    .map((m) => ({ type: "match.updated", tournamentId, match: toLiveMatch(m), removed }));
+  return matches.map((m) => ({ type: "match.updated", tournamentId, match: toLiveMatch(m), removed }));
 }
 
 function completions(

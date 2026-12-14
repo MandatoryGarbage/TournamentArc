@@ -186,8 +186,8 @@ function Details({
             </p>
             <p className="text-sm">Ends their current Match and every later Match as a DQ.</p>
             <p className="text-sm text-muted-foreground">
-              Their opponents advance without playing. You can undo it from this panel, as long as no later
-              Stage has started.
+              Their opponents win those Matches without playing. You can undo it from this panel, as long as
+              no later Stage has started.
             </p>
             <PanelActions>
               <Button

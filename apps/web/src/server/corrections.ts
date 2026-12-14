@@ -1,9 +1,12 @@
 import {
   correctionImpact as engineCorrectionImpact,
   correctResult as engineCorrectResult,
+  correctRoundRobinResult,
+  roundRobinCorrectionImpact,
   tournamentProgress,
   type MatchPosition,
   type ReportedResult,
+  type StandingsRow,
   type TournamentProgress,
 } from "@tournamentarc/bracket-engine";
 import type { Match, Stage } from "@tournamentarc/db";
@@ -23,11 +26,15 @@ import {
 import {
   findMatch,
   loadStartedBracket,
+  loadStartedRoundRobin,
   participantSeed,
+  roundRobinPositionOf,
   saveCompletion,
   statusNames,
   type ReportResultResult,
 } from "./matches";
+import { saveRoundRobin, saveRoundRobinCompletion, type LoadedRoundRobin } from "./round-robin-state";
+import type { SeedMap } from "./bracket-state";
 import {
   correctResultEvents,
   livePublisher,
@@ -55,11 +62,46 @@ export interface CorrectionPreview {
    * winner-changing correction is rejected (LATER_STAGE_STARTED); a Score-only one is still allowed.
    */
   blockedBy: Match[];
+  /**
+   * Round robin Matches only (round-robin spec §4.5): nothing is ever cleared in a Pool, so `clears`
+   * and `blockedBy` are empty, and this says what the correction does to the Pool's Standings.
+   * Set only when the preview was asked about a corrected `result`.
+   */
+  roundRobin: RoundRobinImpact | null;
+}
+
+/** One line of a Pool's Standings, by Participant id. */
+export interface StandingsLineIds {
+  participantId: string;
+  position: number;
+  matchesWon: number;
+  matchesLost: number;
+  gamesWon: number;
+  gamesLost: number;
+  dqFromTournament: boolean;
+}
+
+/** What correcting a round robin Match to a given result does to its Pool. */
+export interface RoundRobinImpact {
+  poolId: string;
+  /** The Pool's Standings before and after. */
+  before: StandingsLineIds[];
+  after: StandingsLineIds[];
+  /** Whether any Participant's position changes. */
+  changesFinish: boolean;
+  /** The Qualifiers (Participant ids) before and after, when a Bracket follows and the Pool is complete. */
+  qualifiers: { before: string[]; after: string[] } | null;
+  /** The next Stage has started and this would change a Finish: it's refused. */
+  blocked: boolean;
 }
 
 /**
  * Organizer (or Admin). Correction preview (spec §3.3): the later Matches a winner-changing
  * correction of a Completed Match would clear. A read: it changes nothing.
+ *
+ * For a round robin Match nothing is cleared. With `result` (the corrected result being considered)
+ * it says how the Pool's Standings would change instead, and whether that's refused because the next
+ * Stage has started (round-robin spec §4.5).
  *
  * Rejected with MATCH_NOT_COMPLETED unless the Match is Completed.
  */
@@ -68,16 +110,124 @@ export async function correctionPreview(
   actingUserId: string,
   input: CorrectionPreviewInput,
 ): Promise<CorrectionPreview> {
-  const { tournamentId, matchId } = parseInput(correctionPreviewInput, input);
+  const { tournamentId, matchId, result } = parseInput(correctionPreviewInput, input);
   return db.$transaction(async (tx) => {
     // The lock isn't needed for safety here, but it means the preview never sees half an operation.
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const match = await tx.match.findFirst({ where: { id: matchId, tournamentId } });
     if (!match) throw new NotFoundError("Match", matchId);
     requireCompleted(match);
+    if (match.side === "ROUND_ROBIN") {
+      const loaded = await loadStartedRoundRobin(tx, tournamentId);
+      return {
+        match,
+        clears: [],
+        blockedBy: [],
+        roundRobin: result
+          ? roundRobinImpactOf(loaded, match, reportedFrom(result, match, loaded.seeds))
+          : null,
+      };
+    }
     const bracket = await loadStartedBracket(tx, tournamentId);
-    return { match, ...impactOf(bracket, match) };
+    return { match, ...impactOf(bracket, match), roundRobin: null };
   });
+}
+
+/** A corrected result in the engine's terms: a Score, or the Seed of the Participant DQ'd. */
+function reportedFrom(
+  result: NonNullable<CorrectionPreviewInput["result"]>,
+  row: Match,
+  seeds: SeedMap,
+): ReportedResult {
+  return result.outcome === "PLAYED"
+    ? { outcome: "played", scoreA: result.scoreA, scoreB: result.scoreB }
+    : { outcome: "dq", dq: participantSeed(row, result.dqParticipantId, seeds) };
+}
+
+/** What correcting the round robin Match `row` to `reported` does to its Pool's Standings. */
+function roundRobinImpactOf(
+  loaded: LoadedRoundRobin,
+  row: Match,
+  reported: ReportedResult,
+): RoundRobinImpact {
+  const impact = roundRobinCorrectionImpact(
+    loaded.stage,
+    loaded.matches,
+    roundRobinPositionOf(loaded, row),
+    reported,
+  );
+  if (impact.status === "rejected") {
+    if (impact.code === "invalidScore") throw new RuleViolationError("INVALID_SCORE", impact.message);
+    throw new Error(`The engine refused the preview: ${impact.message}`);
+  }
+  const lines = (rows: StandingsRow[]): StandingsLineIds[] =>
+    rows.map((r) => ({
+      participantId: loaded.seeds.participantIdOf(r.seed),
+      position: r.position,
+      matchesWon: r.matchesWon,
+      matchesLost: r.matchesLost,
+      gamesWon: r.gamesWon,
+      gamesLost: r.gamesLost,
+      dqFromTournament: r.dqFromTournament,
+    }));
+  const ids = (seeds: number[]) => seeds.map((s) => loaded.seeds.participantIdOf(s));
+  return {
+    poolId: row.poolId,
+    before: lines(impact.before),
+    after: lines(impact.after),
+    changesFinish: impact.changesFinish,
+    qualifiers: impact.qualifiers && {
+      before: ids(impact.qualifiers.before),
+      after: ids(impact.qualifiers.after),
+    },
+    blocked: loaded.laterStageStarted && impact.changesFinish,
+  };
+}
+
+/**
+ * Correct result of a round robin Match (round-robin spec §4.5). Nothing inside a Pool depends on a
+ * result, so no other Match is cleared and nothing needs confirming. Once the next Stage has started,
+ * a correction that would change a Finish is refused (LATER_STAGE_STARTED). The Pool, Stage and
+ * Tournament stay complete, and a round robin-only Tournament's Placements follow the new Standings.
+ */
+async function correctRoundRobinMatch(
+  tx: Tx,
+  actingUserId: string,
+  row: Match,
+  result: CorrectResultInput["result"],
+): Promise<CorrectResultResult> {
+  const loaded = await loadStartedRoundRobin(tx, row.tournamentId);
+  const position = roundRobinPositionOf(loaded, row);
+  const reported = reportedFrom(result, row, loaded.seeds);
+  const correction = correctRoundRobinResult(loaded.stage, loaded.matches, position, reported, {
+    laterStageStarted: loaded.laterStageStarted,
+  });
+  if (correction.status === "rejected") {
+    if (correction.code === "invalidScore") throw new RuleViolationError("INVALID_SCORE", correction.message);
+    if (correction.code === "laterStageStarted") {
+      throw new RuleViolationError("LATER_STAGE_STARTED", correction.message);
+    }
+    throw new Error(`The engine refused the correction: ${correction.message}`);
+  }
+  const corrected = correction.matches.find(
+    (m) =>
+      m.position.round === position.round &&
+      m.position.pool === position.pool &&
+      m.position.position === position.position,
+  )!;
+  const winnerChanged = loaded.seeds.participantIdOf(corrected.result!.winner) !== row.winnerId;
+  const written = await saveRoundRobin(tx, loaded, correction, {
+    reportedBy: { position, userId: actingUserId },
+  });
+  const completion = await saveRoundRobinCompletion(tx, loaded, loaded.matches, correction.matches);
+  return {
+    // A correction to the result the Match already has changes nothing, so writes nothing.
+    match: written.find((m) => m.id === row.id) ?? row,
+    matches: written,
+    removedMatches: [],
+    winnerChanged,
+    ...completion,
+  };
 }
 
 export interface CorrectResultResult extends ReportResultResult {
@@ -130,6 +280,7 @@ export async function correctResult(
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const row = await findMatch(tx, tournamentId, matchId, version);
     requireCompleted(row);
+    if (row.side === "ROUND_ROBIN") return correctRoundRobinMatch(tx, actingUserId, row, result);
     const bracket = await loadStartedBracket(tx, tournamentId);
     const { position } = toMatchState(row, bracket.seeds);
     const reported: ReportedResult =

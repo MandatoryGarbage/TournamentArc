@@ -170,6 +170,15 @@ export function QueueRow({
               {row.stageName} · {row.poolLabel ?? `Pool ${row.poolNumber}`}
             </span>
             <span>{row.roundName}</span>
+            {/* Round robin: a Participant playing another Match. The Match can still be called or reported. */}
+            {row.busyParticipantIds.map((id) => (
+              <span key={id} data-busy={id} className="rounded-md bg-secondary px-1.5 text-foreground">
+                {row.participantA.participantId === id
+                  ? row.participantA.entryName
+                  : row.participantB.entryName}{" "}
+                is playing
+              </span>
+            ))}
             {row.provisional === "ready" && <span>Ready once the unsent reports are sent</span>}
             {queuedReport && offline?.snapshot && (
               <span

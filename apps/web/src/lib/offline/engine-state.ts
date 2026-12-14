@@ -5,20 +5,21 @@ import type {
   MatchState,
   MatchStatus,
   ReportedResult,
+  RoundRobinMatchState,
 } from "@tournamentarc/bracket-engine";
 import type { LiveMatch } from "@tournamentarc/shared";
-import type { QueuedResult } from "./types";
+import type { QueuedPosition, QueuedResult } from "./types";
 
 // The client-side twin of the server's `bracket-state.ts` (ADR-0003): stored Matches (Participant
 // ids) to the engine's Match states (Seeds) and back. It is reimplemented here, not imported,
 // because client code must not pull in server code. It only has to cover what a projection needs.
 
-const engineSides: Record<LiveMatch["side"], BracketSide> = {
+const engineSides: Record<Exclude<LiveMatch["side"], "ROUND_ROBIN">, BracketSide> = {
   WINNERS: "winners",
   LOSERS: "losers",
   GRAND_FINALS: "grandFinals",
 };
-const sides: Record<BracketSide, LiveMatch["side"]> = {
+const sides: Record<BracketSide, Exclude<LiveMatch["side"], "ROUND_ROBIN">> = {
   winners: "WINNERS",
   losers: "LOSERS",
   grandFinals: "GRAND_FINALS",
@@ -37,13 +38,35 @@ const statuses: Record<MatchStatus, LiveMatch["status"]> = {
 };
 
 /** A Match's identity within the Tournament, as a string for lookups. */
-export const positionKey = (p: MatchPosition): string => `${p.side}:${p.round}:${p.position}`;
+export const positionKey = (p: QueuedPosition): string =>
+  p.side === "roundRobin"
+    ? `roundRobin:${p.poolId}:${p.round}:${p.position}`
+    : `${p.side}:${p.round}:${p.position}`;
 
-export const matchPosition = (row: Pick<LiveMatch, "side" | "round" | "position">): MatchPosition => ({
-  side: engineSides[row.side],
-  round: row.round,
-  position: row.position,
-});
+/** A stored Match's identity: its place in the Bracket, or its Pool, Round and position in a round robin Pool. */
+export function queuedPosition(
+  row: Pick<LiveMatch, "side" | "round" | "position" | "poolId">,
+): QueuedPosition {
+  if (row.side === "ROUND_ROBIN") {
+    return { side: "roundRobin", poolId: row.poolId, round: row.round, position: row.position };
+  }
+  return { side: engineSides[row.side], round: row.round, position: row.position };
+}
+
+/** A stored Bracket Match's place in the Bracket. A round robin Match has none (`queuedPosition`). */
+export function matchPosition(row: Pick<LiveMatch, "side" | "round" | "position">): MatchPosition {
+  if (row.side === "ROUND_ROBIN") throw new Error("A round robin Match isn't in the Bracket");
+  return { side: engineSides[row.side], round: row.round, position: row.position };
+}
+
+/** The key of a round robin state's Match, given its Pool's id (Pool 1 is `poolIds[0]`): the key `matchPosition` gives its row. */
+export const roundRobinStateKey = (poolIds: readonly string[], state: RoundRobinMatchState): string =>
+  positionKey({
+    side: "roundRobin",
+    poolId: poolIds[state.position.pool - 1]!,
+    round: state.position.round,
+    position: state.position.position,
+  });
 
 /** Participant id ↔ stored Seed. The engine names Participants by Seed. */
 export interface SeedIndex {
@@ -69,19 +92,41 @@ function requireSeed(index: SeedIndex, id: string): number {
   return seed;
 }
 
-/** A stored Match as the engine sees it. */
+/** The result a stored Match holds, as the engine sees it. */
+function stateResult(row: LiveMatch, index: SeedIndex): MatchResult | null {
+  if (row.status !== "COMPLETED") return null;
+  const winner = requireSeed(index, row.winnerId!);
+  return row.outcome === "DQ"
+    ? { outcome: "dq", winner, dq: requireSeed(index, row.dqParticipantId!) }
+    : { outcome: "played", winner, scoreA: row.scoreA!, scoreB: row.scoreB! };
+}
+
+/**
+ * A stored round robin Match as the engine sees it. `poolNumber` is its Pool's number within the
+ * Stage. A round robin Match is never Pending.
+ */
+export function toRoundRobinState(
+  row: LiveMatch,
+  poolNumber: number,
+  index: SeedIndex,
+): RoundRobinMatchState {
+  return {
+    position: { pool: poolNumber, round: row.round, position: row.position },
+    participantA: requireSeed(index, row.participantAId!),
+    participantB: requireSeed(index, row.participantBId!),
+    status: row.status === "IN_PROGRESS" ? "inProgress" : row.status === "COMPLETED" ? "completed" : "ready",
+    firstTo: row.firstTo,
+    result: stateResult(row, index),
+  };
+}
+
+/** A stored Bracket Match as the engine sees it. */
 export function toMatchState(row: LiveMatch, index: SeedIndex): MatchState {
   const seed = (id: string | null) => (id === null ? null : requireSeed(index, id));
-  let result: MatchResult | null = null;
-  if (row.status === "COMPLETED") {
-    const winner = requireSeed(index, row.winnerId!);
-    result =
-      row.outcome === "DQ"
-        ? { outcome: "dq", winner, dq: requireSeed(index, row.dqParticipantId!) }
-        : { outcome: "played", winner, scoreA: row.scoreA!, scoreB: row.scoreB! };
-  }
+  const result = stateResult(row, index);
+  if (row.side === "ROUND_ROBIN") throw new Error("A round robin Match isn't in the Bracket");
   return {
-    position: matchPosition(row),
+    position: { side: engineSides[row.side], round: row.round, position: row.position },
     participantA: seed(row.participantAId),
     participantB: seed(row.participantBId),
     status: engineStatuses[row.status],
@@ -95,10 +140,14 @@ export function toMatchState(row: LiveMatch, index: SeedIndex): MatchState {
  * Identity, Pool, First To and `version` stay: a projection never invents a new version.
  * `reportedAt` is cleared when the result is new, since nobody has reported it to the server.
  */
-export function withState(base: LiveMatch, state: MatchState, index: SeedIndex): LiveMatch {
+export function withState(
+  base: LiveMatch,
+  state: Pick<MatchState, "participantA" | "participantB" | "status" | "result">,
+  index: SeedIndex,
+): LiveMatch {
   const id = (seed: number | null) => (seed === null ? null : index.idOf(seed));
   const { result } = state;
-  const changed = !sameResult(toMatchState(base, index).result, result);
+  const changed = !sameResult(stateResult(base, index), result);
   return {
     ...base,
     participantAId: id(state.participantA),
@@ -115,7 +164,7 @@ export function withState(base: LiveMatch, state: MatchState, index: SeedIndex):
 
 /** Grand Finals Reset can be created by a projection before the server has a row for it. */
 const SYNTHETIC_PREFIX = "provisional:";
-export const syntheticMatchId = (p: MatchPosition): string => `${SYNTHETIC_PREFIX}${positionKey(p)}`;
+export const syntheticMatchId = (p: QueuedPosition): string => `${SYNTHETIC_PREFIX}${positionKey(p)}`;
 export const isSyntheticMatchId = (id: string): boolean => id.startsWith(SYNTHETIC_PREFIX);
 
 /** A Match the engine created that the snapshot has no row for, under its synthetic id. */
@@ -144,7 +193,10 @@ export function newMatch(state: MatchState, poolId: string, index: SeedIndex): L
 export const sameResult = (a: MatchResult | null, b: MatchResult | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 
-export const sameState = (a: MatchState, b: MatchState): boolean =>
+export const sameState = (
+  a: Pick<MatchState, "participantA" | "participantB" | "status" | "firstTo" | "result">,
+  b: Pick<MatchState, "participantA" | "participantB" | "status" | "firstTo" | "result">,
+): boolean =>
   a.participantA === b.participantA &&
   a.participantB === b.participantB &&
   a.status === b.status &&
@@ -198,7 +250,15 @@ export function mergeMatches(held: readonly LiveMatch[], incoming: readonly Live
   return added.length === 0 ? merged : [...merged, ...added].sort(bracketOrder);
 }
 
-const sideOrder: Record<LiveMatch["side"], number> = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 };
-/** Bracket order, as the server returns Matches: side, round, position. */
+const sideOrder: Record<LiveMatch["side"], number> = {
+  ROUND_ROBIN: 0,
+  WINNERS: 1,
+  LOSERS: 2,
+  GRAND_FINALS: 3,
+};
+/** Bracket order, as the server returns Matches: side, round, position. Round robin Matches go by Round, then Pool. */
 export const bracketOrder = (a: LiveMatch, b: LiveMatch): number =>
-  sideOrder[a.side] - sideOrder[b.side] || a.round - b.round || a.position - b.position;
+  sideOrder[a.side] - sideOrder[b.side] ||
+  a.round - b.round ||
+  (a.side === "ROUND_ROBIN" ? a.poolId.localeCompare(b.poolId) : 0) ||
+  a.position - b.position;

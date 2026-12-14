@@ -1,6 +1,8 @@
 import {
   applyDqFromTournament as engineApplyDqFromTournament,
+  applyRoundRobinDqFromTournament,
   clearResults,
+  clearRoundRobinResults,
   tournamentProgress,
 } from "@tournamentarc/bracket-engine";
 import type { Match, Participant } from "@tournamentarc/db";
@@ -21,7 +23,13 @@ import {
 } from "./bracket-state";
 import { impactOf, requireConfirmed, saveReopening, type CorrectResultResult } from "./corrections";
 import { NotFoundError, RuleViolationError } from "./errors";
-import { loadStartedBracket, saveCompletion, type ReportResultResult } from "./matches";
+import { loadStartedBracket, roundRobinPositionOf, saveCompletion, type ReportResultResult } from "./matches";
+import {
+  loadRoundRobin,
+  saveRoundRobin,
+  saveRoundRobinCompletion,
+  type LoadedRoundRobin,
+} from "./round-robin-state";
 import {
   dqFromTournamentEvents,
   livePublisher,
@@ -95,6 +103,28 @@ export async function dqFromTournament(
       data: { tournamentDqAt: new Date(), tournamentDqById: actingUserId },
     });
     // Loaded after the mark, so the engine has them as DQ'd from the Tournament.
+    const roundRobin = await loadRoundRobin(tx, tournamentId);
+    if (roundRobin) {
+      // Every Match of theirs that isn't Completed completes at once as a DQ loss (round-robin spec §4.4).
+      const progression = applyRoundRobinDqFromTournament(roundRobin.stage, roundRobin.matches);
+      if (progression.status === "rejected") {
+        throw new Error(`The engine refused DQ from the Tournament: ${progression.message}`);
+      }
+      const matches = await saveRoundRobin(tx, roundRobin, progression);
+      const completion = await saveRoundRobinCompletion(
+        tx,
+        roundRobin,
+        roundRobin.matches,
+        progression.matches,
+      );
+      return {
+        participant,
+        matches,
+        completedPoolIds: completion.completedPoolIds,
+        completedStages: completion.completedStages,
+        tournamentCompleted: completion.tournamentCompleted,
+      };
+    }
     const bracket = await loadStartedBracket(tx, tournamentId);
     const progression = engineApplyDqFromTournament(bracket.running, bracket.matches);
     // Only Start Stage and reports can be refused, so this can't be.
@@ -146,6 +176,8 @@ export async function undoDqFromTournamentPreview(
     // The lock isn't needed for safety here, but it means the preview never sees half an operation.
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const participant = await findMarkedParticipant(tx, tournamentId, participantId);
+    const roundRobin = await loadRoundRobin(tx, tournamentId);
+    if (roundRobin) return { participant, ...roundRobinUndoImpact(roundRobin, participantId) };
     const bracket = await loadStartedBracket(tx, tournamentId);
     return { participant, ...undoImpact(bracket, participantId) };
   });
@@ -190,6 +222,8 @@ export async function undoDqFromTournament(
   const result = await db.$transaction(async (tx) => {
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     await findMarkedParticipant(tx, tournamentId, participantId);
+    const roundRobin = await loadRoundRobin(tx, tournamentId);
+    if (roundRobin) return undoRoundRobinDq(tx, roundRobin, participantId);
     const loaded = await loadStartedBracket(tx, tournamentId);
     const impact = undoImpact(loaded, participantId);
 
@@ -226,6 +260,70 @@ export async function undoDqFromTournament(
   });
   await publishAfterCommit(publisher, undoDqFromTournamentEvents(tournamentId, result));
   return result;
+}
+
+/**
+ * Undo DQ from the Tournament in a round robin Stage (round-robin spec §4.4): the Participant's
+ * DQ-decided Matches go back to Ready, which reopens a Pool that was complete, and with it a round
+ * robin-only Stage and Tournament. Nothing else depends on them, so no other Match is cleared and
+ * nothing needs confirming. Refused once the next Stage has started (LATER_STAGE_STARTED).
+ */
+async function undoRoundRobinDq(
+  tx: Tx,
+  loaded: LoadedRoundRobin,
+  participantId: string,
+): Promise<UndoDqFromTournamentResult> {
+  const impact = roundRobinUndoImpact(loaded, participantId);
+  // Everything from here on sees the Participant as no longer marked.
+  const seed = loaded.seeds.seedOf(participantId);
+  const roundRobin: LoadedRoundRobin = {
+    ...loaded,
+    stage: { ...loaded.stage, dqFromTournament: loaded.stage.dqFromTournament.filter((s) => s !== seed) },
+  };
+  const correction = clearRoundRobinResults(
+    roundRobin.stage,
+    roundRobin.matches,
+    impact.matches.map((m) => roundRobinPositionOf(loaded, m)),
+    { laterStageStarted: loaded.laterStageStarted },
+  );
+  if (correction.status === "rejected") {
+    if (correction.code === "laterStageStarted") {
+      throw new RuleViolationError("LATER_STAGE_STARTED", correction.message);
+    }
+    throw new Error(`The engine refused to undo DQ from the Tournament: ${correction.message}`);
+  }
+  const participant = await tx.participant.update({
+    where: { id: participantId },
+    data: { tournamentDqAt: null, tournamentDqById: null },
+  });
+  const written = await saveRoundRobin(tx, roundRobin, correction);
+  const completion = await saveRoundRobinCompletion(tx, roundRobin, roundRobin.matches, correction.matches);
+  return { participant, matches: written, removedMatches: [], ...completion };
+}
+
+/**
+ * A round robin Participant's DQ-decided Matches, as for the elimination Undo, in schedule order.
+ * Nothing later depends on them, so `clears` is empty. Once the next Stage has started they are
+ * `blockedBy`, since clearing them would change a Finish.
+ */
+function roundRobinUndoImpact(
+  loaded: LoadedRoundRobin,
+  participantId: string,
+): Pick<UndoDqFromTournamentPreview, "matches" | "clears" | "blockedBy"> {
+  const poolOrder = new Map(loaded.poolIds.map((id, i) => [id, i]));
+  const matches = [...loaded.rows.values()]
+    .filter(
+      (m) =>
+        m.status === "COMPLETED" &&
+        m.outcome === "DQ" &&
+        m.dqParticipantId === participantId &&
+        m.reportedById === null,
+    )
+    .sort(
+      (a, b) =>
+        poolOrder.get(a.poolId)! - poolOrder.get(b.poolId)! || a.round - b.round || a.position - b.position,
+    );
+  return { matches, clears: [], blockedBy: loaded.laterStageStarted ? matches : [] };
 }
 
 async function findParticipant(tx: Tx, tournamentId: string, participantId: string): Promise<Participant> {

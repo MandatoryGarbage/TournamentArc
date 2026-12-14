@@ -1,6 +1,8 @@
 import {
   reportResult as engineReportResult,
+  reportRoundRobinResult,
   tournamentProgress,
+  type RoundRobinPosition,
   type MatchState,
   type ReportedResult,
   type TournamentProgress,
@@ -34,6 +36,12 @@ import {
 } from "./live-updates";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 import { storePlacements } from "./placements";
+import {
+  loadRoundRobin,
+  saveRoundRobin,
+  saveRoundRobinCompletion,
+  type LoadedRoundRobin,
+} from "./round-robin-state";
 
 // Running Matches (spec §3.2): Call Match, Uncall Match, Report result and DQ in a Match.
 //
@@ -233,6 +241,7 @@ async function applyReport(
   row: Match,
   reported: (seeds: SeedMap) => ReportedResult,
 ): Promise<ReportResultResult> {
+  if (row.side === "ROUND_ROBIN") return applyRoundRobinReport(tx, actingUserId, row, reported);
   const bracket = await loadStartedBracket(tx, row.tournamentId);
   const { position } = toMatchState(row, bracket.seeds);
 
@@ -252,6 +261,56 @@ async function applyReport(
   const completion = await saveCompletion(tx, bracket, before, after, progression.matches);
 
   return { match: matches.find((m) => m.id === row.id)!, matches, ...completion };
+}
+
+/**
+ * Report result and DQ in a Match for a round robin Match (round-robin spec §4.3): the Match
+ * completes and nothing else moves. The Pool completes with its last Match, and in a round robin-only
+ * Tournament that completes the Stage and the Tournament, and fills in its Placements.
+ */
+async function applyRoundRobinReport(
+  tx: Tx,
+  actingUserId: string,
+  row: Match,
+  reported: (seeds: SeedMap) => ReportedResult,
+): Promise<ReportResultResult> {
+  const loaded = await loadStartedRoundRobin(tx, row.tournamentId);
+  const position = roundRobinPositionOf(loaded, row);
+  const progression = reportRoundRobinResult(loaded.stage, loaded.matches, position, reported(loaded.seeds));
+  if (progression.status === "rejected") {
+    if (progression.code === "matchNotReady") throw matchNotReady(row);
+    if (progression.code === "invalidScore")
+      throw new RuleViolationError("INVALID_SCORE", progression.message);
+    throw new Error(`The engine refused the result: ${progression.message}`);
+  }
+  const matches = await saveRoundRobin(tx, loaded, progression, {
+    reportedBy: { position, userId: actingUserId },
+  });
+  const completion = await saveRoundRobinCompletion(tx, loaded, loaded.matches, progression.matches);
+  return {
+    match: matches.find((m) => m.id === row.id)!,
+    matches,
+    completedPoolIds: completion.completedPoolIds,
+    completedStages: completion.completedStages,
+    tournamentCompleted: completion.tournamentCompleted,
+  };
+}
+
+/** The round robin Stage of a Tournament that has round robin Matches, so it has started. */
+export async function loadStartedRoundRobin(tx: Tx, tournamentId: string): Promise<LoadedRoundRobin> {
+  const loaded = await loadRoundRobin(tx, tournamentId);
+  if (!loaded) throw new Error(`Tournament ${tournamentId} has round robin Matches but no round robin Stage`);
+  return loaded;
+}
+
+/** A stored round robin Match's identity in the engine: its Pool's number, Round and position. */
+export function roundRobinPositionOf(
+  loaded: Pick<LoadedRoundRobin, "poolIds">,
+  row: Pick<Match, "poolId" | "round" | "position">,
+): RoundRobinPosition {
+  const pool = loaded.poolIds.indexOf(row.poolId) + 1;
+  if (pool === 0) throw new Error(`Match is in Pool ${row.poolId}, which isn't in the round robin Stage`);
+  return { pool, round: row.round, position: row.position };
 }
 
 const matchNotReady = (row: Match) =>
