@@ -23,13 +23,15 @@ export function ClearedMatches({ matches }: { matches: CorrectionPreviewMatch[] 
 /**
  * The correction preview (UI spec §6.5): changing the winner clears these later Matches. The new
  * winner leads, with what the result was before under it, and the Confirm button names them. The
- * Organizer confirms or cancels. Nothing is saved until Confirm.
+ * Organizer confirms or cancels. Nothing is saved until Confirm. A correction typed with Enter that
+ * keeps the winner shows it too, saying so, with nothing cleared.
  */
 export function CorrectionPreview({
   next,
   previous,
   clears,
   changed,
+  winnerChanged = true,
   saving,
   onConfirm,
   onCancel,
@@ -41,6 +43,8 @@ export function CorrectionPreview({
   clears: CorrectionPreviewMatch[];
   /** The list differs from the one the Organizer last saw. */
   changed: boolean;
+  /** False when only the Score changes: the label and Confirm say so, and nothing is cleared. */
+  winnerChanged?: boolean;
   saving: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -69,7 +73,12 @@ export function CorrectionPreview({
       // The scroll margin clears the site header and an Event's bar under it. A panel has neither.
       className="scroll-mt-28 space-y-3 [[data-slot=panel]_&]:scroll-mt-3 rounded-lg border border-destructive/50 p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
-      <WinnerBlock label="New winner" outcome={next} headlineId={headline} detailId={detail} />
+      <WinnerBlock
+        label={winnerChanged ? "New winner" : "Winner stays"}
+        outcome={next}
+        headlineId={headline}
+        detailId={detail}
+      />
       <p id={was} className="text-sm wrap-anywhere text-muted-foreground">
         Was: {previous.winner} won {previous.dq ? `(${previous.loser} DQ'd)` : previous.score}
       </p>
@@ -79,7 +88,7 @@ export function CorrectionPreview({
         </p>
       )}
       <p id={warning} className="text-sm">
-        This changes the winner.{" "}
+        {winnerChanged ? "This changes the winner. " : "The winner stays the same, only the Score changes. "}
         {clears.length === 0
           ? "No later Match is cleared."
           : `It clears ${clears.length} later ${clears.length === 1 ? "Match" : "Matches"} back to waiting for their Participants:`}
@@ -93,7 +102,7 @@ export function CorrectionPreview({
           disabled={saving}
           onClick={onConfirm}
         >
-          Confirm: {next.winner} wins
+          {winnerChanged ? `Confirm: ${next.winner} wins` : "Confirm: save the new Score"}
         </Button>
         <Button
           type="button"

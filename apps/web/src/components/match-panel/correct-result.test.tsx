@@ -90,6 +90,36 @@ forEachWidth("Correct result in the Match panel", () => {
     expect(actions.load).toHaveBeenCalledTimes(2);
   });
 
+  it("opens the preview on Enter even when the winner stays, and only saves on Confirm", async () => {
+    const { user } = renderPanel(completed());
+    await user.click(await screen.findByRole("button", { name: "Correct result" }));
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await user.keyboard("32{Enter}");
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Alice wins" });
+    expect(dialog).toHaveTextContent("Winner stays");
+    expect(dialog).toHaveTextContent("The winner stays the same, only the Score changes.");
+    expect(dialog).toHaveTextContent("No later Match is cleared.");
+    expect(actions.correct).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Confirm: save the new Score" }));
+    expect(actions.correct).toHaveBeenCalledWith({
+      ...base,
+      result: { outcome: "PLAYED", scoreA: 3, scoreB: 2 },
+    });
+  });
+
+  it("opens the preview on Enter for a winner change too, listing what it clears", async () => {
+    const { user } = renderPanel(completed());
+    await user.click(await screen.findByRole("button", { name: "Correct result" }));
+    await screen.findByRole("group", { name: "Games won by Bob" });
+    await user.keyboard("13{Enter}");
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Bob wins" });
+    expect(dialog).toHaveTextContent("Alice vs Cara");
+    expect(actions.correct).not.toHaveBeenCalled();
+  });
+
   it("lists the cleared Matches for a winner change and only saves on Confirm", async () => {
     const { user } = renderPanel(completed());
     await user.click(await screen.findByRole("button", { name: "Correct result" }));

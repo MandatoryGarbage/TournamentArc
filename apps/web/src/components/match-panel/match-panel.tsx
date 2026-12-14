@@ -251,7 +251,9 @@ function MatchDetails({
 }) {
   const [dqTarget, setDqTarget] = useState<MatchPanelParticipant | null>(null);
   /** A Score entered before the Match turned out to be reported, now offered as a correction. */
-  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number } | null>(null);
+  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number; preview?: boolean } | null>(
+    null,
+  );
   /** The Organizer's own save is being confirmed and reloaded: it changes the Match too, so it's no news. */
   const [own, setOwn] = useState(false);
   const onSaved = () => {
@@ -460,8 +462,14 @@ function MatchDetails({
               names={[both[0].entryName, both[1].entryName]}
               firstTo={match.firstTo}
               saving={busy || correcting !== null}
+              keyboard
+              enterLabel={reported ? "review" : "report"}
               submitLabel={reported ? "Correct instead?" : offline?.wouldQueue ? "Queue report" : undefined}
-              onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
+              onSubmit={(score, via) =>
+                reported
+                  ? setCorrecting({ ...score, preview: via.keyboard })
+                  : void report.run({ ...base, ...score })
+              }
             />
             <SaveStatus
               state={queued.report && report.state.status === "saved" ? { status: "idle" } : report.state}
