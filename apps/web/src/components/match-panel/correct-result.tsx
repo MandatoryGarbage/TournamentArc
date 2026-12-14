@@ -22,6 +22,8 @@ interface Pending {
   clears: CorrectionPreviewMatch[];
   /** The list differs from the one shown before: the server refused the earlier confirmation. */
   changed: boolean;
+  /** False for a keyboard correction that keeps the winner: it still waits for Confirm. */
+  winnerChanged: boolean;
 }
 
 const BLOCKED =
@@ -29,8 +31,8 @@ const BLOCKED =
 
 /**
  * Correct result for a Completed Match (UI spec §6.5), inside the Match panel. The same Score input
- * as reporting. A correction that keeps the winner is saved straight away. One that changes it
- * first shows the correction preview, the later Matches it will clear, and only saves on Confirm.
+ * as reporting. A correction made with the button that keeps the winner is saved straight away. One
+ * that changes it, and any made with Enter on the keyboard, first shows the correction preview, the later Matches it will clear, and only saves on Confirm.
  * If those Matches changed meanwhile the server refuses, and the preview is shown again with the new
  * list. When a later Stage has already started the winner can't change and the panel says why.
  * For a DQ'd Match the Organizer undoes the DQ: a played result, or a DQ of the other Participant.
@@ -53,7 +55,7 @@ export function CorrectResult({
    * through this same correction path. It starts straight away, so a winner change still shows the
    * preview and waits for Confirm.
    */
-  proposed?: { scoreA: number; scoreB: number };
+  proposed?: { scoreA: number; scoreB: number; preview?: boolean };
   /** The Organizer closed the correction without saving. */
   onClose?: () => void;
   /** The server rejected a save because the Match changed again. */
@@ -69,10 +71,8 @@ export function CorrectResult({
   const correct = useOperation(correctResultPanelAction, {
     onSaved: ({ winnerChanged }) => {
       // The preview is about a result that is no longer the current one: close the correction.
-      if (winnerChanged) {
-        setPending(null);
-        setOpen(false);
-      }
+      setPending(null);
+      if (winnerChanged) setOpen(false);
       onCorrected();
     },
   });
@@ -84,7 +84,7 @@ export function CorrectResult({
   useEffect(() => {
     if (started.current || !proposed || !a || !b || !result) return;
     started.current = true;
-    submitScore(proposed);
+    submitScore(proposed, { keyboard: proposed.preview ?? false });
     // Runs once, when the Match is there to correct. The closure is that render's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposed, a, b, result]);
@@ -123,22 +123,33 @@ export function CorrectResult({
     await lookUp();
   }
 
-  async function submit(corrected: Corrected, winnerId: string) {
+  async function submit(corrected: Corrected, winnerId: string, previewFirst = false) {
     setPending(null);
     correct.reset();
-    if (winnerId === result!.winnerId) {
+    const winnerChanged = winnerId !== result!.winnerId;
+    if (!winnerChanged && !previewFirst) {
       await correct.run({ ...base, result: corrected });
       return;
     }
     const found = await lookUp();
     if (!found || found.blockedBy.length > 0) return;
     const next = outcomeOf({ scoreA: null, scoreB: null, ...corrected, winnerId }, a, b);
-    setPending({ result: corrected, next, clears: found.clears, changed: false });
+    setPending({
+      result: corrected,
+      next,
+      clears: winnerChanged ? found.clears : [],
+      changed: false,
+      winnerChanged,
+    });
   }
 
-  function submitScore({ scoreA, scoreB }: { scoreA: number; scoreB: number }) {
+  /** Enter always previews first, even when the winner stays, so the keyboard never saves unseen. */
+  function submitScore(
+    { scoreA, scoreB }: { scoreA: number; scoreB: number },
+    via: { keyboard: boolean } = { keyboard: false },
+  ) {
     const w = scoreA > scoreB ? a! : b!;
-    void submit({ outcome: "PLAYED", scoreA, scoreB }, w.participantId);
+    void submit({ outcome: "PLAYED", scoreA, scoreB }, w.participantId, via.keyboard);
   }
 
   async function confirm() {
@@ -146,7 +157,9 @@ export function CorrectResult({
     const r = await correct.run({
       ...base,
       result: pending.result,
-      confirmedClears: pending.clears.map((m) => ({ matchId: m.matchId, version: m.version })),
+      ...(pending.winnerChanged
+        ? { confirmedClears: pending.clears.map((m) => ({ matchId: m.matchId, version: m.version })) }
+        : {}),
     });
     if (!r.ok && r.error.kind === "WinnerChangeNotConfirmedError") {
       // The Matches to clear changed since the preview: show the new list, and confirm again.
@@ -198,6 +211,7 @@ export function CorrectResult({
           previous={outcomeOf(result, a, b)}
           clears={pending.clears}
           changed={pending.changed}
+          winnerChanged={pending.winnerChanged}
           saving={busy}
           onConfirm={() => void confirm()}
           onCancel={cancel}
@@ -214,13 +228,15 @@ export function CorrectResult({
             names={[a.entryName, b.entryName]}
             firstTo={match.firstTo}
             saving={busy}
+            keyboard
+            enterLabel="review"
             initial={
               !dq && result.scoreA !== null && result.scoreB !== null
                 ? { scoreA: result.scoreA, scoreB: result.scoreB }
                 : undefined
             }
             submitLabel={dq ? "Save as played result" : "Save correction"}
-            onSubmit={submitScore}
+            onSubmit={(score, via) => submitScore(score, via)}
           />
           {dq && (
             <Button

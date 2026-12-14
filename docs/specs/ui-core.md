@@ -152,7 +152,7 @@ As the Admin edits, the editor shows:
 
 - It shows the **Match queue**: In Progress Matches first, each with how long since it was called, then Ready Matches, **earliest Round first**. Pending and Completed Matches aren't shown.
 - A **Pool filter**, remembered on each device, so a pool runner sets it once.
-- **Reporting inline:** tapping a row expands it into the Score input (§6.3). Submitting collapses it and keeps the scroll position. Matches that become Ready slide in, marked "new". This supports how Organizers actually work: they call several Matches out loud and then enter the Scores in a batch.
+- **Reporting inline:** tapping a row expands it into the Score input (§6.3). Submitting collapses it and keeps the scroll position. The Score can be typed on a keyboard (§6.3), and focus starts in the Score input when the row expands. Matches that become Ready slide in, marked "new". This supports how Organizers actually work: they call several Matches out loud and then enter the Scores in a batch.
 - Each row also has **Call** / **Uncall** and a way to open the full Match panel.
 
 ### 6.2 Calling
@@ -166,12 +166,19 @@ As the Admin edits, the editor shows:
 - **Nothing submits until Submit is tapped**, so a mis-tap never records a wrong Score.
 - A Score that isn't valid (the winner must have exactly First To Games and the loser fewer) **can't be submitted**, so 2–1 in a First To 3 is refused. The First To is shown on the input.
 - The same input is used to report and to correct.
+- **Keyboard entry** (a laptop at the bracket table): **type the Score in order, then Enter.** It works in the Score input of the Match panel (§6.4, corrections included) and of an expanded Match queue row (§6.1), whenever focus is inside that input. Focus starts there when it opens, so no click is needed first. Keys never act page-wide, and never while focus is in a text field; keys with Ctrl, Alt or Meta are left alone.
+  - **Digits fill the sides in order:** the first sets the top Participant's Games, the second the bottom's, a third starts again at the top. Main-row and numpad digits both work. The rules are those of tapping: a digit equal to First To fills an empty other side with 0, so `3`, Enter is a 3–0 sweep and `0`, `3`, Enter is 0–3. A digit higher than First To is ignored. Typing never submits.
+  - **The side the next digit goes to is highlighted** (with a "next" marker, not by color alone) and announced to screen readers.
+  - **Backspace steps back:** it clears the side last typed (a sweep's filled 0 with it) and makes it next again.
+  - **Enter submits** when the Score is valid, exactly like Submit; when it isn't, nothing happens. In a correction, **Enter always opens the correction preview (§6.5) first**, even when the winner stays the same, and never saves directly; only Confirm saves. (The correction button itself is unchanged: it saves a Score-only correction straight away.) The same holds when a Score is typed for a Match that turns out to be already reported (§6.7).
+  - **No other keys:** Call, Uncall and DQ stay clicks. Esc closes the panel as before. Tapping works as ever and can be mixed with typing.
+  - **Discovery:** one quiet hint line under the Score input ("Type the Score: 3 then 1, Enter to report") from 768px up, hidden on a phone.
 
 ### 6.4 The Match panel
 
 Opens from the queue or by tapping a Match on the Bracket (in `/manage`, and on the public pages for signed-in staff). It shows both Participants, their Seeds, status, First To and the current result, plus the actions the Match's status allows:
 
-- **Ready / In Progress:** Call or Uncall, report a Score, and **DQ [Entry Name]** for either Participant, each needing one confirmation.
+- **Ready / In Progress:** Call or Uncall, report a Score (typed on a keyboard or tapped, §6.3), and **DQ [Entry Name]** for either Participant, each needing one confirmation.
 - **Completed:** **Correct result** (§6.5).
 - Tapping a Participant's name opens their **Participant panel** (§6.6).
 
@@ -183,8 +190,8 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 
 ### 6.5 Corrections
 
-- **The winner stays the same:** saved straight away, with no preview.
-- **The winner changes:** the **correction preview** lists every Match that will be cleared, with its current result. The Organizer confirms or cancels. The preview leads with the new winner in large type, shows what the result was before, and names the winner on the Confirm button.
+- **The winner stays the same:** saved straight away, with no preview, when the correction button is used. Enter on the keyboard (§6.3) always opens the preview first, even here: it says the winner stays the same, that no later Match is cleared, and its Confirm button reads "Confirm: save the new Score". So a keyboard correction is never saved without a second confirm.
+- **The winner changes** (button or Enter): the **correction preview** lists every Match that will be cleared, with its current result. The Organizer confirms or cancels. The preview leads with the new winner in large type, shows what the result was before, and names the winner on the Confirm button.
 - **If the list changed** between the preview and the confirm (`WinnerChangeNotConfirmedError`), the preview is shown again with the new list.
 - **A later Stage has already started:** the winner can't be changed, and the panel says why. A Score-only correction is still allowed.
 - **Undoing a DQ in a Match** is a correction: the Organizer turns it into a played result or DQs the other Participant (core §4.4).

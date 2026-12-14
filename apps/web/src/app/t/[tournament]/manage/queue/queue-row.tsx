@@ -58,7 +58,9 @@ export function QueueRow({
     onOpenChange?.(row.matchId, next);
   };
   /** A Score entered before the Match turned out to be reported, now offered as a correction. */
-  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number } | null>(null);
+  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number; preview?: boolean } | null>(
+    null,
+  );
   const base = { tournamentId, slug, matchId: row.matchId, version: row.version };
   const call = useOperation(callMatchAction);
   const uncall = useOperation(uncallMatchAction);
@@ -238,8 +240,14 @@ export function QueueRow({
             names={names}
             firstTo={row.firstTo}
             saving={report.saving || correcting !== null}
+            keyboard
+            enterLabel={reported ? "review" : "report"}
             submitLabel={reported ? "Correct instead?" : offline?.wouldQueue ? "Queue report" : undefined}
-            onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
+            onSubmit={(score, via) =>
+              reported
+                ? setCorrecting({ ...score, preview: via.keyboard })
+                : void report.run({ ...base, ...score })
+            }
           />
           <SaveStatus
             state={queued && report.state.status === "saved" ? { status: "idle" } : report.state}

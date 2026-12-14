@@ -136,6 +136,28 @@ forEachWidth("when another Organizer gets there first (Match panel)", () => {
     expect(actions.report).not.toHaveBeenCalled();
   });
 
+  it("Enter on a Match already reported previews the correction first, even when the winner stays", async () => {
+    const { user } = renderWithTheme(panel({}));
+    await screen.findByRole("group", { name: "Games won by Alice" });
+    actions.report.mockResolvedValue(stale);
+    // Alice also won, 3–0: the typed 3–1 keeps the winner.
+    actions.load.mockResolvedValue({
+      ok: true,
+      value: match({
+        version: 5,
+        status: "COMPLETED",
+        result: { outcome: "PLAYED", winnerId: "a", scoreA: 3, scoreB: 0, dqParticipantId: null },
+      }),
+    });
+    await user.keyboard("31{Enter}");
+    await screen.findByText(/This Match was just reported/);
+    await user.keyboard("31{Enter}");
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Alice wins" });
+    expect(dialog).toHaveTextContent("The winner stays the same");
+    expect(actions.correct).not.toHaveBeenCalled();
+  });
+
   it("Cancel discards what was entered and saves nothing", async () => {
     const { user, rerender } = renderWithTheme(panel({ liveVersion: 4 }));
     await enterAliceWins(user);
