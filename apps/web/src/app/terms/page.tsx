@@ -56,7 +56,7 @@ export default function TermsPage() {
           try to break, overload or get around the limits of the site, or reach data that isn&apos;t yours
         </li>
       </ul>
-      <p>Each account can create 10 Tournaments and Events in any 24 hours.</p>
+      <p>Each account can create 100 Tournaments and Events in any 24 hours.</p>
 
       <h2>Taking things down</h2>
       <p>
