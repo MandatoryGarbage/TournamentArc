@@ -1,6 +1,6 @@
 import type { LiveUpdateEvent } from "@tournamentarc/shared";
 import { act, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSocket } from "@/lib/live/fake-socket";
 import { LiveEvent } from "./live-event";
 import { LiveIndicator } from "./live-indicator";
@@ -45,7 +45,28 @@ function setup(tournamentIds: string[]) {
 
 const send = (socket: FakeSocket, event: LiveUpdateEvent) => act(() => socket.receive(event.type, event));
 
-beforeEach(() => refresh.mockClear());
+/** Past the longest wait, so whatever read was due has happened. */
+const wait = (ms = 5_000) => act(() => vi.advanceTimersByTime(ms));
+
+beforeEach(() => {
+  refresh.mockClear();
+  vi.useFakeTimers();
+  // Halfway between the shortest and longest wait: 3 seconds.
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Connected, with the read that joining brings already made. */
+function connected(tournamentIds: string[]) {
+  const made = setup(tournamentIds);
+  act(() => made.socket.connect());
+  wait();
+  refresh.mockClear();
+  return made;
+}
 
 describe("the live Event page", () => {
   it("joins the room of each of the Event's Tournaments, then shows Live and refetches once", () => {
@@ -59,39 +80,75 @@ describe("the live Event page", () => {
       { tournamentId: "t2" },
     ]);
     expect(screen.getByRole("status")).toHaveTextContent("Live");
+    wait();
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("refetches when any of its Tournaments has an update", () => {
-    const { socket } = setup(["t1", "t2"]);
-    act(() => socket.connect());
-    refresh.mockClear();
+    const { socket } = connected(["t1", "t2"]);
 
     send(socket, matchUpdated("t2"));
+    wait();
 
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("waits a few seconds, then reads once for everything that arrived meanwhile", () => {
+    const { socket } = connected(["t1", "t2"]);
+
+    send(socket, matchUpdated("t1"));
+    wait(2_000);
+    send(socket, matchUpdated("t2"));
+    wait(999);
+    expect(refresh).not.toHaveBeenCalled();
+    wait(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    wait();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the read while the device is offline", () => {
+    const { socket } = connected(["t1"]);
+    send(socket, matchUpdated("t1"));
+
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    wait(10_000);
+    expect(refresh).not.toHaveBeenCalled();
+
+    onLine.mockReturnValue(true);
+    wait();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the waiting read when the page is left", () => {
+    const { socket, view } = connected(["t1"]);
+    send(socket, matchUpdated("t1"));
+
+    view.unmount();
+    wait();
+
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("ignores updates for a Tournament that isn't in the Event", () => {
-    const { socket } = setup(["t1"]);
-    act(() => socket.connect());
-    refresh.mockClear();
+    const { socket } = connected(["t1"]);
 
     send(socket, matchUpdated("elsewhere"));
+    wait();
 
     expect(refresh).not.toHaveBeenCalled();
   });
 
   it("shows Reconnecting… when the link drops, and refetches once it's back", () => {
-    const { socket } = setup(["t1"]);
-    act(() => socket.connect());
-    refresh.mockClear();
+    const { socket } = connected(["t1"]);
 
     act(() => socket.drop());
     expect(screen.getByRole("status")).toHaveTextContent("Reconnecting…");
     act(() => socket.connect());
 
     expect(screen.getByRole("status")).toHaveTextContent("Live");
+    wait();
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
