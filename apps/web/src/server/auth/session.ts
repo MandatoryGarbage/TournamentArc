@@ -11,14 +11,16 @@ export interface SignedInUser {
   email: string;
   /** Discord avatar URL. */
   image: string | null;
+  /** The custom avatar (ADR-0006). It wins over `image`: show `avatarSrc(user, size)`. */
+  avatarImageId: string | null;
 }
 
 /** The User whose session cookie is in `requestHeaders`, or null if there's none or it has expired. */
 export async function userFromHeaders(auth: Auth, requestHeaders: Headers): Promise<SignedInUser | null> {
   const session = await auth.api.getSession({ headers: requestHeaders });
   if (!session) return null;
-  const { id, name, email, image } = session.user;
-  return { id, name, email, image: image ?? null };
+  const { id, name, email, image, avatarImageId } = session.user;
+  return { id, name, email, image: image ?? null, avatarImageId: avatarImageId ?? null };
 }
 
 /**

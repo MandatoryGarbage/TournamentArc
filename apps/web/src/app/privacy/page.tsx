@@ -28,6 +28,21 @@ export default function PrivacyPage() {
         <li>email address</li>
       </ul>
       <p>
+        <strong>If you upload your own avatar</strong>, TournamentArc keeps the picture instead of using your
+        Discord one. It&apos;s cropped by you, re-encoded as a smaller image, and all of its metadata (such as
+        the camera and where a photo was taken) is removed. The original file isn&apos;t kept. Anyone can see
+        an avatar by its link. Removing it, or deleting your account, stops it being shown straight away, and
+        the files are deleted from storage within about a week.
+      </p>
+      <p>
+        <strong>If you add pictures to a Tournament or Event</strong> (a banner, a logo or an image in a
+        description), TournamentArc keeps them, along with which account uploaded each one. As with avatars,
+        they&apos;re re-encoded with all of their metadata removed, and the original file isn&apos;t kept.
+        Anyone who has an image&apos;s link can see it, even while the Tournament or Event is Unpublished. A
+        banner or logo that&apos;s replaced or removed stops being shown straight away and is deleted from
+        storage within about a week. An image taken out of a description is deleted within about two weeks.
+      </p>
+      <p>
         TournamentArc doesn&apos;t send email. Discord includes your email address when you sign in, and
         it&apos;s stored with your account, but nothing uses it.
       </p>
@@ -66,7 +81,8 @@ export default function PrivacyPage() {
           not. That includes its Players&apos; names, Seeds, the Bracket and every result.
         </li>
         <li>
-          An <strong>Unpublished</strong> Tournament or Event can only be seen by the people running it.
+          An <strong>Unpublished</strong> Tournament or Event can only be seen by the people running it. Its
+          images are the exception: anyone with an image&apos;s link can see it.
         </li>
         <li>
           Your email address, IP address and session details are never shown to anyone. Only the person who
@@ -80,9 +96,9 @@ export default function PrivacyPage() {
 
       <h2>Where it&apos;s stored</h2>
       <p>
-        The site and its database are hosted by Railway. Railway, Discord and Sentry may store and process
-        data outside Canada, including in the United States, where it&apos;s subject to the laws of that
-        country.
+        The site, its database and uploaded images are hosted by Railway. Railway, Discord and Sentry may
+        store and process data outside Canada, including in the United States, where it&apos;s subject to the
+        laws of that country.
       </p>
 
       <h2>How long it&apos;s kept</h2>
@@ -104,6 +120,11 @@ export default function PrivacyPage() {
         the Brackets you played in, because a Bracket can&apos;t lose people partway through, but they&apos;re
         no longer linked to your account. If you&apos;d like your name taken off them as well, say so when you
         ask.
+      </p>
+      <p>
+        Banners, logos and description images you added to a Tournament or Event stay with it when your
+        account is deleted. Deleting a Tournament or Event doesn&apos;t delete its banner or logo from
+        storage. If you&apos;d like any of these removed, say so when you ask.
       </p>
       <p>You can also ask, the same way, to see what&apos;s kept about you or to have something corrected.</p>
       <p>

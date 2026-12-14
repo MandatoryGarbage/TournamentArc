@@ -10,12 +10,14 @@ import {
 } from "@tournamentarc/shared";
 import { MarkdownField } from "@/components/markdown/markdown-field";
 import { SaveStatus } from "@/components/save-status";
+import { ScheduleField, useScheduleZone } from "@/components/schedule/schedule-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { manageHref } from "@/lib/manage/sections";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
+import { draftOf, scheduleChange, type ScheduleDraft } from "@/lib/schedule/draft";
 import { tournamentHref } from "@/lib/tournament-paths";
 import type { SetupPage } from "@/server/setup-page";
 import type { SaveSettingsInput } from "./actions";
@@ -33,6 +35,7 @@ type Settings = Pick<
   titleId: string;
   /** `""` when there is none. */
   description: string;
+  schedule: ScheduleDraft;
 };
 
 function savedSettings(setup: SetupPage): Settings {
@@ -45,6 +48,7 @@ function savedSettings(setup: SetupPage): Settings {
     roundNames: setup.roundNames,
     titleId: setup.title.titleId,
     description: setup.description ?? "",
+    schedule: draftOf(setup.schedule, setup.event !== null),
   };
 }
 
@@ -63,6 +67,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   const [draft, setDraft] = useState<Settings>(saved);
   const editable = setup.status === "DRAFT";
   const slugEditable = editable && !setup.published;
+  const zone = useScheduleZone(draft.schedule);
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => {
@@ -78,17 +83,20 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     ...(editable &&
       draft.grandFinalsReset !== saved.grandFinalsReset && { grandFinalsReset: draft.grandFinalsReset }),
     ...(draft.description.trim() !== saved.description.trim() && { description: draft.description }),
+    ...(editable && { schedule: scheduleChange(saved.schedule, draft.schedule, zone, setup.event !== null) }),
     ...(draft.nameRoundsFrom !== saved.nameRoundsFrom && { nameRoundsFrom: draft.nameRoundsFrom }),
     ...(JSON.stringify(withoutBlankNames(draft.roundNames)) !== JSON.stringify(saved.roundNames) && {
       roundNames: draft.roundNames,
     }),
   };
-  const dirty = Object.keys(changes).length > 0;
+  // `schedule` is `undefined` when it didn't change.
+  const dirty = Object.values(changes).some((change) => change !== undefined);
+  const zoneMissing = draft.schedule.startsAt !== "" && zone === "";
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!dirty || saving) return;
+    if (!dirty || saving || zoneMissing) return;
     void run({ tournamentId: setup.tournamentId, ...changes });
   }
 
@@ -205,6 +213,16 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           </p>
         </div>
 
+        <div className="md:col-span-2">
+          <ScheduleField
+            idPrefix="settings"
+            draft={draft.schedule}
+            onChange={(schedule) => setDraft({ ...draft, schedule })}
+            event={setup.event ?? undefined}
+            disabled={!editable}
+          />
+        </div>
+
         <div className="flex flex-col gap-1.5 md:col-span-2">
           <Label htmlFor="settings-description">Description (optional)</Label>
           <MarkdownField
@@ -276,7 +294,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         )}
 
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-          <Button type="submit" disabled={!dirty || saving}>
+          <Button type="submit" disabled={!dirty || saving || zoneMissing}>
             Save settings
           </Button>
           <SaveStatus state={state} onRetry={retry} savedLabel="Settings saved" />

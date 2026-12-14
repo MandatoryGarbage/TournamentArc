@@ -4,12 +4,17 @@ import {
   eventStatus,
   formatDateOnly,
   type EventPageInput,
+  type Schedule,
   type EventStatus,
 } from "@tournamentarc/shared";
+import { liveImageId } from "./event-images";
+import { loadDescriptionImages } from "./description-images";
+import type { DescriptionImages } from "@/components/markdown/markdown-content";
 import { eventPlayers, type EventPlayer } from "./event-players";
 import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
+import { scheduleOf } from "./schedule";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The Event page read (docs/specs/events.md §6.2): what `/e/{event}` draws from. The page is live: it
@@ -25,6 +30,8 @@ export interface EventPageTournament {
   format: Format;
   status: TournamentStatus;
   participantCount: number;
+  /** When it's scheduled to start, in the Event's time zone, while it's still in Draft. `null` otherwise. */
+  schedule: Schedule | null;
   /**
    * Whether it takes registrations while the Event's registration is open (registration spec §3.2): it's
    * in Draft and its check-in isn't open. Opening check-in closes registration for it.
@@ -53,17 +60,26 @@ export interface EventPage {
   /** `YYYY-MM-DD`: dates only, no times. */
   startDate: string;
   endDate: string | null;
+  /** The venue's IANA time zone, or `null` for an Event that hasn't had one set yet. */
+  timeZone: string | null;
   location: string;
   description: string | null;
+  /** The sizes of the images in `description`, for `MarkdownContent`. */
+  descriptionImages: DescriptionImages;
   published: boolean;
   /**
    * Players can register for the Event's Published Tournaments still in Draft (registration spec
    * §3.2). Only ever while Published. Those Tournaments are the ones in `tournaments` with `takesRegistrations`.
    */
   registrationOpen: boolean;
+  /** What check-in starts as on a new Tournament in the Event. */
+  checkInEnabledDefault: boolean;
   /** Branding (spec §2.2): `#rrggbb`, or `null` for the default look. */
   mainColor: string | null;
   accentColor: string | null;
+  /** The banner and logo (spec §2.2, ADR-0006): Image ids for `/img/<id>/<size>`, or `null`. Never a removed or taken-down Image. */
+  bannerImageId: string | null;
+  logoImageId: string | null;
   /** Worked out from its Tournaments, never stored (spec §2.4). */
   status: EventStatus;
   /** The viewer's Event role, or `null` (signed out, not Event staff, or only staff of a Tournament in it). */
@@ -87,6 +103,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
   const event = await db.event.findFirst({
     where: { AND: [{ slug }, eventVisibleTo(viewerId)] },
     include: {
+      bannerImage: { select: { id: true, removedAt: true } },
+      logoImage: { select: { id: true, removedAt: true } },
       roles: viewerId === null ? false : { where: { userId: viewerId }, select: { role: true } },
       // Status counts every Tournament in the Event, Published or not (spec §2.4).
       tournaments: {
@@ -96,6 +114,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
           name: true,
           slug: true,
           published: true,
+          startsAt: true,
+          timeZone: true,
           checkInEnabled: true,
           checkInOpen: true,
           title: { select: { name: true } },
@@ -128,12 +148,17 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     slug: event.slug,
     startDate: formatDateOnly(event.startDate),
     endDate: event.endDate && formatDateOnly(event.endDate),
+    timeZone: event.timeZone,
     location: event.location,
     description: event.description,
+    descriptionImages: await loadDescriptionImages(db, event.description),
     published: event.published,
     registrationOpen: event.published && event.registrationOpen,
+    checkInEnabledDefault: event.checkInEnabledDefault,
     mainColor: event.mainColor,
     accentColor: event.accentColor,
+    bannerImageId: liveImageId(event.bannerImage),
+    logoImageId: liveImageId(event.logoImage),
     status: eventStatus((ownTournamentsOnly ? shown : event.tournaments).map((t) => t.status)),
     viewerRole: event.roles?.[0]?.role ?? null,
     tournaments: shown.map((t) => ({
@@ -144,6 +169,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       format: t.format,
       status: t.status,
       participantCount: t._count.participants,
+      schedule: t.status === "DRAFT" ? scheduleOf({ ...t, event }) : null,
       takesRegistrations: t.status === "DRAFT" && !(t.checkInEnabled && t.checkInOpen),
       progress: progressOf(t),
       top8:

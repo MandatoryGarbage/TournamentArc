@@ -6,14 +6,15 @@ covered yet.
 
 ## What exists
 
-Railway project `tournamentarc`, environment `staging`, four services:
+Railway project `tournamentarc`, environment `staging`, these services, and one Storage Bucket, `images` (see "Image storage and the purge job"):
 
-| Service  | Source                                                          | Notes                                      |
-| -------- | --------------------------------------------------------------- | ------------------------------------------ |
-| web      | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | pre-deploy migration, health `/api/health` |
-| realtime | `apps/realtime/Dockerfile`, built by Railway from GitHub `main` | health `/health`                           |
-| Postgres | Railway template (postgres-ssl:18)                              | volume, private network only               |
-| Redis    | Railway template (redis:8.2)                                    | volume, private network only               |
+| Service      | Source                                                          | Notes                                      |
+| ------------ | --------------------------------------------------------------- | ------------------------------------------ |
+| web          | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | pre-deploy migration, health `/api/health` |
+| purge-images | `apps/web/Dockerfile`, built by Railway from GitHub `main`      | cron, daily at 03:17 UTC                   |
+| realtime     | `apps/realtime/Dockerfile`, built by Railway from GitHub `main` | health `/health`                           |
+| Postgres     | Railway template (postgres-ssl:18)                              | volume, private network only               |
+| Redis        | Railway template (redis:8.2)                                    | volume, private network only               |
 
 The build context is the repo root for both Dockerfiles.
 
@@ -55,9 +56,17 @@ The build context is the repo root for both Dockerfiles.
    (`openssl rand -base64 32`), `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `BETA_ALLOWED_DISCORD_IDS`. The
    Discord application's redirect URL is `https://<web domain>/api/auth/callback/discord`.
 
-   The file declares no `source`, so applying it never changes which build runs. On Windows, run the CLI through
-   its `railway.exe` (inside `@railway/cli/bin`), not the npm `.cmd` shim: the `railway` package that evaluates the
-   file starts `railway --version` itself, and that fails on the shim.
+   The CLI treats a service with no `source` as "remove its source", so the file sets staging's (GitHub `main`,
+   **Wait for CI** on) and gives none in production, where `promote.yml` sets the image. Check the plan never shows
+   a `source.*` change before applying.
+
+   On Windows, the `railway` package that evaluates the file starts `railway --version` itself, with no shell, so
+   it can't run the npm `.cmd` shim and fails with "requires Railway CLI 5.42.1 or newer" whatever the version.
+   It runs `$_` if set, so point that at the real executable first:
+
+   ```powershell
+   $env:_ = "$env:APPDATA\npm\node_modules\@railway\cli\bin\railway.exe"
+   ```
 
    Avoid `railway variable list --kv`: it prints resolved secrets, database passwords included.
 
@@ -153,10 +162,11 @@ An outside monitor catches what Railway's own health checks can't (the whole pro
 domain or certificate). Use any service that checks HTTP from outside and alerts by email or Discord
 (UptimeRobot, Better Stack and Uptime Kuma all work). Create two monitors per environment:
 
-| Monitor  | URL                                | Interval | Expect                   |
-| -------- | ---------------------------------- | -------- | ------------------------ |
-| web      | `https://<web domain>/api/health`  | 1 minute | HTTP 200 (`{"ok":true}`) |
-| realtime | `https://<realtime domain>/health` | 1 minute | HTTP 200 (`{"ok":true}`) |
+| Monitor      | URL                                                        | Interval                 | Expect                   |
+| ------------ | ---------------------------------------------------------- | ------------------------ | ------------------------ |
+| web          | `https://<web domain>/api/health`                          | 1 minute                 | HTTP 200 (`{"ok":true}`) |
+| purge-images | `apps/web/Dockerfile`, built by Railway from GitHub `main` | cron, daily at 03:17 UTC |
+| realtime     | `https://<realtime domain>/health`                         | 1 minute                 | HTTP 200 (`{"ok":true}`) |
 
 Both return 503 when their database (Postgres for web, Redis for realtime) is unreachable, so a plain
 HTTP-status check is enough. Alert after two failed checks in a row to avoid noise from a redeploy, and
@@ -240,6 +250,52 @@ new schema. So every migration must be compatible with the release before it:
 
 A rename is those three steps. Never drop or rename something the previous release still uses in the same
 release that stops using it.
+
+## Image storage and the purge job (#235)
+
+Uploaded images (ADR-0006) live in a Railway **Storage Bucket**, one per environment: private, S3-compatible,
+reachable only over the public network, **with no backups or versioning**. Losing it loses every uploaded
+image, though the app keeps working. `.railway/railway.ts` declares it as `images` (region `iad`) and gives
+the `web` service its variables by reference:
+
+| Variable                             | Value in `.railway/railway.ts`      |
+| ------------------------------------ | ----------------------------------- |
+| `ENDPOINT`, `BUCKET`, `REGION`       | referenced from the `images` bucket |
+| `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` | referenced from the `images` bucket |
+
+`apps/web/src/server/storage.ts` reads those five names. Locally and in CI the same variables point at the
+RustFS server from `docker-compose.yml` (`pnpm db:up`, bucket `tournamentarc`); see `.env.example`. Images are
+served by the web service at `/img/<id>/<size>`, so the bucket's address never reaches a page. If a hosted
+bucket turns out to need path-style addressing, set `FORCE_PATH_STYLE=true` on `web` (a bucket on a local
+address gets it without being asked).
+
+### Setup (owner, once per environment)
+
+1. `railway config plan --show-values`, then `railway config apply`. It creates the bucket `images` and the
+   `purge-images` service, and adds the five variables to `web` and `purge-images`.
+2. In the Railway dashboard check that `web` has `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and
+   `REGION` (they show as references to the bucket).
+3. On staging the apply gives `purge-images` the same GitHub source as `web`; it builds from
+   `apps/web/Dockerfile`. In production set its source to the same GHCR image by SHA as `web`, and move it by hand
+   together with `web`: `promote.yml` only moves `web` and `realtime`.
+4. After the next deploy of `web`, check an upload end to end: upload an avatar and open it.
+
+### The purge job
+
+`purge-images` is a Railway **cron service** on the web image: `node /app/migrate/purge-images.mjs` at 03:17 UTC
+every day (`deploy.cronSchedule`, never restarted). Before that it marks description images removed when no saved, undeleted Event or Tournament description has referred to them for 7 days (`Image.lastReferencedAt`, refreshed by each run; an image never seen referenced counts from its upload). Then it deletes the bucket objects of every Image removed (replaced,
+removed or taken down) **more than 7 days ago**, then the row. One that fails is logged and left for the next
+run, and the run exits 1. Bucket lifecycle rules aren't used: their deletions can't be undone and they don't
+know what the database references. To run it by hand against a local setup: `pnpm --filter @tournamentarc/web purge-images`.
+
+### Images and the Docker image
+
+`sharp` is native. Next's standalone build traces the binary for the platform it is built on
+(`@img/sharp-linux-x64`, for the `node:26-slim` base), so the image must be built on the platform it runs on, as
+Railway and CI do. Check a new image by running it and fetching an image (`curl -I http://localhost:3000/img/<id>/<size>` with the
+bucket's variables set), or by loading the binary directly: in the image, `/app/apps/web/.next/node_modules` has a
+`sharp-<hash>` link, and `node -e "require('./sharp-<hash>')"` from that directory loads it. Against a local S3
+server reached by a name other than `localhost` (such as `host.docker.internal`), set `FORCE_PATH_STYLE=true`.
 
 ## Off-site database backups (#144)
 
@@ -342,15 +398,16 @@ people, so the User's Player **stays but is unlinked**. Everything else about th
 
 ### What happens to what
 
-| Data                                                                  | Result                                               |
-| --------------------------------------------------------------------- | ---------------------------------------------------- |
-| The User (name, email and avatar from Discord)                        | Deleted                                              |
-| Their Sessions, and their Account (the link to their Discord id)      | Deleted                                              |
-| Their Tournament and Event roles (Admin, Organizer, Event Admin, ...) | Deleted                                              |
-| Their Player, with its Participants, Registrations and Matches        | **Kept**, with the Player's link to the User cleared |
-| Staff Invites they created, used or revoked (Tournament and Event)    | Kept, with the User cleared                          |
-| Stages they started, Matches they reported, Participants they DQ'd    | Kept, with the User cleared                          |
-| Short-lived sign-in values (`Verification`) keyed by their email      | Deleted                                              |
+| Data                                                                  | Result                                                                                   |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The User (name, email and avatar from Discord)                        | Deleted                                                                                  |
+| Their Sessions, and their Account (the link to their Discord id)      | Deleted                                                                                  |
+| Their uploaded avatar (`Image`)                                       | Marked removed: `/img` 404s at once, the purge job deletes the file and row 7 days later |
+| Their Tournament and Event roles (Admin, Organizer, Event Admin, ...) | Deleted                                                                                  |
+| Their Player, with its Participants, Registrations and Matches        | **Kept**, with the Player's link to the User cleared                                     |
+| Staff Invites they created, used or revoked (Tournament and Event)    | Kept, with the User cleared                                                              |
+| Stages they started, Matches they reported, Participants they DQ'd    | Kept, with the User cleared                                                              |
+| Short-lived sign-in values (`Verification`) keyed by their email      | Deleted                                                                                  |
 
 That is already what the database's foreign keys do (cascade, or set to null). The script does it in one
 transaction, so it's all or nothing, and adds a dry run and the Admin check below. The Player keeps the name it

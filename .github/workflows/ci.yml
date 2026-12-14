@@ -36,9 +36,26 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # The image tests (ADR-0006) need an S3-compatible server. Same image and credentials as docker-compose.yml;
+      # the bucket is created in the step below.
+      s3:
+        image: rustfs/rustfs:latest
+        env:
+          RUSTFS_ACCESS_KEY: tournamentarc
+          RUSTFS_SECRET_KEY: tournamentarc-secret
+          RUSTFS_VOLUMES: /data
+          RUSTFS_ADDRESS: ":9000"
+          RUSTFS_CONSOLE_ENABLE: "false"
+        ports:
+          - 9000:9000
     env:
       DATABASE_URL: postgresql://tournamentarc:tournamentarc@localhost:5432/tournamentarc
       REDIS_URL: redis://localhost:6379
+      ENDPOINT: http://localhost:9000
+      BUCKET: tournamentarc
+      ACCESS_KEY_ID: tournamentarc
+      SECRET_ACCESS_KEY: tournamentarc-secret
+      REGION: us-east-1
     steps:
       - uses: actions/checkout@v5
 
@@ -50,6 +67,22 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The AWS CLI is on the runner. The server may take a few seconds to accept connections.
+      - name: Create the image bucket
+        env:
+          AWS_ACCESS_KEY_ID: tournamentarc
+          AWS_SECRET_ACCESS_KEY: tournamentarc-secret
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          for i in $(seq 1 30); do
+            if aws --endpoint-url http://localhost:9000 s3api head-bucket --bucket tournamentarc 2>/dev/null \
+              || aws --endpoint-url http://localhost:9000 s3api create-bucket --bucket tournamentarc >/dev/null 2>&1; then
+              echo "bucket is ready"; exit 0
+            fi
+            sleep 1
+          done
+          echo "the S3 server did not come up" >&2; exit 1
 
       - name: Format
         run: pnpm format:check

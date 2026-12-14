@@ -23,7 +23,17 @@
     "test": {
       "outputs": [],
       "dependsOn": ["^db:generate"],
-      "passThroughEnv": ["DATABASE_URL", "TEST_DATABASE_URL", "REDIS_URL"]
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "TEST_DATABASE_URL",
+        "REDIS_URL",
+        "ENDPOINT",
+        "BUCKET",
+        "ACCESS_KEY_ID",
+        "SECRET_ACCESS_KEY",
+        "REGION",
+        "FORCE_PATH_STYLE"
+      ]
     },
     "dev": {
       "dependsOn": ["^db:generate"],
@@ -35,6 +45,13 @@
         "REALTIME_PORT",
         "WEB_ORIGIN",
         "DEV_ALLOWED_ORIGINS",
+        "ENDPOINT",
+        "BUCKET",
+        "ACCESS_KEY_ID",
+        "SECRET_ACCESS_KEY",
+        "REGION",
+        "FORCE_PATH_STYLE",
+        "IMAGE_UPLOAD_LIMIT_PER_DAY",
         "BETTER_AUTH_URL",
         "BETTER_AUTH_SECRET",
         "DISCORD_CLIENT_ID",

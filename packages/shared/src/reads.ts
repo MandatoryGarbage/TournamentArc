@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Schedule } from "./schedule";
 import type { EventStatus, eventStaffRole } from "./events";
 import type { format, role } from "./setup";
 
@@ -42,6 +43,8 @@ export interface TournamentListItem {
   participantCount: number;
   /** While it's Started, where it is: "Top 8 · 3 on now". `null` otherwise. */
   progress: string | null;
+  /** Its scheduled start, while it hasn't started and has one. */
+  schedule: Schedule | null;
 }
 
 /**

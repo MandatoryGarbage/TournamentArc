@@ -26,9 +26,15 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: devHosts,
+  // The link-preview cards read their fonts from disk at run time (src/server/og/fonts), which the
+  // standalone build only keeps if told.
+  outputFileTracingIncludes: { "/og/**": ["./src/server/og/fonts/**"] },
   // Workspace packages ship TypeScript source, so Next compiles them.
   transpilePackages: ["@tournamentarc/bracket-engine", "@tournamentarc/shared"],
   experimental: {
+    // Image uploads are Server Actions (ADR-0006): the default limit is 1 MB, below the 5 MB an image
+    // may weigh. The upload checks the real limit itself.
+    serverActions: { bodySizeLimit: "6mb" },
     // Set by `next upgrade --agent=security`: the kind of upgrade this app takes.
     agentUpgrade: "security",
   },

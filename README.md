@@ -32,7 +32,7 @@ Requirements: Node.js 26+, pnpm 12, and Docker.
 ```bash
 pnpm install
 cp .env.example .env
-pnpm db:up        # start Postgres and Redis
+pnpm db:up        # start Postgres, Redis and the S3 server for uploaded images (and create its bucket)
 pnpm --filter @tournamentarc/db db:migrate   # create the tables
 pnpm --filter @tournamentarc/db db:generate  # generate the Prisma client (rerun after schema changes)
 pnpm db:seed      # add the fixed list of Titles
@@ -175,7 +175,7 @@ serves any environment. With `pnpm db:up` running (the addresses below are for D
 ```bash
 docker run --rm -e DATABASE_URL=postgresql://tournamentarc:tournamentarc@host.docker.internal:5432/tournamentarc   tournamentarc-web sh -c "cd /app/migrate && node_modules/.bin/prisma migrate deploy"   # apply migrations
 docker run -p 4000:4000 -e REDIS_URL=redis://host.docker.internal:6379 -e WEB_ORIGIN=http://localhost:3000   tournamentarc-realtime
-docker run -p 3000:3000 -e DATABASE_URL=postgresql://tournamentarc:tournamentarc@host.docker.internal:5432/tournamentarc   -e REDIS_URL=redis://host.docker.internal:6379 -e BETTER_AUTH_URL=http://localhost:3000   -e BETTER_AUTH_SECRET=<openssl rand -base64 32> -e REALTIME_URL=http://localhost:4000 tournamentarc-web
+docker run -p 3000:3000 -e DATABASE_URL=postgresql://tournamentarc:tournamentarc@host.docker.internal:5432/tournamentarc   -e REDIS_URL=redis://host.docker.internal:6379 -e BETTER_AUTH_URL=http://localhost:3000   -e BETTER_AUTH_SECRET=<openssl rand -base64 32> -e REALTIME_URL=http://localhost:4000 -e ENDPOINT=http://host.docker.internal:9000 -e FORCE_PATH_STYLE=true -e BUCKET=tournamentarc -e ACCESS_KEY_ID=tournamentarc -e SECRET_ACCESS_KEY=tournamentarc-secret -e REGION=us-east-1 tournamentarc-web
 ```
 
 - **web** listens on `PORT` (default 3000). `GET /api/health` is 200 while Postgres answers, 503 otherwise.
@@ -193,7 +193,7 @@ docker run -p 3000:3000 -e DATABASE_URL=postgresql://tournamentarc:tournamentarc
 | `pnpm typecheck`    | Type-check every package                        |
 | `pnpm lint`         | ESLint across the repo                          |
 | `pnpm format`       | Format with Prettier                            |
-| `pnpm db:up`        | Start Postgres and Redis (Docker Compose)       |
+| `pnpm db:up`        | Start Postgres, Redis and S3 (Docker Compose)   |
 | `pnpm db:down`      | Stop them                                       |
 | `pnpm db:seed`      | Add the fixed list of Titles (safe to rerun)    |
 | `pnpm db:seed:demo` | Replace the demo Tournaments (development only) |

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addStaff } from "./staff";
 import { db } from "./testing/db";
-import { homeTournaments } from "./testing/lists";
+import { homeTournaments, myTournamentItems } from "./testing/lists";
 import {
   createStages,
   enterParticipants,
@@ -75,6 +75,7 @@ describe("homeList", () => {
       format: "DOUBLE_ELIMINATION",
       status: "DRAFT",
       participantCount: 3,
+      schedule: null,
     });
   });
 
@@ -99,6 +100,87 @@ describe("homeList", () => {
       (s) => s.tournament.id,
     );
     expect(await homeIds(expected)).toEqual(expected);
+  });
+
+  describe("upcoming Tournaments with a start time", () => {
+    const at = (days: number) => new Date(Date.now() + days * DAY_MS);
+
+    /** A Published Draft Tournament scheduled to start at `startsAt` in New York. */
+    async function scheduled(startsAt: Date, options: { createdAt?: Date } = {}) {
+      const setup = await publishedDraft(options.createdAt);
+      await db.tournament.update({
+        where: { id: setup.tournament.id },
+        data: { startsAt, timeZone: "America/New_York" },
+      });
+      return setup;
+    }
+
+    it("sort first, soonest first, with the start on their card", async () => {
+      const later = await scheduled(at(10));
+      const soonestAt = at(2);
+      const soonest = await scheduled(soonestAt);
+      const newUndated = await publishedDraft();
+      const started = await publishedStarted(daysAgo(1));
+      const sooner = await scheduled(at(5), { createdAt: daysAgo(40) });
+
+      const ids = [soonest, sooner, later, newUndated, started].map((s) => s.tournament.id);
+      expect(await homeIds(ids)).toEqual(ids);
+
+      const card = homeTournaments(await homeList(db)).find((t) => t.tournamentId === soonest.tournament.id);
+      expect(card?.schedule).toEqual({
+        startsAt: soonestAt.toISOString(),
+        timeZone: "America/New_York",
+      });
+    });
+
+    it("leave the other order alone: undated Draft ones by creation, Started ones by when they started", async () => {
+      const newDraft = await publishedDraft();
+      const startedYesterday = await publishedStarted(daysAgo(1));
+      const oldDraft = await publishedDraft(daysAgo(3));
+      const dated = await scheduled(at(30));
+
+      const ids = [dated, newDraft, startedYesterday, oldDraft].map((s) => s.tournament.id);
+      expect(await homeIds(ids)).toEqual(ids);
+    });
+
+    it("sort by their start once it's passed, until they start, and lose the start once they have", async () => {
+      const overdue = await scheduled(at(-1));
+      const upcoming = await scheduled(at(1));
+      expect(await homeIds([upcoming.tournament.id, overdue.tournament.id])).toEqual([
+        overdue.tournament.id,
+        upcoming.tournament.id,
+      ]);
+
+      // Started: it sorts by when it started now, and its card no longer shows the scheduled time.
+      await db.stage.updateMany({
+        where: { tournamentId: overdue.tournament.id },
+        data: { status: "STARTED", startedAt: daysAgo(0) },
+      });
+      await db.tournament.update({ where: { id: overdue.tournament.id }, data: { status: "STARTED" } });
+      const card = homeTournaments(await homeList(db)).find((t) => t.tournamentId === overdue.tournament.id);
+      expect(card?.schedule).toBeNull();
+      expect(await homeIds([upcoming.tournament.id, overdue.tournament.id])).toEqual([
+        upcoming.tournament.id,
+        overdue.tournament.id,
+      ]);
+    });
+
+    it("ignore an Unpublished Tournament's start, in My Tournaments too", async () => {
+      const setup = await setUpTournament();
+      await db.tournament.update({
+        where: { id: setup.tournament.id },
+        data: { startsAt: at(1), timeZone: "UTC" },
+      });
+      const newer = await publishedDraft();
+      await db.tournamentRole.create({
+        data: { tournamentId: newer.tournament.id, userId: setup.admin.id, role: "ORGANIZER" },
+      });
+
+      // Both are the User's; the Unpublished one doesn't jump ahead, and the newer one comes first.
+      const mine = myTournamentItems(await myTournaments(db, setup.admin.id));
+      expect(mine.map((t) => t.tournamentId)).toEqual([newer.tournament.id, setup.tournament.id]);
+      expect(mine[1]?.schedule?.timeZone).toBe("UTC");
+    });
   });
 
   it(`lists a Completed Tournament only for ${RECENT_DAYS} days after its last Match`, async () => {
@@ -160,6 +242,7 @@ describe("myTournaments", () => {
       status: "DRAFT",
       participantCount: 2,
       published: false,
+      schedule: null,
       role: "ORGANIZER",
     });
   });

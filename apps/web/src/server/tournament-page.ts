@@ -19,14 +19,19 @@ import {
   activeRoundNames,
   roundNamingThreshold,
   tournamentPageInput,
+  type Schedule,
   type TournamentPageInput,
 } from "@tournamentarc/shared";
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import { loadBracket, toMatchState, seedMap } from "./bracket-state";
 import { effectiveRoleOf } from "./effective-role";
+import type { DescriptionImages } from "@/components/markdown/markdown-content";
+import { loadDescriptionImages } from "./description-images";
 import { NotFoundError } from "./errors";
+import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
+import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
 import { visibleTo, type ViewerId } from "./visibility";
 
@@ -133,9 +138,14 @@ export interface TournamentPage {
   slug: string;
   /** Markdown, or `null` when there is none. */
   description: string | null;
+  /** The sizes of the images in `description`, for `MarkdownContent`. */
+  descriptionImages: DescriptionImages;
   /** The Event it's in, or `null` for a standalone Tournament: its URL is `/e/{eventSlug}/{slug}`. */
   eventSlug: string | null;
   eventName: string | null;
+  /** The Event's logo and banner (Image ids, `null` for none), for the header and the link preview (events spec §2.2). */
+  eventLogoImageId: string | null;
+  eventBannerImageId: string | null;
   /**
    * The Event's Published Tournaments (this one too, if it is), oldest first, for the switcher on
    * a Tournament page inside an Event (events spec §6.4). Empty for a standalone Tournament.
@@ -144,6 +154,11 @@ export interface TournamentPage {
   title: { titleId: string; name: string };
   format: Format;
   status: TournamentStatus;
+  /**
+   * When it's scheduled to start, in its venue's time zone (its Event's, in an Event), or `null`. Kept
+   * after it starts, but pages only show it while it's in Draft: then `startedAt` is when it started.
+   */
+  schedule: Schedule | null;
   published: boolean;
   /** Registration is open: Players can register themselves (registration spec §3.1). Standalone only. */
   registrationOpen: boolean;
@@ -201,6 +216,9 @@ export async function tournamentPage(
           select: {
             slug: true,
             name: true,
+            bannerImage: { select: { id: true, removedAt: true } },
+            logoImage: { select: { id: true, removedAt: true } },
+            timeZone: true,
             tournaments: {
               where: { deletedAt: null, published: true },
               select: { slug: true, name: true, status: true },
@@ -335,12 +353,16 @@ export async function tournamentPage(
     name: tournament.name,
     slug: tournament.slug,
     description: tournament.description,
+    descriptionImages: await loadDescriptionImages(db, tournament.description),
     eventSlug: tournament.event?.slug ?? null,
     eventName: tournament.event?.name ?? null,
+    eventLogoImageId: liveImageId(tournament.event?.logoImage),
+    eventBannerImageId: liveImageId(tournament.event?.bannerImage),
     eventTournaments: tournament.event?.tournaments ?? [],
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournament.format,
     status: tournament.status,
+    schedule: scheduleOf(tournament),
     published: tournament.published,
     registrationOpen: tournament.registrationOpen,
     grandFinalsReset: tournament.grandFinalsReset,

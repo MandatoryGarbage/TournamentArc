@@ -59,9 +59,13 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     name: "Friday Weekly",
     slug: "friday-weekly",
     description: null,
+    descriptionImages: {},
     eventSlug: null,
     eventName: null,
+    eventLogoImageId: null,
+    eventBannerImageId: null,
     eventTournaments: [],
+    schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
     status: "STARTED",
@@ -135,6 +139,16 @@ describe("TournamentView", () => {
     expect(screen.queryByText("Unpublished")).not.toBeInTheDocument();
   });
 
+  it("shows a Draft Tournament's start in the venue's time zone, and not once it has started", () => {
+    const schedule = { startsAt: "2027-03-14T00:00:00.000Z", timeZone: "America/New_York" };
+    const { unmount } = renderWithTheme(<TournamentView page={page({ status: "DRAFT", schedule })} />);
+    expect(screen.getByTestId("tournament-start")).toHaveTextContent("Sat, Mar 13 · 7:00 PM EST");
+    unmount();
+
+    renderWithTheme(<TournamentView page={page({ status: "STARTED", schedule })} />);
+    expect(screen.queryByTestId("tournament-start")).not.toBeInTheDocument();
+  });
+
   it("shows the description as formatted Markdown, never as HTML", () => {
     renderWithTheme(
       <TournamentView
@@ -195,6 +209,18 @@ describe("TournamentView", () => {
       expect(options[0]).toHaveAttribute("aria-selected", "true");
       await user.click(screen.getByRole("option", { name: /Tekken/ }));
       expect(push).toHaveBeenCalledWith("/e/fgc-monthly/tekken");
+    });
+
+    it("shows the Event's logo next to its name in the breadcrumb, when it has one", () => {
+      const { container, rerender } = renderWithTheme(<TournamentView page={inEvent()} />);
+      expect(container.querySelector("img")).toBeNull();
+
+      rerender(<TournamentView page={{ ...inEvent(), eventLogoImageId: "logo1" }} />);
+
+      expect(container.querySelector("nav[aria-label=Breadcrumb] img[data-event-logo]")).toHaveAttribute(
+        "src",
+        "/img/logo1/sm",
+      );
     });
 
     it("has no breadcrumb or switcher for a standalone Tournament", () => {

@@ -29,7 +29,8 @@ export type Entity =
   | "Staff Invite"
   | "Stage"
   | "Pool"
-  | "Match";
+  | "Match"
+  | "Image";
 
 export class NotFoundError extends OperationError {
   override name = "NotFoundError";
@@ -122,10 +123,16 @@ export type Rule =
   | "SLUG_TAKEN"
   | "NOT_SITE_ADMIN"
   | "CREATION_LIMIT_REACHED"
+  | "IMAGE_LIMIT_REACHED"
+  | "IMAGE_TOO_LARGE"
+  | "IMAGE_NOT_SUPPORTED"
+  | "IMAGE_TOO_MANY_PIXELS"
   | "TITLE_EXISTS"
   | "TOURNAMENT_PUBLISHED"
   | "EVENT_PUBLISHED"
   | "EVENT_NOT_PUBLISHED"
+  | "EVENT_TIME_ZONE_MISSING"
+  | "OUTSIDE_EVENT_DATES"
   | "CHECK_IN_OFF"
   | "CHECK_IN_CLOSED"
   | "CHECK_IN_STILL_OPEN"

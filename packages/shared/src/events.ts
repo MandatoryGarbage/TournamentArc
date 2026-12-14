@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { timeZone } from "./schedule";
+import { hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES } from "./images";
 import { slug } from "./slugs";
 
 // Events (docs/specs/events.md): the inputs to the Event operations, and how an Event's status is
@@ -11,7 +13,11 @@ const location = z.string().trim().min(1).max(200);
 /** Descriptions are Markdown, so tables and links need room. Event and Tournament descriptions share it. */
 export const DESCRIPTION_MAX_LENGTH = 5000;
 export const EVENT_DESCRIPTION_MAX_LENGTH = DESCRIPTION_MAX_LENGTH;
-const description = z.string().trim().max(EVENT_DESCRIPTION_MAX_LENGTH);
+const description = z
+  .string()
+  .trim()
+  .max(EVENT_DESCRIPTION_MAX_LENGTH)
+  .refine(hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES);
 
 /** An Event's main or accent color (spec §2.2): `#RRGGBB`, stored lowercase. Any color goes: no contrast checks. */
 export const hexColor = z
@@ -55,8 +61,12 @@ export const createEventInput = z
     startDate: isoDate,
     endDate: isoDate.optional(),
     location,
+    /** The venue's time zone, which its Tournaments' start times are in. The form defaults it to the browser's. */
+    timeZone: timeZone.optional(),
     /** Left out when empty. */
     description: description.optional(),
+    /** What new Tournaments in the Event start with for check-in. Off if left out. */
+    checkInEnabledDefault: z.boolean().optional(),
   })
   .refine(endNotBeforeStart, endNotBeforeStartMessage);
 export type CreateEventInput = z.input<typeof createEventInput>;
@@ -71,10 +81,17 @@ export const editEventInput = z
     startDate: isoDate.optional(),
     endDate: isoDate.nullable().optional(),
     location: location.optional(),
+    /** Changing it, or the dates, is refused if a scheduled Tournament would fall outside the dates. */
+    timeZone: timeZone.optional(),
     description: description.nullable().optional(),
     /** The Branding (spec §2.2). `null` goes back to the default look. */
     mainColor: hexColor.nullable().optional(),
     accentColor: hexColor.nullable().optional(),
+    /** The banner and logo (spec §2.2): the id of an Image the acting User uploaded, `null` to remove. */
+    bannerImageId: id.nullable().optional(),
+    logoImageId: id.nullable().optional(),
+    /** Only new Tournaments read it: changing it touches no existing one. */
+    checkInEnabledDefault: z.boolean().optional(),
   })
   .refine(endNotBeforeStart, endNotBeforeStartMessage);
 export type EditEventInput = z.input<typeof editEventInput>;

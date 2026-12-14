@@ -16,12 +16,13 @@ export function EventReadOnlySettings({ event }: { event: EventPage }) {
         <Detail label="Address" value={`/e/${event.slug}`} />
         <Detail label="Dates" value={formatEventDates(event.startDate, event.endDate)} />
         <Detail label="Location" value={event.location} />
+        <Detail label="Time zone" value={event.timeZone?.replaceAll("_", " ") ?? "Not set"} />
         <Detail label="Status" value={event.published ? "Published" : "Unpublished"} />
         {event.description && (
           <div className="flex flex-col gap-0.5 md:col-span-2">
             <dt className="text-muted-foreground">Description</dt>
             <dd>
-              <MarkdownContent>{event.description}</MarkdownContent>
+              <MarkdownContent images={event.descriptionImages}>{event.description}</MarkdownContent>
             </dd>
           </div>
         )}

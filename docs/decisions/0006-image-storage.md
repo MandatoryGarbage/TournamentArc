@@ -1,6 +1,6 @@
 # 0006: Image storage
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 
 ## Context
@@ -54,7 +54,7 @@ uploaded it, its bucket keys, sizes and dimensions, when it was created, and whe
 - **Event banners and logos:** `Event.bannerImageId` and `Event.logoImageId`. Banner uploads include a 1200×630
   size for Open Graph. A logo is square.
 - **Description images:** the Markdown editor uploads the image and inserts `![alt](/img/<id>/<size>)`. The
-  renderer allows `img` **only** for `/img/` paths on our own domain. Any other image URL is dropped. Linking images
+  renderer allows `img` **only** for `/img/<id>/<size>` paths on our own domain (one size, `md`, inside 1600×1600). The page looks up each image's width and height in the database so the browser can reserve its space. Any other image URL is dropped. Linking images
   hosted elsewhere would let any outside site see the IP address of everyone who opens a Tournament page.
 
 **Limits.**
@@ -71,8 +71,9 @@ uploaded it, its bucket keys, sizes and dimensions, when it was created, and whe
   description references for 7 days is marked removed too.
 - A scheduled job deletes the bucket objects of Images marked removed more than 7 days ago. Bucket lifecycle
   rules aren't used, because their deletions can't be undone and they don't know what the database references.
-- A site admin can **Take down** an Image, which marks it removed at once. Taking down a Tournament or Event
-  doesn't touch its images, but nothing links to them any more.
+- A site admin can **Take down** an Image, which marks it removed at once. Taking down or deleting a
+  Tournament or Event doesn't remove its images at once, and its banner and logo are kept. Its description
+  images stop counting as referenced, so the cleanup job removes them like any other unreferenced one.
 - Deleting a User's account (`delete-user`) marks their avatar removed. Images they put in Event and Tournament
   descriptions stay, like their Player stays in Brackets.
 

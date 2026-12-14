@@ -102,6 +102,11 @@ export function createAuth(db: PrismaClient, env: AuthEnv) {
     // around it, since they're accepted by a signed-in User. Sign-ins by existing Users pass, so
     // someone taken off the list keeps their account.
     user: {
+      // The custom avatar (ADR-0006) comes back with the session. `input: false` means no request, sign-in
+      // included, can set it: only the avatar operations write it, so signing in again keeps it.
+      additionalFields: {
+        avatarImageId: { type: "string", required: false, input: false },
+      },
       validateUserInfo: ({ source }) => {
         const allowed = env.betaAllowedDiscordIds;
         if (!allowed || source.action !== "create-user") return;

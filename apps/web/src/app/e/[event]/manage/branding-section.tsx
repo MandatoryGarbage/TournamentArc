@@ -8,26 +8,62 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { isHexColor } from "@/lib/events/branding";
-import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import type { EventPage } from "@/server/event-page";
+import { BrandingImages, type SaveBranding, type UploadImage } from "./branding-images";
 import { EventSection } from "./event-section";
-import type { SaveEventBrandingInput } from "./actions";
-
-type SaveBranding = (input: SaveEventBrandingInput) => Promise<ActionResult<{ slug: string }>>;
+import { colorSource, SuggestedColors, useSuggestedPairs, type Suggestions } from "./suggested-colors";
 
 /**
  * Branding (events spec §2.2, §6.3): the main and accent colors, with a preview. Saves on its own.
  * Leaving a color empty keeps the default look. No contrast checks: pick, look at the preview, change it.
  */
-export function EventBrandingSection({ event, action }: { event: EventPage; action: SaveBranding }) {
-  // Remount whenever the saved colors change, so the form starts from what the server has.
+export function EventBrandingSection({
+  event,
+  action,
+  upload,
+}: {
+  event: EventPage;
+  action: SaveBranding;
+  upload: UploadImage;
+}) {
+  const suggestions = useSuggestedPairs(colorSource(event));
   return (
-    <BrandingForm key={JSON.stringify([event.mainColor, event.accentColor])} event={event} action={action} />
+    <EventSection
+      id="branding"
+      title="Branding"
+      description="A banner, a logo and colors for the Event page and its Tournaments' public pages. Staff screens stay as they are."
+    >
+      <div className="flex flex-col gap-6">
+        <BrandingImages
+          eventId={event.eventId}
+          slug={event.slug}
+          bannerImageId={event.bannerImageId}
+          logoImageId={event.logoImageId}
+          action={action}
+          upload={upload}
+        />
+        {/* Remount whenever the saved colors change, so the form starts from what the server has. */}
+        <BrandingForm
+          key={JSON.stringify([event.mainColor, event.accentColor])}
+          event={event}
+          action={action}
+          suggestions={suggestions}
+        />
+      </div>
+    </EventSection>
   );
 }
 
-function BrandingForm({ event, action }: { event: EventPage; action: SaveBranding }) {
+function BrandingForm({
+  event,
+  action,
+  suggestions,
+}: {
+  event: EventPage;
+  action: SaveBranding;
+  suggestions: Suggestions;
+}) {
   const [main, setMain] = useState(event.mainColor ?? "");
   const [accent, setAccent] = useState(event.accentColor ?? "");
   const { state, run, retry, saving } = useOperation(action);
@@ -47,12 +83,18 @@ function BrandingForm({ event, action }: { event: EventPage; action: SaveBrandin
   }
 
   return (
-    <EventSection
-      id="branding"
-      title="Branding"
-      description="Colors for the Event page and its Tournaments' public pages. Staff screens stay as they are."
-    >
+    <>
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
+        <SuggestedColors
+          suggestions={suggestions}
+          main={main}
+          accent={accent}
+          onPick={(pair) => {
+            setMain(pair.main);
+            setAccent(pair.accent);
+          }}
+          className="md:col-span-2"
+        />
         <ColorField id="branding-main" label="Main color" value={main} onChange={setMain} />
         <ColorField id="branding-accent" label="Accent color" value={accent} onChange={setAccent} />
 
@@ -88,7 +130,7 @@ function BrandingForm({ event, action }: { event: EventPage; action: SaveBrandin
           <SaveStatus state={state} onRetry={retry} savedLabel="Branding saved" />
         </div>
       </form>
-    </EventSection>
+    </>
   );
 }
 

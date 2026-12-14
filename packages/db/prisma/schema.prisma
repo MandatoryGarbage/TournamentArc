@@ -87,8 +87,12 @@ model User {
   name          String
   email         String   @unique
   emailVerified Boolean  @default(false)
-  /// Discord avatar URL.
+  /// Discord avatar URL. Better Auth rewrites it at every sign-in.
   image         String?
+  /// The custom avatar the User uploaded (ADR-0006). Shown instead of `image` while set. Better Auth never
+  /// writes it, so signing in again keeps it. Cleared by removing it, or by the purge job's row delete
+  /// (ON DELETE SET NULL).
+  avatarImageId String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -114,6 +118,10 @@ model User {
   eventStaffInvitesCreated EventStaffInvite[] @relation("EventStaffInviteCreatedBy")
   eventStaffInvitesUsed    EventStaffInvite[] @relation("EventStaffInviteUsedBy")
   eventStaffInvitesRevoked EventStaffInvite[] @relation("EventStaffInviteRevokedBy")
+
+  avatarImage     Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
+  uploadedImages  Image[] @relation("ImageUploader")
+  takenDownImages Image[] @relation("ImageTakenDownBy")
 }
 
 // ─── Sign-in (Better Auth) ────────────────────────────────────────────────────
@@ -193,11 +201,11 @@ model Player {
 
 /// The video game a Tournament is played in.
 model Title {
-  id   String @id @default(cuid())
-  name String @unique
+  id             String @id @default(cuid())
+  name           String @unique
   /// The First To a new Tournament's default "Bracket" Stage starts with. Set by migrations, one game
   /// at a time: there is no UI for it.
-  defaultFirstTo Int @default(2)
+  defaultFirstTo Int    @default(2)
 
   tournaments Tournament[]
 }
@@ -214,6 +222,12 @@ model Tournament {
   slug             String
   /// Markdown, shown on the Tournament's page and editable at any status. Null when there is none.
   description      String?
+  /// When it's scheduled to start (ui-core spec §5.1): a UTC instant, or null when it has no date and time.
+  /// Only an Admin sets it, while in Draft; once it starts, its first Stage's `startedAt` is when it started.
+  startsAt         DateTime?        @db.Timestamptz(3)
+  /// The venue's IANA time zone, which `startsAt` is shown in. Set with `startsAt` on a standalone
+  /// Tournament. Null inside an Event, which has the zone (`Event.timeZone`), and when there's no `startsAt`.
+  timeZone         String?
   titleId          String
   format           Format
   /// Only applies to Double Elimination.
@@ -276,40 +290,53 @@ model Tournament {
 /// A collection of Tournaments run together (docs/specs/events.md §2). Its status (Upcoming, In
 /// Progress, Completed) is never stored: it's worked out from its Tournaments (`eventStatus`).
 model Event {
-  id               String    @id @default(cuid())
-  name             String
+  id                    String    @id @default(cuid())
+  name                  String
   /// Its URL, `/e/{slug}`: lowercase letters, digits and single hyphens. Unique among Events, and
   /// editable only while Unpublished, so shared links never break.
-  slug             String    @unique
+  slug                  String    @unique
   /// Dates only, no times (spec §2.1).
-  startDate        DateTime  @db.Date
+  startDate             DateTime  @db.Date
   /// Optional, for Events that last a weekend. Never before `startDate` (a CHECK constraint).
-  endDate          DateTime? @db.Date
+  endDate               DateTime? @db.Date
   /// Free text.
-  location         String
-  description      String?
+  location              String
+  /// The venue's IANA time zone (spec §2.1), which its Tournaments' start times are in. Null until an
+  /// Event Admin sets it, for Events created before it existed.
+  timeZone              String?
+  description           String?
   /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
-  published        Boolean   @default(false)
+  published             Boolean   @default(false)
   /// Registration is open for the whole Event (registration spec §3.2): Players can register for any
   /// of its Published Tournaments still in Draft. Opened only while Published; Unpublishing closes it.
   /// Its Tournaments' own `registrationOpen` is never read.
-  registrationOpen Boolean   @default(false)
+  registrationOpen      Boolean   @default(false)
   /// Branding (spec §2.2), applied to public pages only: `#rrggbb`, lowercase, or null for the
   /// default look.
-  mainColor        String?
-  accentColor      String?
+  mainColor             String?
+  accentColor           String?
+  /// Branding images (spec §2.2, ADR-0006): the wide banner and the square logo, or null for none.
+  /// The Image row is deleted by the purge job 7 days after it's replaced or removed, so these
+  /// are SET NULL, never a reason to keep an Image.
+  bannerImageId         String?
+  logoImageId           String?
+  /// What `checkInEnabled` starts as on a Tournament created in this Event (registration spec §6.1).
+  /// Read at creation only: changing it later changes no existing Tournament.
+  checkInEnabledDefault Boolean   @default(false)
   /// Soft delete, like Tournament's: set when an Event Admin deletes the Event, from any state, with
   /// its Tournaments (or a site admin takes it down). The row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
-  deletedAt        DateTime?
+  deletedAt             DateTime?
   /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
   /// User's id. See Tournament.takenDownById.
-  takenDownById    String?
+  takenDownById         String?
   /// The User who created it, for the daily creation limit (ADR-0005). See Tournament.createdById.
-  createdById      String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdById           String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   createdBy     User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  bannerImage   Image?             @relation("EventBanner", fields: [bannerImageId], references: [id], onDelete: SetNull)
+  logoImage     Image?             @relation("EventLogo", fields: [logoImageId], references: [id], onDelete: SetNull)
   roles         EventRole[]
   tournaments   Tournament[]
   staffInvites  EventStaffInvite[]
@@ -594,4 +621,46 @@ model Placement {
   byDq          Boolean
 
   participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+}
+
+// ─── Images (ADR-0006) ────────────────────────────────────────────────────────
+
+enum ImageKind {
+  AVATAR
+  EVENT_BANNER
+  EVENT_LOGO
+  /// An image inside a Tournament or Event description.
+  DESCRIPTION
+}
+
+/// One uploaded image: re-encoded as WebP at the fixed sizes for its kind (packages/shared/src/images.ts)
+/// and kept in the bucket. The original is never kept, and an Image never changes after upload: a new
+/// upload is a new row. Served at `/img/<id>/<size>`.
+model Image {
+  id               String    @id @default(cuid())
+  kind             ImageKind
+  /// The User who uploaded it, for the daily upload limit. Null once their account is deleted.
+  uploadedById     String?
+  /// One entry per size name: `{ "<size>": { "key": "<bucket key>", "width": 256, "height": 256, "bytes": 1234 } }`.
+  /// Shaped by `ImageVariants` in packages/shared.
+  variants         Json
+  createdAt        DateTime  @default(now())
+  /// Set when the Image is replaced, removed or taken down. Every read treats a row with `removedAt` as
+  /// not existing. The bucket objects are deleted by the purge job 7 days later, then the row.
+  removedAt        DateTime?
+  /// For description images: the last time the purge job found a saved Event or Tournament description
+  /// that refers to the Image. A DESCRIPTION Image nothing has referred to for 7 days (counting from
+  /// this, or from `createdAt` if never) is marked removed. Null for other kinds and before the first sighting.
+  lastReferencedAt DateTime?
+  /// Set with `removedAt` when a site admin takes the Image down: that User's id.
+  takenDownById    String?
+
+  uploadedBy  User?   @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  takenDownBy User?   @relation("ImageTakenDownBy", fields: [takenDownById], references: [id], onDelete: SetNull)
+  avatarOf    User[]  @relation("UserAvatar")
+  bannerOf    Event[] @relation("EventBanner")
+  logoOf      Event[] @relation("EventLogo")
+
+  @@index([uploadedById, createdAt])
+  @@index([removedAt])
 }

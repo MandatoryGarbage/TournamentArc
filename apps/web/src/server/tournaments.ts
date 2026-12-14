@@ -20,6 +20,7 @@ import { syncRegistrationsOfTournament } from "./event-registrations";
 import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./live-updates";
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
+import { NO_START, startColumns } from "./schedule";
 import { checkFormatChange } from "./stage-checks";
 import { DEFAULT_STAGE_NAME, DEFAULT_STAGE_SLUG } from "./stages";
 
@@ -41,10 +42,8 @@ export async function createTournament(
   input: CreateTournamentInput,
   limit?: number,
 ): Promise<Tournament> {
-  const { name, slug, titleId, format, grandFinalsReset, description, eventId } = parseInput(
-    createTournamentInput,
-    input,
-  );
+  const { name, slug, titleId, format, grandFinalsReset, description, schedule, eventId, checkInEnabled } =
+    parseInput(createTournamentInput, input);
 
   // A suggested slug can be taken between suggesting and saving it: then suggest again.
   return retryOnSlugConflict(db, slug, eventId ?? null, async () =>
@@ -53,8 +52,18 @@ export async function createTournament(
       if (!user) throw new NotFoundError("User", actingUserId);
       await requireUnderCreationLimit(tx, actingUserId, limit);
       if (eventId) await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+      // In an Event it starts from the Event's default, read now and never again (events spec §2.1).
+      const eventDefault = eventId
+        ? (
+            await tx.event.findUniqueOrThrow({
+              where: { id: eventId },
+              select: { checkInEnabledDefault: true },
+            })
+          ).checkInEnabledDefault
+        : false;
       const title = await requireTitle(tx, titleId);
       if (slug) await requireFreeSlug(tx, slug, eventId ?? null);
+      const start = schedule ? await startColumns(tx, eventId ?? null, schedule) : NO_START;
 
       return tx.tournament.create({
         data: {
@@ -64,6 +73,8 @@ export async function createTournament(
           format,
           grandFinalsReset,
           description: description || null,
+          ...start,
+          checkInEnabled: checkInEnabled ?? eventDefault,
           createdById: actingUserId,
           // The default Stage runs the whole Bracket: one Pool, no Cut.
           stages: {
@@ -110,12 +121,13 @@ export async function editTournamentSettings(
   input: EditTournamentSettingsInput,
   publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
-  const { tournamentId, roundNames, description, ...settings } = parseInput(
+  const { tournamentId, roundNames, description, schedule, ...settings } = parseInput(
     editTournamentSettingsInput,
     input,
   );
   const displayOnly = (key: string) => key === "nameRoundsFrom";
-  const draftOnly = Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
+  const draftOnly =
+    schedule !== undefined || Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
 
   const result = await retryOnSlugConflict(db, settings.slug, await eventIdOf(db, tournamentId), async () =>
     db.$transaction(async (tx) => {
@@ -144,6 +156,9 @@ export async function editTournamentSettings(
 
       const data: Prisma.TournamentUpdateInput = { ...settings };
       if (description !== undefined) data.description = description || null;
+      if (schedule !== undefined) {
+        Object.assign(data, schedule === null ? NO_START : await startColumns(tx, current.eventId, schedule));
+      }
       if (roundNames !== undefined) {
         // Tied to the Format and Bracket size they were written for: see activeRoundNames.
         const names = withoutBlankNames(roundNames);

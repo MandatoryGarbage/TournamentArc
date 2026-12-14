@@ -1,9 +1,11 @@
 import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
+import { EventLogo } from "@/components/event-images";
 import { TournamentSwitcher } from "@/components/tournament-switcher";
 import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { StartTime } from "@/components/schedule/start-time";
 import { StaffBar } from "@/components/staff/staff-bar";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { Badge } from "@/components/ui/badge";
@@ -52,6 +54,9 @@ function Header({ page }: { page: TournamentPage }) {
           aria-label="Breadcrumb"
           className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground"
         >
+          {page.eventLogoImageId && (
+            <EventLogo imageId={page.eventLogoImageId} className="size-6 self-center" />
+          )}
           <Link href={eventHref(page.eventSlug)} className="hover:underline">
             {page.eventName}
           </Link>
@@ -65,7 +70,15 @@ function Header({ page }: { page: TournamentPage }) {
         <span aria-hidden> · </span>
         <span>{formatNames[page.format]}</span>
       </p>
-      {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
+      {/* Once it has started, the start time is no longer shown. */}
+      {page.status === "DRAFT" && page.schedule && (
+        <p className="text-sm font-medium" data-testid="tournament-start">
+          <StartTime schedule={page.schedule} />
+        </p>
+      )}
+      {page.description && (
+        <MarkdownContent images={page.descriptionImages}>{page.description}</MarkdownContent>
+      )}
       <div className="flex flex-wrap gap-2">
         <Badge variant={page.status === "STARTED" ? "default" : "secondary"}>
           <span className="sr-only">Status: </span>

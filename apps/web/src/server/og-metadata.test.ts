@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ogMetadataFor } from "@/lib/metadata/og";
 import { db } from "./testing/db";
 import { setUpSeeded, setUpStartedStage, type StageInput } from "./testing/fixtures";
-import { publishTournament } from "./tournaments";
+import { editTournamentSettings, publishTournament } from "./tournaments";
 
 const oneStage: StageInput[] = [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }];
 
@@ -27,6 +27,22 @@ describe("ogMetadataFor", () => {
     expect(s.title).toBe(`${stage.name} · ${tournament.name}`);
     const p = await ogMetadataFor({ tournament: tournament.slug, stage: stage.slug, pool: "1" }, db);
     expect(p.title).toContain("Pool 1");
+  });
+
+  it("puts a Draft Tournament's start in its description, in the venue's time zone", async () => {
+    const { tournament, admin } = await setUpSeeded({
+      format: "SINGLE_ELIMINATION",
+      count: 4,
+      stages: oneStage,
+    });
+    await editTournamentSettings(db, admin.id, {
+      tournamentId: tournament.id,
+      schedule: { startsAt: "2027-03-13T19:00", timeZone: "America/New_York" },
+    });
+    await publishTournament(db, admin.id, { tournamentId: tournament.id });
+
+    const t = await ogMetadataFor({ tournament: tournament.slug }, db);
+    expect(t.description).toMatch(/Draft · 4 Participants · Sat, Mar 13 · 7:00 PM EST$/);
   });
 
   it("gives nothing away for an Unpublished Tournament", async () => {

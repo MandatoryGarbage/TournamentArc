@@ -11,11 +11,16 @@ const page: EventPage = {
   startDate: "2027-03-13",
   endDate: "2027-03-14",
   location: "Community Hall",
+  timeZone: "America/New_York",
   description: "Bring a setup.",
+  descriptionImages: {},
   published: true,
   registrationOpen: false,
+  checkInEnabledDefault: false,
   mainColor: null,
   accentColor: null,
+  bannerImageId: null,
+  logoImageId: null,
   status: "UPCOMING",
   viewerRole: null,
   tournaments: [],
@@ -80,6 +85,7 @@ describe("EventView", () => {
               format: "SINGLE_ELIMINATION",
               status: "DRAFT",
               participantCount: 12,
+              schedule: null,
               takesRegistrations: true,
               progress: null,
               top8: [],
@@ -138,6 +144,7 @@ describe("EventView", () => {
       title: "Street Fighter 6",
       format: "DOUBLE_ELIMINATION" as const,
       participantCount: 12,
+      schedule: null,
       takesRegistrations: false,
       progress: null,
       top8: [],
@@ -221,5 +228,19 @@ describe("EventView", () => {
       expect(screen.getByText("Upcoming")).toHaveClass("bg-primary");
       expect(screen.getByText("Upcoming")).not.toHaveClass("bg-secondary");
     });
+  });
+});
+
+describe("EventView branding images", () => {
+  it("shows the logo next to the name", () => {
+    const { container } = renderWithTheme(<EventView page={{ ...page, logoImageId: "logo1" }} />);
+
+    expect(container.querySelector("img[data-event-logo]")).toHaveAttribute("src", "/img/logo1/sm");
+  });
+
+  it("has no logo by default", () => {
+    const { container } = renderWithTheme(<EventView page={page} />);
+
+    expect(container.querySelector("img")).toBeNull();
   });
 });

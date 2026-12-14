@@ -2,7 +2,9 @@ import Link from "next/link";
 import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { EventLogo } from "@/components/event-images";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { StartTime } from "@/components/schedule/start-time";
 import { isHexColor } from "@/lib/events/branding";
 import { ordinal } from "@/lib/ordinal";
 import { eventStatusNames, formatEventDates } from "@/lib/events/format";
@@ -41,13 +43,18 @@ export function EventView({ page }: { page: EventPage }) {
             </Link>
           )}
         </div>
-        <h1 className="text-3xl font-semibold tracking-tight break-words">{page.name}</h1>
+        <div className="flex items-center gap-3">
+          {page.logoImageId && <EventLogo imageId={page.logoImageId} className="size-12 sm:size-14" />}
+          <h1 className="min-w-0 text-3xl font-semibold tracking-tight break-words">{page.name}</h1>
+        </div>
         <p className="text-muted-foreground">
           <time>{formatEventDates(page.startDate, page.endDate)}</time>
           <span aria-hidden> · </span>
           {page.location}
         </p>
-        {page.description && <MarkdownContent>{page.description}</MarkdownContent>}
+        {page.description && (
+          <MarkdownContent images={page.descriptionImages}>{page.description}</MarkdownContent>
+        )}
       </header>
 
       <section aria-labelledby="event-tournaments-heading" className="flex flex-col gap-3">
@@ -114,6 +121,11 @@ function TournamentCard({
             {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
           </span>
         </span>
+        {t.schedule && (
+          <span className="text-sm font-medium" data-testid="tournament-start">
+            <StartTime schedule={t.schedule} />
+          </span>
+        )}
         {t.progress !== null && (
           <span className="text-sm font-medium" data-testid="tournament-progress">
             {t.progress}

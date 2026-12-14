@@ -28,6 +28,7 @@ const setup: SetupPage = {
   slug: "weekly-12",
   description: null,
   eventSlug: null,
+  schedule: null,
   title: { titleId: "title2", name: "Tekken 8" },
   titles: [
     { titleId: "title1", name: "Street Fighter 6" },
