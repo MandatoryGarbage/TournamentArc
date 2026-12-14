@@ -3,7 +3,7 @@ import { failureMessage } from "@/lib/operations/messages";
 import type { OperationFailure } from "@/lib/operations/result";
 import {
   isSyntheticMatchId,
-  matchPosition,
+  queuedPosition,
   mergeMatches,
   positionKey,
   resultOf,
@@ -62,7 +62,7 @@ const withMatches = (snapshot: BracketSnapshot, incoming: readonly LiveMatch[]):
 function serverCopy(snapshot: BracketSnapshot, r: QueuedReport): LiveMatch | undefined {
   const byId = isSyntheticMatchId(r.matchId) ? undefined : snapshot.matches.find((m) => m.id === r.matchId);
   const key = positionKey(r.position);
-  return byId ?? snapshot.matches.find((m) => positionKey(matchPosition(m)) === key);
+  return byId ?? snapshot.matches.find((m) => positionKey(queuedPosition(m)) === key);
 }
 
 const samePeople = (m: LiveMatch, r: QueuedReport) =>
@@ -270,10 +270,15 @@ export async function recheckAfterResolve(
 
 /** The report's own Match and every Match upstream of it that the snapshot holds. */
 function upstreamRows(snapshot: BracketSnapshot, r: QueuedReport): LiveMatch[] {
+  // A round robin Match has nothing upstream: just its own row.
+  if (!snapshot.running) {
+    const own = serverCopy(snapshot, r);
+    return own ? [own] : [];
+  }
   const layout = new Map(snapshot.running.layout.matches.map((m) => [positionKey(m.position), m]));
   const reset = snapshot.running.layout.grandFinalsReset;
   if (reset) layout.set(positionKey(reset.position), reset);
-  const rows = new Map(snapshot.matches.map((m) => [positionKey(matchPosition(m)), m]));
+  const rows = new Map(snapshot.matches.map((m) => [positionKey(queuedPosition(m)), m]));
   const seen = new Set<string>();
   const out: LiveMatch[] = [];
   const visit = (k: string) => {

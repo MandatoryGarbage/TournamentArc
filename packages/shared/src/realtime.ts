@@ -26,7 +26,8 @@ const timestamp = z.iso.datetime();
 export const liveMatch = z.object({
   id,
   poolId: id,
-  side: z.enum(["WINNERS", "LOSERS", "GRAND_FINALS"]),
+  /** ROUND_ROBIN Matches are identified by their Pool (`poolId`), Round and position instead. */
+  side: z.enum(["WINNERS", "LOSERS", "GRAND_FINALS", "ROUND_ROBIN"]),
   round: z.number().int(),
   position: z.number().int(),
   participantAId: id.nullable(),
@@ -79,7 +80,11 @@ export const matchUpdatedEvent = z.object({
   removed: z.boolean(),
 });
 
-/** A Pool's Qualifiers are known. */
+/**
+ * A Pool's Qualifiers are known: in a round robin Pool, its last Match is Completed. A correction that
+ * changes the Qualifiers while the Pool stays complete emits no new `pool.completed`, only
+ * `match.updated` (round-robin spec §4.7).
+ */
 export const poolCompletedEvent = z.object({
   type: z.literal("pool.completed"),
   tournamentId: id,

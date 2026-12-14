@@ -2,9 +2,11 @@ import { roundName, type BracketSide as EngineSide } from "@tournamentarc/bracke
 import { bracketSnapshotInput, type BracketSnapshotInput } from "@tournamentarc/shared";
 import { snapshotRoundKey, type BracketSnapshot } from "@/lib/offline/types";
 import { loadBracket } from "./bracket-state";
+import { loadRoundRobin, roundRobinKey } from "./round-robin-state";
 import { toLiveMatch } from "./live-updates";
 import { effectiveRoleOf } from "./effective-role";
-import { parseInput, requireStaffRole, type Db } from "./operation";
+import { parseInput, requireStaffRole, type Db, type Tx } from "./operation";
+import type { SeededParticipant } from "./stage-checks";
 import { roundNaming } from "./round-names";
 
 const storedSide = { winners: "WINNERS", losers: "LOSERS", grandFinals: "GRAND_FINALS" } as const;
@@ -33,6 +35,7 @@ export async function bracketSnapshot(
     requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
     const bracket = await loadBracket(tx, tournamentId);
+    if (bracket.status === "roundRobin") return roundRobinSnapshot(tx, tournamentId, bracket.participants);
     // Blocked Stages only happen in Draft, and a Draft Tournament has no Matches.
     if (bracket.status !== "ok" || bracket.rows.size === 0) return null;
 
@@ -62,6 +65,7 @@ export async function bracketSnapshot(
     return {
       tournamentId,
       running: bracket.running,
+      roundRobin: null,
       // `rows` is in the order loadBracket read them: Bracket order.
       matches: [...bracket.rows.values()].map(toLiveMatch),
       seeds: Object.fromEntries(
@@ -80,4 +84,48 @@ export async function bracketSnapshot(
       roundNames,
     };
   }, snapshot);
+}
+
+/**
+ * The snapshot of a round robin Tournament (round-robin spec §4.6): its Matches by Pool, Round and
+ * position, the Stage's Pools, rules and DQs, and no Bracket layout, since round robin Matches never
+ * chain. `null` before the Stage has started.
+ */
+async function roundRobinSnapshot(
+  tx: Tx,
+  tournamentId: string,
+  participants: SeededParticipant[],
+): Promise<BracketSnapshot | null> {
+  const loaded = await loadRoundRobin(tx, tournamentId);
+  if (!loaded || loaded.rows.size === 0) return null;
+
+  const stages = await tx.stage.findMany({
+    where: { tournamentId },
+    orderBy: { position: "asc" },
+    select: { id: true, status: true, pools: { select: { id: true }, orderBy: { number: "asc" } } },
+  });
+  const pools = await tx.pool.findMany({
+    where: { stage: { tournamentId } },
+    select: { id: true, number: true, label: true, stageId: true, stage: { select: { name: true } } },
+  });
+  return {
+    tournamentId,
+    running: null,
+    roundRobin: { stage: loaded.stage },
+    // In schedule order: Pool, then Round, then position.
+    matches: loaded.matches.map((m) => toLiveMatch(loaded.rows.get(roundRobinKey(m.position))!)),
+    seeds: Object.fromEntries(participants.filter((p) => p.seeded).map((p) => [p.participantId, p.seed])),
+    stages: stages.map((s, i) => ({
+      id: s.id,
+      number: i + 1,
+      status: s.status,
+      poolIds: s.pools.map((p) => p.id),
+    })),
+    participants: participants
+      .filter((p) => p.seeded)
+      .map((p) => ({ id: p.participantId, entryName: p.entryName, seed: p.seed })),
+    pools: pools.map(({ stage, ...p }) => ({ ...p, stageName: stage.name })),
+    // A round robin Round is just numbered: the queue and panel fall back to "Round N".
+    roundNames: {},
+  };
 }

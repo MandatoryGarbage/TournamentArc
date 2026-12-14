@@ -51,15 +51,19 @@ export type UncallMatchInput = CallMatchInput;
 export const dqInMatchInput = z.object({ tournamentId: id, matchId: id, version, dqParticipantId: id });
 export type DqInMatchInput = z.input<typeof dqInMatchInput>;
 
-/** Correction preview (spec §3.3): a read, so it takes no version. */
-export const correctionPreviewInput = z.object({ tournamentId: id, matchId: id });
-export type CorrectionPreviewInput = z.input<typeof correctionPreviewInput>;
-
 /** A Match's corrected result: a played result with a Score, or a DQ of one of its Participants. */
 export const correctedResult = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("PLAYED"), scoreA: games, scoreB: games }),
   z.object({ outcome: z.literal("DQ"), dqParticipantId: id }),
 ]);
+
+/**
+ * Correction preview (spec §3.3): a read, so it takes no version. In a round robin Pool it also takes
+ * the corrected `result` being considered, to show how the Pool's Standings would change
+ * (round-robin spec §4.5).
+ */
+export const correctionPreviewInput = z.object({ tournamentId: id, matchId: id, result: correctedResult.optional() });
+export type CorrectionPreviewInput = z.input<typeof correctionPreviewInput>;
 
 /** Correct result (spec §4.4). */
 export const correctResultInput = z.object({
@@ -136,6 +140,12 @@ export interface MatchQueueRow {
   firstTo: number;
   participantA: MatchQueueParticipant;
   participantB: MatchQueueParticipant;
+  /**
+   * A Ready round robin Match: which of its Participants (ids) are playing another Match that's In
+   * Progress, shown as "[Entry Name] is playing". The Match can still be called or reported (round
+   * robin spec §4.2). Empty for any other Match.
+   */
+  busyParticipantIds: string[];
 }
 
 /** The Bracket snapshot (UI spec §6.9): a read of a whole Tournament's Bracket, so it takes no version. */

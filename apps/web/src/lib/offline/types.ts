@@ -1,4 +1,4 @@
-import type { MatchPosition, RunningTournament } from "@tournamentarc/bracket-engine";
+import type { MatchPosition, RoundRobinStage, RunningTournament } from "@tournamentarc/bracket-engine";
 import type { LiveMatch } from "@tournamentarc/shared";
 import type { LocalRejectionReason, OperationFailure } from "@/lib/operations/result";
 
@@ -13,9 +13,18 @@ import type { LocalRejectionReason, OperationFailure } from "@/lib/operations/re
  */
 export interface BracketSnapshot {
   tournamentId: string;
-  /** Layout, Grand Finals Reset setting and DQs from the Tournament, in the engine's terms (Seeds). */
-  running: RunningTournament;
-  /** Every stored Match, in Bracket order (side, round, position). */
+  /**
+   * Layout, Grand Finals Reset setting and DQs from the Tournament, in the engine's terms (Seeds).
+   * `null` while the first Stage is a round robin Stage (`roundRobin`): its Matches never chain, so
+   * there's no Bracket to lay out (round-robin spec §4.6).
+   */
+  running: RunningTournament | null;
+  /**
+   * The round robin Stage (Stage 1) when it is one: Pools by Seed, First To, Tie-breakers and the
+   * Participants DQ'd from the Tournament. Pool 1 is `stages[0].poolIds[0]`.
+   */
+  roundRobin: { stage: RoundRobinStage } | null;
+  /** Every stored Match, in Bracket order (side, round, position); round robin Matches by Round, then position. */
   matches: LiveMatch[];
   /** Participant id → stored Seed, for every seeded Participant. The engine names Participants by Seed. */
   seeds: Record<string, number>;
@@ -49,6 +58,12 @@ export interface SnapshotPool {
 /** Key into `BracketSnapshot.roundNames`: the stored side and Round number. */
 export const snapshotRoundKey = (side: LiveMatch["side"], round: number): string => `${side}:${round}`;
 
+/**
+ * A Match's identity in the Tournament: its place in the Bracket, or for a round robin Match its
+ * Pool (by id, as the browser has it), Round and position.
+ */
+export type QueuedPosition = MatchPosition | { side: "roundRobin"; poolId: string; round: number; position: number };
+
 /** A result as an Organizer reports it, in database terms (Participant ids). */
 export type QueuedResult =
   { outcome: "PLAYED"; scoreA: number; scoreB: number } | { outcome: "DQ"; dqParticipantId: string };
@@ -70,7 +85,7 @@ export interface QueuedReport {
   /** Entry order; the queue is sent in this order. Strictly increasing. */
   seq: number;
   matchId: string;
-  position: MatchPosition;
+  position: QueuedPosition;
   /** The Match's two Participants when the report was entered. Sent only if the server still has them. */
   participantAId: string;
   participantBId: string;
