@@ -9,14 +9,22 @@ import { LiveContext } from "./live-context";
 /** No Match flashes on the Event page: its cards only say where each Tournament is. */
 const noFlashing: ReadonlySet<string> = new Set();
 
+/** An update waits a random time between these two before the page is read again. */
+const minRefreshDelayMs = 1_000;
+const maxRefreshDelayMs = 5_000;
+const refreshDelay = () => minRefreshDelayMs + Math.random() * (maxRefreshDelayMs - minRefreshDelayMs);
+
 /**
  * Makes the Event page live (events spec §6.2): joins the room of each of the Event's Tournaments on
  * one socket, and when any of them says something changed, reads the page again with
  * `router.refresh()`. Like a Tournament page (see LiveTournament) it never patches itself from an
  * event: cards, top 8s and the Players list are all derived on the server, so an event only says the
- * page is stale. Refreshes run one at a time, with one more queued when events arrive meanwhile, so a
- * burst (a Stage starting, a correction) costs two reads at most. The refetch needs no sign-in: the
- * rooms and the Event page are public.
+ * page is stale. The refetch needs no sign-in: the rooms and the Event page are public.
+ *
+ * Every read is a full server render, and many phones watch this page while several brackets report,
+ * so a read waits a random few seconds: viewers don't all ask at the same moment, and every event
+ * that arrives during the wait is covered by the same read. Reads run one at a time. A rejoin after a
+ * reconnect waits too, so a restarted realtime service doesn't bring every viewer back at once.
  *
  * `tournamentIds` are the Tournaments the page shows (Published ones, or, for staff of an Unpublished
  * Event, their own). With none there's nothing to watch and nothing connects.
@@ -36,32 +44,42 @@ export function LiveEvent({
 
   const [refreshing, startRefresh] = useTransition();
   const running = useRef(false);
-  const queued = useRef(false);
-  const refresh = useCallback(() => {
-    if (running.current) {
-      queued.current = true;
-      return;
-    }
-    running.current = true;
-    startRefresh(() => router.refresh());
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const scheduleRefresh = useCallback(() => {
+    // A read is already waiting, and it will cover this too.
+    if (timer.current !== undefined) return;
+    const fire = () => {
+      // Wait again while the last read is still rendering, or while offline: Next treats a failed
+      // refetch as a page load, which would leave the viewer on the browser's error page.
+      if (running.current || !navigator.onLine) {
+        timer.current = setTimeout(fire, refreshDelay());
+        return;
+      }
+      timer.current = undefined;
+      running.current = true;
+      startRefresh(() => router.refresh());
+    };
+    timer.current = setTimeout(fire, refreshDelay());
   }, [router]);
-  // After every commit that isn't mid-refresh: that refresh is done, so run the queued one.
+  // After every commit that isn't mid-refresh: that refresh is done.
   useEffect(() => {
-    if (refreshing) return;
-    running.current = false;
-    if (queued.current) {
-      queued.current = false;
-      refresh();
-    }
+    if (!refreshing) running.current = false;
   });
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    },
+    [],
+  );
 
   const state = useLiveTournament({
     tournamentId: tournamentIds,
     enabled,
-    // Every event type means something the page shows may have changed: a Match called or reported,
-    // a Stage started, a Tournament completed or reopened, a Participant DQ'd.
-    onEvent: refresh,
-    onResync: refresh,
+    // No event type is left out: each one either changes something the page shows or arrives in the
+    // same burst as one that does, so the wait above already covers it.
+    onEvent: scheduleRefresh,
+    onResync: scheduleRefresh,
     createSocket,
   });
 

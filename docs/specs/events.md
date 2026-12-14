@@ -169,7 +169,7 @@ From top to bottom:
 3. **Players:** one row per Registration, with the Tournaments they entered. Only **Entry Names** are shown, never the Player's own name (for a self-registered Player that's their Discord display name): the row is labelled with the Entry Name of their first Tournament, and an entry under a different Entry Name says so. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
 4. **Register:** while the Event's registration is open ([registration spec](registration.md) §4.2).
 
-It updates live from its Tournaments' live updates.
+It updates live from its Tournaments' live updates, a few seconds behind: each viewer waits a random moment before reading it again, so they don't all reload it at once.
 
 ### 6.3 The Event dashboard
 
