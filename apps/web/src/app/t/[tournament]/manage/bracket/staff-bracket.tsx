@@ -43,7 +43,8 @@ export function StaffBracket({
   }
   const bracket = page.bracket;
   return (
-    <div className="flex flex-col gap-8">
+    // `data-staff-bracket` widens the staff area (manage/layout.tsx).
+    <div data-staff-bracket className="flex flex-col gap-8">
       <LiveIndicator className="self-start" />
       <StageBoundaryNotice />
       {page.stages.map((stage) => (
