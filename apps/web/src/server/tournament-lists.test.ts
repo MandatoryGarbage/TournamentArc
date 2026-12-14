@@ -7,6 +7,7 @@ import {
   enterParticipants,
   playStage,
   setTournamentStatus,
+  setUpEvent,
   setUpStartedStage,
   setUpTournament,
 } from "./testing/fixtures";
@@ -14,6 +15,7 @@ import { homeList, myTournaments, RECENT_DAYS } from "./tournament-lists";
 import { publishTournament } from "./tournaments";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY = DAY_MS;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
 /** Other test files write Tournaments to the same database, so look only at these ones. */
@@ -115,6 +117,17 @@ describe("homeList", () => {
       return setup;
     }
 
+    /** A Published Event whose Published Draft Tournaments start at each of `starts`. */
+    async function eventWith(starts: Date[]) {
+      const { event, admin } = await setUpEvent();
+      await db.event.update({ where: { id: event.id }, data: { published: true } });
+      for (const startsAt of starts) {
+        const { tournament } = await setUpTournament({ eventId: event.id });
+        await db.tournament.update({ where: { id: tournament.id }, data: { published: true, startsAt } });
+      }
+      return { eventId: event.id, adminId: admin.id };
+    }
+
     it("sort first, soonest first, with the start on their card", async () => {
       const later = await scheduled(at(10));
       const soonestAt = at(2);
@@ -143,26 +156,73 @@ describe("homeList", () => {
       expect(await homeIds(ids)).toEqual(ids);
     });
 
-    it("sort by their start once it's passed, until they start, and lose the start once they have", async () => {
-      const overdue = await scheduled(at(-1));
+    it("stop being upcoming once their start has passed, and then sort by it among the rest", async () => {
       const upcoming = await scheduled(at(1));
-      expect(await homeIds([upcoming.tournament.id, overdue.tournament.id])).toEqual([
-        overdue.tournament.id,
-        upcoming.tournament.id,
-      ]);
+      const newUndated = await publishedDraft();
+      const startedYesterday = await publishedStarted(daysAgo(1));
+      const overdueTwoDays = await scheduled(daysAgo(2), { createdAt: daysAgo(40) });
+      const undatedOld = await publishedDraft(daysAgo(3));
+      const overdueFourDays = await scheduled(daysAgo(4));
 
-      // Started: it sorts by when it started now, and its card no longer shows the scheduled time.
+      // Upcoming first; the rest newest first, the overdue ones by their start, not by creation.
+      const ids = [upcoming, newUndated, startedYesterday, overdueTwoDays, undatedOld, overdueFourDays].map(
+        (s) => s.tournament.id,
+      );
+      expect(await homeIds(ids)).toEqual(ids);
+    });
+
+    it("are upcoming only while the start is ahead of `now`", async () => {
+      const soon = await scheduled(at(1));
+      const later = await scheduled(at(5));
+      const ids = [soon, later].map((s) => s.tournament.id);
+      expect(await homeIds(ids)).toEqual(ids);
+      // Four days on, `soon` has passed and `later` hasn't: it comes first.
+      expect(await homeIds(ids, at(4))).toEqual([later.tournament.id, soon.tournament.id]);
+    });
+
+    it("lose the start once they've started", async () => {
+      const overdue = await scheduled(at(-1));
+      await db.stage.deleteMany({ where: { tournamentId: overdue.tournament.id } });
+      await createStages(overdue.tournament.id, [
+        { name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 },
+      ]);
       await db.stage.updateMany({
         where: { tournamentId: overdue.tournament.id },
         data: { status: "STARTED", startedAt: daysAgo(0) },
       });
-      await db.tournament.update({ where: { id: overdue.tournament.id }, data: { status: "STARTED" } });
+      await setTournamentStatus(overdue.tournament.id, "STARTED");
       const card = homeTournaments(await homeList(db)).find((t) => t.tournamentId === overdue.tournament.id);
       expect(card?.schedule).toBeNull();
-      expect(await homeIds([upcoming.tournament.id, overdue.tournament.id])).toEqual([
-        upcoming.tournament.id,
-        overdue.tournament.id,
-      ]);
+    });
+
+    it(`leave Home ${RECENT_DAYS} days after their start if still Drafts, but stay in My Tournaments`, async () => {
+      const yesterday = await scheduled(daysAgo(1));
+      const fifteen = await scheduled(daysAgo(RECENT_DAYS + 1));
+      const undated = await publishedDraft(daysAgo(100));
+      const ids = [yesterday, fifteen, undated].map((s) => s.tournament.id);
+
+      expect(await homeIds(ids)).toEqual([yesterday.tournament.id, undated.tournament.id]);
+      // Just inside the window, and a day later.
+      expect(await homeIds(ids, new Date(Date.now() - 2 * DAY_MS))).toContain(fifteen.tournament.id);
+
+      const mine = (await myTournaments(db, fifteen.admin.id)).flatMap((e) =>
+        e.kind === "tournament" ? [e.tournamentId] : [],
+      );
+      expect(mine).toEqual([fifteen.tournament.id]);
+    });
+
+    it("leave Home with their Event when they're all it has, and keep a stale Draft inside a live Event", async () => {
+      const stale = await eventWith([daysAgo(RECENT_DAYS + 1)]);
+      const mixed = await eventWith([daysAgo(RECENT_DAYS + 1), at(3)]);
+
+      const events = (await homeList(db)).flatMap((e) => (e.kind === "event" ? [e] : []));
+      expect(events.some((e) => e.eventId === stale.eventId)).toBe(false);
+      const shown = events.find((e) => e.eventId === mixed.eventId);
+      expect(shown?.tournaments).toHaveLength(2);
+
+      // Still in My Tournaments.
+      const mine = await myTournaments(db, stale.adminId);
+      expect(mine.some((e) => e.kind === "event" && e.eventId === stale.eventId)).toBe(true);
     });
 
     it("ignore an Unpublished Tournament's start, in My Tournaments too", async () => {

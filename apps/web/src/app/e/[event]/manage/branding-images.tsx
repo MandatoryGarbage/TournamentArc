@@ -26,6 +26,8 @@ interface Field {
   /** The size the preview shows. */
   size: string;
   hint: string;
+  /** The longest side of the cropped picture. A PNG at the default 1600 px can pass the 6 MB request limit, and the logo is stored at 384 px at most. */
+  maxOutput?: number;
 }
 
 const FIELDS: Record<"banner" | "logo", Field> = {
@@ -43,6 +45,7 @@ const FIELDS: Record<"banner" | "logo", Field> = {
     label: "Logo",
     noun: "logo",
     aspect: 1,
+    maxOutput: 768,
     key: "logoImageId",
     size: "sm",
     hint: "Square. Shown next to the Event's name, and in link previews when there's no banner.",
@@ -188,6 +191,7 @@ function ImageField({
         open={picked !== null}
         file={picked}
         aspect={field.aspect}
+        maxOutput={field.maxOutput}
         title={`Crop the ${field.noun}`}
         onCancel={() => setPicked(null)}
         onCropped={(blob) => {
