@@ -71,7 +71,7 @@ uploaded it, its bucket keys, sizes and dimensions, when it was created, and whe
   description references for 7 days is marked removed too.
 - A scheduled job deletes the bucket objects of Images marked removed more than 7 days ago. Bucket lifecycle
   rules aren't used, because their deletions can't be undone and they don't know what the database references.
-- A site admin can **Take down** an Image, which marks it removed at once. Taking down or deleting a
+- A site admin can **Take down** an Image from the Take down page (`/admin/take-down`), by pasting its `/img` link, which marks it removed at once. Taking down or deleting a
   Tournament or Event doesn't remove its images at once, and its banner and logo are kept. Its description
   images stop counting as referenced, so the cleanup job removes them like any other unreferenced one.
 - Deleting a User's account (`delete-user`) marks their avatar removed. Images they put in Event and Tournament

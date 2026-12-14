@@ -173,11 +173,11 @@ A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds a
 _Avoid_: Owner, host, TO
 
 **Site admin**:
-A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. A site admin can add a Title and Take down any Tournament or Event, and isn't held to the daily limit on creating them. Being a site admin gives no role in any Tournament.
+A User who runs the site itself, not any one Tournament: the Discord users named in the `SITE_ADMIN_DISCORD_IDS` setting. A site admin can add a Title and Take down any Tournament, Event or Image (from the public pages, or from the Take down page at `/admin/take-down`, where they paste a link), and isn't held to the daily limit on creating them. Being a site admin gives no role in any Tournament.
 _Avoid_: Admin (an Admin runs one Tournament), superuser, moderator
 
 **Take down**:
-A site admin removing a Tournament or Event, in any state, that breaks the site's rules. It works like an Admin deleting a Tournament: treated as not existing everywhere, its staff included, with its slug kept reserved. Taking down an Event takes down its Tournaments too. It's undone only in the database.
+A site admin removing a Tournament, Event or Image, in any state, that breaks the site's rules. They do it from the public Tournament and Event pages or from the Take down page (`/admin/take-down`), where they paste a link or a slug. It works like an Admin deleting a Tournament: treated as not existing everywhere, its staff included, with its slug kept reserved. Taking down an Event takes down its Tournaments too. An Image taken down stops being served at once, and a User whose avatar it was shows their Discord one. It's undone only in the database.
 _Avoid_: Ban, moderate, delete (an Admin deletes their own Tournament)
 
 **Organizer**:
