@@ -8,6 +8,9 @@ import { parseInput, requireStaffRole, type Db } from "./operation";
  * each alphabetically, up to `limit`. Each says whether that Player is already a Participant here,
  * since Add Participant would refuse them.
  *
+ * Players linked to a User are left out: a User's Player is named after their Discord name, which
+ * they may not want listed to every Admin; a User enters a Tournament by registering themselves.
+ *
  * It runs on every keystroke, so unlike the operations it doesn't take the Tournament's lock: it
  * only reads, and a result a moment out of date is fine. Add Participant checks again.
  */
@@ -30,7 +33,7 @@ export async function searchPlayers(
         SELECT 1 FROM "Participant" pa WHERE pa."playerId" = p.id AND pa."tournamentId" = ${tournamentId}
       ) AS "isParticipant"
     FROM "Player" p
-    WHERE p.name ILIKE ${`%${literal}%`}
+    WHERE p."userId" IS NULL AND p.name ILIKE ${`%${literal}%`}
     ORDER BY p.name ILIKE ${`${literal}%`} DESC, lower(p.name), p.name, p.id
     LIMIT ${limit}`;
 }

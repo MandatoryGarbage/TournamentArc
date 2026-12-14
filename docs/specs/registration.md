@@ -17,7 +17,7 @@ Until now, every Participant was added by an Admin typing a name. This spec lets
 | Item                              | Notes                                                                                                                                |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | **Caps and waitlists**            | No limit on how many Participants can register. If caps come later, a waitlist comes with them.                                      |
-| **Claiming a Player**             | A User taking over a Player an Admin typed in earlier, with its history. Until then a duplicate is removed by the Admin.             |
+| **Claiming a Player**             | A User taking over a Player an Admin typed in earlier, with its history. Until then a duplicate is removed by the Admin (#263).      |
 | **Scheduled opening and closing** | Builds on Tournament start times (#75), which exist now. Until it is built, registration and check-in are opened and closed by hand. |
 | **Approval**                      | Registering never waits for an Admin.                                                                                                |
 | **Event-wide check-in**           | Check-in is per Tournament, because an Event's Tournaments start at different times.                                                 |
@@ -28,6 +28,7 @@ Until now, every Participant was added by an Admin typing a name. This spec lets
 
 - Registering needs a signed-in User. Signed-out visitors who press **Register** go through Discord sign-in and come back to the same page.
 - A User has **at most one Player linked to them**. Their first registration creates it, named after their Discord display name, and links it. Later registrations reuse it.
+- **An Admin can't add a User's Player.** Add Participant's search leaves out Players linked to a User, and the server refuses such a Player's id like one that doesn't exist, so a User's Discord name is never listed to Admins. A User enters only by registering. An Admin who adds by hand someone who also has an account creates a separate, Admin-typed Player for them; managing those duplicates is #263.
 - Players an Admin creates by typing a name stay unlinked. If that Player is the same person who later registers, there are two Players. The Admin removes the one they don't want (claiming is deferred, §1).
 - If a User's account is deleted (on request during the beta, ADR-0005), their Player stays, because Brackets can't lose people, but it's unlinked.
 

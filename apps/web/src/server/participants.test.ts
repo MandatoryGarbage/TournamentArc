@@ -6,6 +6,7 @@ import { db } from "./testing/db";
 import { defineStages } from "./stages";
 import {
   createPlayer,
+  createUser,
   createStages,
   enterParticipants,
   setTournamentStatus,
@@ -76,6 +77,21 @@ describe("addParticipant", () => {
         entryName: "X",
       }),
     ).rejects.toThrow(NotFoundError);
+  });
+
+  it("rejects a Player linked to a User like an unknown one", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const user = await createUser();
+    const linked = await db.player.create({ data: { name: "Linked", userId: user.id } });
+
+    await expect(
+      addParticipant(db, admin.id, {
+        tournamentId: tournament.id,
+        player: { playerId: linked.id },
+        entryName: "X",
+      }),
+    ).rejects.toThrow(NotFoundError);
+    expect(await db.participant.count({ where: { tournamentId: tournament.id } })).toBe(0);
   });
 
   it("rejects Organizers and Users who aren't staff", async () => {
