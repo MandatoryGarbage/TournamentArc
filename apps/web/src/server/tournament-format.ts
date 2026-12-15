@@ -57,31 +57,44 @@ export function bracketParticipantCount(
   return before ?? participants;
 }
 
-/**
- * Whether the app can run this sequence of Stages as it stands: an elimination Bracket on its own, round
- * robin on its own, or round robin Pools into one Bracket. Every other sequence can be set up (spec §4)
- * but not started until the hand-overs between its Stages can be run (#301).
- */
-export function isRunnableSequence(stages: readonly StageFormat[]): boolean {
-  if (stages.length === 0) return false;
-  const [first, ...rest] = stages;
-  if (first!.format === "ROUND_ROBIN") {
-    return (
-      rest.length === 0 ||
-      (rest[0]!.format !== "ROUND_ROBIN" && rest.every((s) => s.format === rest[0]!.format))
-    );
-  }
-  return stages.every((s) => s.format === first!.format);
+/** A Bracket of a Tournament as its Stages say (stage-sequences spec §2.1): a run of elimination Stages with one Format. */
+export interface StoredBracket<T> {
+  /** The Stage that starts it: its identity (`Match.bracketId`, `Stage.roundNames`, spec §9). */
+  first: T;
+  /** Its Stages, in play order. */
+  stages: T[];
+  format: EliminationFormat;
+  /** How many Participants enter it: everyone when it starts the Tournament, else the Cut of the Stage before. */
+  entering: number;
 }
 
-/** Why a sequence can't be started yet (see isRunnableSequence). */
-export const SEQUENCE_NOT_RUNNABLE_MESSAGE =
-  "This sequence of Stages can't be started yet: the app can only run elimination on its own, round robin on its own, or round robin Pools into one Bracket.";
+/** Every Bracket of the Tournament, in order, from its Stages in play order. */
+export function bracketsOf<T extends StageFormat & { cut: number | null }>(
+  stages: readonly T[],
+  participants: number,
+): StoredBracket<T>[] {
+  const brackets: StoredBracket<T>[] = [];
+  stages.forEach((stage, i) => {
+    if (stage.format === "ROUND_ROBIN") return;
+    const previous = stages[i - 1];
+    const current = brackets[brackets.length - 1];
+    if (previous && previous.format === stage.format && current) {
+      current.stages.push(stage);
+      return;
+    }
+    brackets.push({
+      first: stage,
+      stages: [stage],
+      format: stage.format as EliminationFormat,
+      entering: previous ? (previous.cut ?? participants) : participants,
+    });
+  });
+  return brackets;
+}
 
 /**
- * The Stage that starts the Tournament's Bracket: its first elimination Stage. A Bracket is identified by
- * it (`Match.bracketId`, `Stage.roundNames`, docs/specs/stage-sequences.md §9). Today a Tournament has at
- * most one Bracket; several come with Stages in any order. `undefined` when it has none.
+ * The Stage that starts the Tournament's first Bracket: its first elimination Stage. A Bracket is identified by
+ * it (`Match.bracketId`, `Stage.roundNames`, docs/specs/stage-sequences.md §9). `undefined` when it has none.
  */
 export function firstBracketStage<T extends StageFormat>(stages: readonly T[]): T | undefined {
   return stages.find((s) => s.format !== "ROUND_ROBIN");

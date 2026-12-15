@@ -81,7 +81,7 @@ export interface FixtureOptions {
   stages?: StageDefinition[];
   reset?: boolean;
   dqFromTournament?: number[];
-  /** Vacant Bracket Seeds among 1..n: nobody holds them, and no Match against one is stored. */
+  /** Vacant Entry Seeds among 1..n: nobody holds them, and no Match against one is stored. */
   vacant?: number[];
 }
 
@@ -343,7 +343,7 @@ export class FakeServer {
         (m) => m && positionKey(m.position) === positionKey(p),
       )!;
     const written: LiveMatch[] = [];
-    // Like `saveProgression`, the server never stores a Match against a vacant Bracket Seed.
+    // Like `saveProgression`, the server never stores a Match against a vacant Entry Seed.
     const real = (p: MatchPosition) => !isVacantMatch(byKey.get(positionKey(p))!, vacant);
     for (const p of progression.created.filter(real)) {
       const m = layoutMatch(p);

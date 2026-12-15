@@ -35,7 +35,7 @@ export function StartStageButton({
         <div role="alertdialog" aria-label={`Confirm start of ${stageName}`} className="flex flex-col gap-2">
           <p className="text-sm">
             {fromPools
-              ? `Starting ${stageName} builds the Bracket from the Qualifiers, by their Bracket Seed, and locks them. This can't be undone.`
+              ? `Starting ${stageName} lays it out from the Qualifiers of the Stage before, by their Entry Seed, and locks them. This can't be undone.`
               : `Starting ${stageName} locks its Participants. This can't be undone.`}
           </p>
           <div className="flex gap-2">

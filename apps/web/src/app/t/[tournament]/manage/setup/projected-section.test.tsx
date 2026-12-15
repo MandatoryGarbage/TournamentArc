@@ -90,7 +90,6 @@ const ready: ReadinessChecklist = {
   hasEnoughParticipants: true,
   stagesValid: true,
   seedsComplete: true,
-  notRunnable: null,
   ready: true,
 };
 const noCheckIn = { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 };

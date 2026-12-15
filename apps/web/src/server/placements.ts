@@ -1,8 +1,8 @@
 import {
-  roundRobinBracketPlacements,
-  tournamentPlacements,
-  tournamentProgress,
-  type MatchState,
+  resolveSequence,
+  sequencePlacements,
+  type SegmentMatches,
+  type SequenceRun,
 } from "@tournamentarc/bracket-engine";
 import type { Placement } from "@tournamentarc/db";
 import type { TournamentFormat } from "@tournamentarc/shared";
@@ -12,7 +12,7 @@ import {
   type PlayerPlacementsInput,
   type TournamentPlacementsInput,
 } from "@tournamentarc/shared";
-import type { LoadedBracket } from "./bracket-state";
+import { withSegmentMatches, type LoadedSequence } from "./sequence-state";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db, type Tx } from "./operation";
 import { tournamentFormat } from "./tournament-format";
@@ -27,36 +27,45 @@ import { tournamentFormat } from "./tournament-format";
  */
 const snapshot = { isolationLevel: "RepeatableRead" } as const;
 
+/** Whether the last Stage of the run is Completed: the Tournament is. */
+export function runComplete(run: SequenceRun): boolean {
+  const last = resolveSequence(run).at(-1);
+  return last?.status === "known" && last.complete;
+}
+
 /**
- * Replaces the Tournament's stored Placements with the engine's, for `matches` (every Match of the
- * Tournament, as they now are). While the Tournament isn't complete it stores none. Running it again
- * on the same Matches gives the same rows, so it's safe to call after any write that might complete
- * the Tournament, or reopen one that was complete (a correction or a DQ undone, spec §4.4–4.5).
+ * Keeps the Tournament's stored Placements in step with its Matches (spec §3.3, stage-sequences §6):
+ * `matches` is one segment's Match states after a write (`segment` is its index). They're stored once
+ * the Tournament completes, deleted when a correction reopens it, and recomputed when a correction
+ * leaves it complete, so this is the one place they're written. Running it again on the same Matches
+ * gives the same rows. While the Tournament isn't complete (before or after) it does nothing.
  *
  * Participants who never played a Match get no Placement, so get no row. Each row keeps whether a
  * DQ decided it, so rankings can leave those out.
  *
  * Call it in the transaction that writes the Matches, after lockTournament.
  */
-export async function storePlacements(
+export async function syncPlacements(
   tx: Tx,
-  bracket: LoadedBracket,
-  matches: readonly MatchState[],
+  sequence: LoadedSequence,
+  segment: number,
+  matches: SegmentMatches,
 ): Promise<Placement[]> {
-  await tx.placement.deleteMany({ where: { participant: { tournamentId: bracket.tournamentId } } });
-  if (!tournamentProgress(bracket.running, matches).completed) return [];
-
-  // With Pools before the Bracket, Qualifiers get theirs from the Bracket and everyone else shares one by
-  // Finish (round-robin spec §5), in Tournament Seeds; otherwise the Bracket's Seeds are the Tournament's.
-  const { pools } = bracket;
-  const placed = pools
-    ? roundRobinBracketPlacements(pools.roundRobin.stage, pools.roundRobin.matches, bracket.running, matches)
-    : tournamentPlacements(bracket.running, matches);
-  const seeds = pools ? pools.roundRobin.seeds : bracket.seeds;
-  const data = placed.flatMap((p) =>
+  const after = withSegmentMatches(sequence.run, segment, matches);
+  const completeAfter = runComplete(after);
+  if (!completeAfter && !runComplete(sequence.run)) return [];
+  await tx.placement.deleteMany({ where: { participant: { tournamentId: sequence.tournamentId } } });
+  if (!completeAfter) return [];
+  const data = sequencePlacements(after).flatMap((p) =>
     p.placement === null
       ? []
-      : [{ participantId: seeds.participantIdOf(p.seed), number: p.placement, byDq: p.byDq }],
+      : [
+          {
+            participantId: sequence.tournamentSeeds.participantIdOf(p.seed),
+            number: p.placement,
+            byDq: p.byDq,
+          },
+        ],
   );
   return tx.placement.createManyAndReturn({ data });
 }

@@ -187,7 +187,7 @@ function Confirmation({
     stage.stageNumber === 1
       ? `It locks the Participants and Seeds, publishes the Tournament${stage.eventName ? ` and its Event, ${stage.eventName}` : ""}, and closes registration and check-in.`
       : stage.fromPools
-        ? "It builds the Bracket from the Qualifiers, by their Bracket Seed, and locks them."
+        ? "It lays it out from the Qualifiers of the Stage before, by their Entry Seed, and locks them."
         : "It locks its Participants.";
 
   return (

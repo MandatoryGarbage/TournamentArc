@@ -75,7 +75,6 @@ const setupWith = (stages: SetupPage["stages"], over: Partial<SetupPage> = {}): 
     hasEnoughParticipants: true,
     stagesValid: true,
     seedsComplete: true,
-    notRunnable: null,
     ready: true,
   },
   ...over,
@@ -267,18 +266,6 @@ describe("StagesEditor", () => {
   it("works in dark mode", () => {
     renderWithTheme(<StagesEditor setup={setupWith(two)} action={saved()} />, { colorScheme: "dark" });
     expect(screen.getByRole("button", { name: "Add Stage after Finals" })).toBeVisible();
-  });
-
-  it("says when a sequence can be set up but not started yet", () => {
-    renderWithTheme(
-      <StagesEditor
-        setup={setupWith(two, {
-          checklist: { ...setupWith(two).checklist, notRunnable: "This sequence can't be started yet." },
-        })}
-        action={saved()}
-      />,
-    );
-    expect(screen.getByRole("note")).toHaveTextContent("This sequence can't be started yet.");
   });
 });
 

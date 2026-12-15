@@ -18,14 +18,7 @@ import {
   type UncallMatchInput,
   type ReportResultInput,
 } from "@tournamentarc/shared";
-import {
-  loadBracket,
-  saveProgression,
-  toMatchState,
-  writeMatch,
-  type LoadedBracket,
-  type SeedMap,
-} from "./bracket-state";
+import { saveProgression, toMatchState, writeMatch, type LoadedBracket, type SeedMap } from "./bracket-state";
 import { NotFoundError, RuleViolationError, StaleMatchVersionError } from "./errors";
 import {
   livePublisher,
@@ -35,13 +28,9 @@ import {
   type LiveUpdatePublisher,
 } from "./live-updates";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
-import { storePlacements } from "./placements";
-import {
-  loadRoundRobin,
-  saveRoundRobin,
-  saveRoundRobinCompletion,
-  type LoadedRoundRobin,
-} from "./round-robin-state";
+import { syncPlacements } from "./placements";
+import { loadBracketOf, loadRoundRobinOf } from "./sequence-state";
+import { saveRoundRobin, saveRoundRobinCompletion, type LoadedRoundRobin } from "./round-robin-state";
 
 // Running Matches (spec §3.2): Call Match, Uncall Match, Report result and DQ in a Match.
 //
@@ -242,7 +231,7 @@ export async function applyReport(
   reported: (seeds: SeedMap) => ReportedResult,
 ): Promise<ReportResultResult> {
   if (row.side === "ROUND_ROBIN") return applyRoundRobinReport(tx, actingUserId, row, reported);
-  const bracket = await loadStartedBracket(tx, row.tournamentId);
+  const bracket = await loadBracketOf(tx, row.tournamentId, row);
   const { position } = toMatchState(row, bracket.seeds);
 
   const progression = engineReportResult(bracket.running, bracket.matches, position, reported(bracket.seeds));
@@ -274,7 +263,7 @@ async function applyRoundRobinReport(
   row: Match,
   reported: (seeds: SeedMap) => ReportedResult,
 ): Promise<ReportResultResult> {
-  const loaded = await loadStartedRoundRobin(tx, row.tournamentId);
+  const loaded = await loadRoundRobinOf(tx, row.tournamentId, row);
   const position = roundRobinPositionOf(loaded, row);
   const progression = reportRoundRobinResult(loaded.stage, loaded.matches, position, reported(loaded.seeds));
   if (progression.status === "rejected") {
@@ -296,13 +285,6 @@ async function applyRoundRobinReport(
   };
 }
 
-/** The round robin Stage of a Tournament that has round robin Matches, so it has started. */
-export async function loadStartedRoundRobin(tx: Tx, tournamentId: string): Promise<LoadedRoundRobin> {
-  const loaded = await loadRoundRobin(tx, tournamentId);
-  if (!loaded) throw new Error(`Tournament ${tournamentId} has round robin Matches but no round robin Stage`);
-  return loaded;
-}
-
 /** A stored round robin Match's identity in the engine: its Pool's number, Round and position. */
 export function roundRobinPositionOf(
   loaded: Pick<LoadedRoundRobin, "poolIds">,
@@ -318,14 +300,6 @@ const matchNotReady = (row: Match) =>
     "MATCH_NOT_READY",
     `Only a Ready or In Progress Match can take a result, and this one is ${statusNames[row.status]}`,
   );
-
-/** The Bracket of a Tournament that has Matches, so Stage 1 has started. */
-export async function loadStartedBracket(tx: Tx, tournamentId: string): Promise<LoadedBracket> {
-  const bracket = await loadBracket(tx, tournamentId);
-  // A Match exists, so Stage 1 has started, which needed the Stages to pass.
-  if (bracket.status !== "ok") throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
-  return bracket;
-}
 
 /**
  * Stores what a report or correction completed. Pool completion is derived, so only Stages and the
@@ -363,7 +337,8 @@ export async function saveCompletion(
     }
   }
 
-  const tournamentCompleted = after.completed && !before.completed;
+  // Only the last Stage's completion completes the Tournament: a Bracket that hands over doesn't.
+  const tournamentCompleted = bracket.last && after.completed && !before.completed;
   if (tournamentCompleted) {
     const { count } = await tx.tournament.updateMany({
       where: { id: bracket.tournamentId, status: "STARTED" },
@@ -372,6 +347,6 @@ export async function saveCompletion(
     if (count === 0)
       throw new Error(`Tournament ${bracket.tournamentId} completed but wasn't stored as Started`);
   }
-  if (before.completed || after.completed) await storePlacements(tx, bracket, matches);
+  await syncPlacements(tx, bracket.sequence, bracket.segment, matches);
   return { completedPoolIds, completedStages, tournamentCompleted };
 }

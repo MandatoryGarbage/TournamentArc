@@ -1,7 +1,9 @@
 import { startStage as engineStartStage, type StageProblem } from "@tournamentarc/bracket-engine";
 import type { BracketSide, Match, Stage } from "@tournamentarc/db";
 import { startStageInput, type StartStageInput } from "@tournamentarc/shared";
-import { loadBracket, poolIdOf, positionKey, saveProgression, toMatchColumns } from "./bracket-state";
+import { poolIdOf, positionKey, saveProgression, toMatchColumns } from "./bracket-state";
+import { syncPlacements } from "./placements";
+import { bracketSegment, loadSequence, roundRobinSegment, segmentIndexOfStage } from "./sequence-state";
 import {
   NotFoundError,
   RuleViolationError,
@@ -16,8 +18,9 @@ import {
 } from "./live-updates";
 import { publishEventOfTournament } from "./event-operation";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
-import { isRunnableSequence, SEQUENCE_NOT_RUNNABLE_MESSAGE } from "./tournament-format";
 import { createRoundRobinMatches, planRoundRobinMatches } from "./start-round-robin";
+import type { LoadedSequence } from "./sequence-state";
+import type { SegmentMatches } from "@tournamentarc/bracket-engine";
 
 export interface StartStageResult {
   stage: Stage;
@@ -36,6 +39,8 @@ const previousStageNotCompleted = (position: number) =>
 /** A Match that would be Ready as soon as a Stage started. */
 export interface ReadyAtStart {
   poolId: string;
+  /** The Bracket it's in (its first Stage), `null` for a round robin Match. */
+  bracketId: string | null;
   side: BracketSide;
   round: number;
   position: number;
@@ -51,6 +56,8 @@ export interface StartPlan {
   ready: ReadyAtStart[];
   /** Creates the Stage's Matches. */
   createMatches(): Promise<Match[]>;
+  /** Set when every Match of the round robin Stage is Completed as it starts: it completes at once. */
+  completes: { sequence: LoadedSequence; segment: number; matches: SegmentMatches } | null;
 }
 
 /**
@@ -74,68 +81,59 @@ export async function planStart(
     if (previous.status !== "COMPLETED") throw previousStageNotCompleted(stage.position);
   }
 
-  // A sequence beyond the shapes the app can run is set up but can't start until #301 runs its hand-overs.
-  const sequence = await tx.stage.findMany({
-    where: { tournamentId },
-    orderBy: { position: "asc" },
-    select: { format: true },
-  });
-  if (!isRunnableSequence(sequence)) {
-    throw new RuleViolationError("SEQUENCE_NOT_RUNNABLE", SEQUENCE_NOT_RUNNABLE_MESSAGE);
-  }
-
   // The layout reruns the Stage checks for the actual Participants.
-  const bracket = await loadBracket(tx, tournamentId);
-  if (bracket.status === "roundRobin") {
-    // Only Stage 1 can be round robin, and every Match of it is created at once.
-    if (stage.position !== 1) throw new Error(`Stage ${stage.position} can't be round robin`);
-    const { data, acceptedWarnings } = await planRoundRobinMatches(
-      tx,
-      tournamentId,
-      stage.id,
-      bracket,
-      acceptWarnings,
-    );
-    return {
-      stage,
-      acceptedWarnings,
-      ready: data.map((m) => ({
-        poolId: m.poolId,
-        side: m.side,
-        round: m.round,
-        position: m.position,
-        participantAId: m.participantAId!,
-        participantBId: m.participantBId!,
-        firstTo: m.firstTo,
-      })),
-      createMatches: () => createRoundRobinMatches(tx, stage.id, data),
-    };
-  }
-
+  const seq = await loadSequence(tx, tournamentId);
   let acceptedWarnings: StageProblem[] = [];
   if (stage.position === 1) {
     // Only Stage 1 needs Seeds and the checks; later Stages start from what Stage 1 locked.
-    const unseeded = bracket.participants.filter((p) => !p.seeded);
+    const unseeded = seq.participants.filter((p) => !p.seeded);
     if (unseeded.length > 0) {
       throw new RuleViolationError(
         "PARTICIPANTS_UNSEEDED",
         `Every Participant needs a Seed before the first Stage starts: ${unseeded.map((p) => p.entryName).join(", ")} ${unseeded.length === 1 ? "has" : "have"} none`,
       );
     }
-    if (bracket.status === "blocked") throw new StagesBlockedError(bracket.blocked, bracket.warnings);
-    if (bracket.warnings.length > 0 && !acceptWarnings) {
-      throw new StageWarningsNotAcceptedError(bracket.warnings);
-    }
-    acceptedWarnings = bracket.warnings;
+    if (seq.status === "blocked") throw new StagesBlockedError(seq.blocked, seq.warnings);
+    if (seq.warnings.length > 0 && !acceptWarnings) throw new StageWarningsNotAcceptedError(seq.warnings);
+    acceptedWarnings = seq.warnings;
   }
   // Stage definitions and Participants are locked once Stage 1 starts, so they still pass.
-  if (bracket.status === "blocked") throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
+  if (seq.status === "blocked") throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
 
-  // With Pools before the Bracket, its first Stage is the Tournament's second.
+  const index = segmentIndexOfStage(seq, stage.position);
+  const segment = seq.resolved[index]!;
+  // The Stage before is Completed, so who is in this one is known.
+  if (segment.status !== "known") throw previousStageNotCompleted(stage.position);
+
+  if (segment.layout.kind === "roundRobin") {
+    // Every Match of every Pool is created at once. Entry Seeds from the Stage before are worked out here.
+    const loaded = roundRobinSegment(seq, index);
+    const { data, complete, states } = planRoundRobinMatches(loaded);
+    return {
+      stage,
+      acceptedWarnings,
+      ready: data
+        .filter((m) => m.status === "READY")
+        .map((m) => ({
+          poolId: m.poolId,
+          bracketId: null,
+          side: m.side as BracketSide,
+          round: m.round,
+          position: m.position,
+          participantAId: m.participantAId!,
+          participantBId: m.participantBId!,
+          firstTo: m.firstTo,
+        })),
+      createMatches: () => createRoundRobinMatches(tx, stage.id, data),
+      completes: complete ? { sequence: seq, segment: index, matches: states } : null,
+    };
+  }
+
+  const bracket = bracketSegment(seq, index);
   const progression = engineStartStage(
     bracket.running,
     bracket.matches,
-    stage.position - bracket.stageOffset,
+    segment.layout.stages.indexOf(stage.position) + 1,
   );
   if (progression.status === "rejected") {
     // The stored Stage statuses agreed, so the stored Matches disagree with them.
@@ -146,13 +144,14 @@ export async function planStart(
   return {
     stage,
     acceptedWarnings,
-    // A Match against a vacant Bracket Seed completes at once, so it's never Ready.
+    // A Match against a vacant Entry Seed completes at once, so it's never Ready.
     ready: progression.matches
       .filter((m) => m.status === "ready" && created.has(positionKey(m.position)))
       .map((m) => {
         const columns = toMatchColumns(m, bracket.seeds);
         return {
           poolId: poolIdOf(bracket, m.position),
+          bracketId: bracket.bracketId,
           side: columns.side,
           round: columns.round,
           position: columns.position,
@@ -162,6 +161,7 @@ export async function planStart(
         };
       }),
     createMatches: () => saveProgression(tx, bracket, progression),
+    completes: null,
   };
 }
 
@@ -175,8 +175,20 @@ export async function applyStart(tx: Tx, actingUserId: string, plan: StartPlan):
   const matches = await plan.createMatches();
   const started = await tx.stage.update({
     where: { id: stage.id },
-    data: { status: "STARTED", startedAt: new Date(), startedById: actingUserId },
+    data: {
+      status: plan.completes ? "COMPLETED" : "STARTED",
+      startedAt: new Date(),
+      startedById: actingUserId,
+    },
   });
+  if (plan.completes) {
+    // Only the last Stage can take the Tournament with it.
+    const { sequence, segment } = plan.completes;
+    if (segment === sequence.layout.segments.length - 1) {
+      await tx.tournament.update({ where: { id: tournamentId }, data: { status: "COMPLETED" } });
+    }
+    await syncPlacements(tx, sequence, segment, plan.completes.matches);
+  }
   if (stage.position === 1) {
     // Starting the Tournament publishes it (ui-core spec §5.3). It also
     // closes registration for good: the Participants are locked now (registration spec §3.1).
@@ -203,11 +215,13 @@ export async function applyStart(tx: Tx, actingUserId: string, plan: StartPlan):
  * It also publishes the Tournament (an Admin can Unpublish it again, which pauses its results), and ends check-in (registration
  * spec §6.1). Participants who haven't checked in never block the start: the setup page's `checkIn` warns.
  *
- * Stage 1 may be a round robin Stage (round-robin spec §4.1): then every Match of every Pool is created, all
- * Ready, and checked the same way by the round robin checks (start-round-robin.ts). The Stage after it, the
- * Bracket's first, starts once every Pool is Completed, and builds the Bracket from the Qualifiers by their
- * Bracket Seeds (spec §2.6): see loadBracket. A Qualifier's Match against a vacant Bracket Seed (a Participant
- * DQ'd from the Tournament in a qualifying place) is a Bye: it's never created.
+ * A Stage can be round robin or elimination, in any order (stage-sequences spec §5). A round robin Stage creates
+ * every Match of every Pool, all Ready (start-round-robin.ts). A Stage that follows a hand-over works out
+ * the Entry Seeds from the Stage before, which is Completed, and is laid out from them: a Bracket's first
+ * Stage with the usual Seed order and Byes, or round robin Pools by snaking. A vacant Entry Seed (a
+ * Participant DQ'd from the Tournament who would have qualified) is a Bye in a Bracket, and left out of a
+ * Pool. A Participant DQ'd from the Tournament who still enters loses by DQ at once. A Stage inside a
+ * Bracket starts as before: see sequence-state.ts.
  *
  * After commit, publishes `stage.started` and a `match.updated` for each of its Matches.
  *

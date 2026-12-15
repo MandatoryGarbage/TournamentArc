@@ -25,7 +25,6 @@ import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
 import {
   bracketParticipantCount,
   bracketRoundNames,
-  SEQUENCE_NOT_RUNNABLE_MESSAGE,
   tournamentFormatChain,
   type EliminationFormat,
 } from "./tournament-format";
@@ -96,11 +95,6 @@ export interface ReadinessChecklist {
   stagesValid: boolean;
   /** Every Participant has a Seed, and there's at least one. */
   seedsComplete: boolean;
-  /**
-   * Why the Stages can't be started yet although they're valid: the app can't run hand-overs beyond round robin
-   * into one Bracket yet (#301). `null` when it can.
-   */
-  notRunnable: string | null;
   /** Everything blocking is clear: Start Stage 1 may be offered. Warnings don't count. */
   ready: boolean;
 }
@@ -317,8 +311,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         hasEnoughParticipants,
         stagesValid,
         seedsComplete,
-        notRunnable: stored.runnable ? null : SEQUENCE_NOT_RUNNABLE_MESSAGE,
-        ready: hasEnoughParticipants && stagesValid && seedsComplete && stored.runnable,
+        ready: hasEnoughParticipants && stagesValid && seedsComplete,
       },
     };
   });

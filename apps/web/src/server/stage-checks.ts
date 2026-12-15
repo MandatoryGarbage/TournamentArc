@@ -10,15 +10,10 @@ import {
   type StageProblem,
   type TournamentInput,
 } from "@tournamentarc/bracket-engine";
-import { inSequence, type StageStatus } from "@tournamentarc/db";
+import { inSequence, type Stage, type StageStatus } from "@tournamentarc/db";
 import { StagesBlockedError } from "./errors";
 import type { Tx } from "./operation";
-import {
-  bracketFormat,
-  isRunnableSequence,
-  toEngineTieBreakers,
-  type EliminationFormat,
-} from "./tournament-format";
+import { bracketFormat, toEngineTieBreakers, type EliminationFormat } from "./tournament-format";
 
 // The bridge between stored Stages and the bracket engine's checks and layout (spec §4.1).
 
@@ -47,11 +42,6 @@ export type AnyStageDefinition = RoundRobinStageDefinition | EliminationStageDef
 export interface StoredStages {
   /** The first Bracket's Format, read from the Stages. `null` when round robin only. */
   format: EliminationFormat | null;
-  /**
-   * Whether the app can run the Stages as they are (isRunnableSequence). When not, `input.stages` is empty and
-   * `bracketInput` is `null`: they can be set up and checked, not laid out or started yet (#301).
-   */
-  runnable: boolean;
   /** Whether Stage 1 is a round robin Stage (spec §2.1). Then `input.stages` are the Bracket Stages only. */
   roundRobin: boolean;
   /**
@@ -61,23 +51,25 @@ export interface StoredStages {
    */
   definitions: AnyStageDefinition[];
   /**
-   * What the engine needs, apart from the Format, for an elimination Tournament. `stages` is empty when
-   * none are defined. In a round robin one it holds only the Bracket Stages after Stage 1, which can't
-   * be laid out without the round robin Stage's Qualifiers: see `roundRobin` and `definitions`.
+   * What the engine needs, apart from the Format, for an elimination Tournament of the earlier shapes
+   * (one Bracket, optionally after one round robin Stage); `stages` is empty for any other sequence and
+   * when none are defined. Use `definitions` and `checkStored` for any sequence.
    */
   input: Omit<TournamentInput, "format">;
   /** Every Participant, top Seed first. Their Seeds are the ones in `input.seeds`. */
   participants: SeededParticipant[];
   /**
-   * Pools before a Bracket only: what lays the Bracket out (spec §9), with the Cut as the number of
-   * Participants and Bracket Seeds 1…Cut as the Seeds. `null` otherwise, or while the Cut isn't at least 2.
-   */
-  bracketInput: Omit<TournamentInput, "format"> | null;
-  /**
    * The stored Stages in play order (every one, the round robin Stage included), each with its status,
    * when it started and its Pool ids in order.
    */
-  stages: { id: string; name: string; status: StageStatus; startedAt: Date | null; poolIds: string[] }[];
+  stages: {
+    id: string;
+    name: string;
+    status: StageStatus;
+    startedAt: Date | null;
+    poolIds: string[];
+    row: Stage;
+  }[];
 }
 
 /**
@@ -111,8 +103,11 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
 
   const format = bracketFormat(stages);
   const roundRobin = stages[0]?.format === "ROUND_ROBIN";
-  const runnable = isRunnableSequence(stages);
-  const eliminationStages = !runnable ? [] : roundRobin ? stages.slice(1) : stages;
+  // The earlier shapes: elimination Stages of one Format, after at most one round robin Stage.
+  const afterRoundRobin = roundRobin ? stages.slice(1) : stages;
+  const oneBracket =
+    afterRoundRobin.length > 0 && afterRoundRobin.every((s) => s.format === afterRoundRobin[0]!.format);
+  const eliminationStages = oneBracket && afterRoundRobin[0]!.format !== "ROUND_ROBIN" ? afterRoundRobin : [];
   const definitions: AnyStageDefinition[] = stages.map((s): AnyStageDefinition => {
     if (s.format === "ROUND_ROBIN") {
       return {
@@ -146,7 +141,6 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
   return {
     format,
     roundRobin,
-    runnable,
     definitions,
     input: {
       seeds: all.map((p) => p.seed),
@@ -157,19 +151,6 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
         firstToOverrides: s.firstToOverrides,
       })),
     },
-    // With Pools before it, the Bracket holds the Qualifiers: the Cut, as Bracket Seeds 1…Cut (spec §9).
-    bracketInput:
-      runnable && roundRobin && format && stages[0]!.cut !== null && stages[0]!.cut >= 2
-        ? {
-            seeds: Array.from({ length: stages[0]!.cut }, (_, i) => i + 1),
-            stages: eliminationStages.map((s) => ({
-              cut: s.cut,
-              pools: s.poolCount,
-              firstTo: s.defaultFirstTo,
-              firstToOverrides: s.firstToOverrides,
-            })),
-          }
-        : null,
     participants: all,
     stages: stages.map((s) => ({
       id: s.id,
@@ -177,6 +158,7 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
       status: s.status,
       startedAt: s.startedAt,
       poolIds: s.pools.map((p) => p.id),
+      row: s,
     })),
   };
 }

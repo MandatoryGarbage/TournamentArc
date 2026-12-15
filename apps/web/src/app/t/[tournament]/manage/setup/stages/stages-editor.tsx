@@ -128,11 +128,6 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
         Problems that depend on the number of Participants don&apos;t stop you saving, but they have to be
         fixed before Stage 1 starts.
       </p>
-      {setup.checklist.notRunnable && (
-        <p className="text-sm text-amber-700 dark:text-amber-400" role="note">
-          {setup.checklist.notRunnable}
-        </p>
-      )}
 
       <ProblemMessages list={problems.general} />
 

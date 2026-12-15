@@ -56,6 +56,8 @@ export interface CorrectionPreviewView {
   blockedBy: CorrectionPreviewMatch[];
   /** A round robin Match: the Pool's Standings before and after the corrected result. `null` otherwise, or when none was asked about. */
   standings: StandingsChangeView | null;
+  /** The reason the corrected result is refused across a hand-over, or `null`: the next Stage has started and it would change who qualifies or an Entry Seed. */
+  handOver: string | null;
 }
 
 /** Organizer (or Admin), read-only: correctionPreview, with names and results in words. */
@@ -65,7 +67,7 @@ export async function correctionPreviewView(
   input: CorrectionPreviewInput,
 ): Promise<CorrectionPreviewView> {
   const { tournamentId } = parseInput(correctionPreviewInput, input);
-  const { match, clears, blockedBy, roundRobin } = await correctionPreview(db, actingUserId, input);
+  const { match, clears, blockedBy, roundRobin, handOver } = await correctionPreview(db, actingUserId, input);
   const rows = [...new Map([...clears, ...blockedBy].map((m) => [m.id, m])).values()];
   const [participants, pools, naming] = await Promise.all([
     db.participant.findMany({ where: { tournamentId }, select: { id: true, entryName: true } }),
@@ -133,5 +135,10 @@ export async function correctionPreviewView(
         blocked: roundRobin.blocked,
       };
     })();
-  return { clears: clears.map(describe), blockedBy: blockedBy.map(describe), standings: standings ?? null };
+  return {
+    clears: clears.map(describe),
+    blockedBy: blockedBy.map(describe),
+    standings: standings ?? null,
+    handOver,
+  };
 }

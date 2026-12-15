@@ -1,7 +1,8 @@
 import type { MatchSource, MatchState } from "@tournamentarc/bracket-engine";
 import type { Match } from "@tournamentarc/db";
 import { describe, expect, it } from "vitest";
-import { loadBracket, seedMap, toMatchColumns, toMatchState } from "./bracket-state";
+import { seedMap, toMatchColumns, toMatchState } from "./bracket-state";
+import { loadBracket } from "./sequence-state";
 import { ForbiddenError, NotFoundError, StagesBlockedError, StageWarningsNotAcceptedError } from "./errors";
 import { addParticipant, editParticipant, removeParticipant } from "./participants";
 import { setSeeds, shuffleSeeds } from "./seeds";

@@ -5,7 +5,8 @@ import { ProvisionalPool } from "@/components/offline/provisional-pool";
 import { StageBoundaryNotice } from "@/components/offline/stage-boundary-notice";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { MatchRoundRobinPool } from "@/components/staff/match-round-robin-pool";
-import { hasRoundRobin, type NextStage } from "@tournamentarc/shared";
+import { type NextStage } from "@tournamentarc/shared";
+import { bracketOf, isProjectedStage, matchesOfBracket, roundRobinOf } from "@/lib/page-segments";
 import { poolName } from "../../pool-grid";
 import { isRoundRobinStage, RoundRobinStageContent } from "../../round-robin-pool-grid";
 import { statusNames } from "../../tournament-view";
@@ -18,6 +19,13 @@ export function canStartStage(page: Pick<TournamentPage, "stages">, stageNumber:
   const stage = page.stages.find((s) => s.number === stageNumber);
   const previous = page.stages.find((s) => s.number === stageNumber - 1);
   return stage?.status === "DRAFT" && previous?.status === "COMPLETED";
+}
+
+/** Whether a Stage starts a segment after the first: its Participants are the Qualifiers of the Stage before (a hand-over). */
+function handsOverInto(page: Pick<TournamentPage, "stages">, stageNumber: number): boolean {
+  const stage = page.stages.find((s) => s.number === stageNumber);
+  const before = page.stages.find((s) => s.number === stageNumber - 1);
+  return stage !== undefined && before !== undefined && stage.segment !== before.segment;
 }
 
 /**
@@ -36,7 +44,7 @@ export function StaffBracket({
   next?: NextStage | null;
   start?: React.ComponentProps<typeof StartStageButton>["action"];
 }) {
-  if (!page.bracket && !hasRoundRobin(page.format)) {
+  if (page.segments.length === 0) {
     return (
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <LiveIndicator className="self-start" />
@@ -47,8 +55,6 @@ export function StaffBracket({
       </div>
     );
   }
-  const bracket = page.bracket;
-  const roundRobin = page.roundRobin;
   const unstartedOf = (stageId: string) =>
     next?.status === "ready" && next.stageId === stageId ? next : undefined;
   return (
@@ -71,8 +77,8 @@ export function StaffBracket({
                 stageId={stage.stageId}
                 stageName={stage.name}
                 action={start}
-                // The Bracket after Pools is built from the Qualifiers when it starts.
-                fromPools={hasRoundRobin(page.format) && stage.number === 2}
+                // A Stage after a hand-over is built from the Qualifiers of the Stage before when it starts.
+                fromPools={handsOverInto(page, stage.number)}
               />
             )}
           </div>
@@ -83,16 +89,18 @@ export function StaffBracket({
                 : `No result can be recorded yet. ${next.reason}`}
             </p>
           )}
-          {isRoundRobinStage(page, stage) && !roundRobin && (
+          {isRoundRobinStage(page, stage) && !roundRobinOf(page, stage) && (
             <RoundRobinStageContent page={page} stage={stage} />
           )}
-          {!isRoundRobinStage(page, stage) && !bracket && (
-            <p className="text-sm text-muted-foreground">The Bracket is laid out once the Pools complete.</p>
+          {!isRoundRobinStage(page, stage) && !bracketOf(page, stage) && (
+            <p className="text-sm text-muted-foreground">
+              The Bracket is laid out once the Stage before completes.
+            </p>
           )}
-          {!isRoundRobinStage(page, stage) && page.bracketProjected && (
+          {isProjectedStage(page, stage) && (
             <p className="text-sm text-muted-foreground" data-testid="bracket-projected">
-              <Badge variant="outline">Projected, may change</Badge> The Qualifiers are known once every Pool
-              is complete. Until then they&apos;re projected from the Standings.
+              <Badge variant="outline">Projected, may change</Badge> Who is in it is known once the Stage
+              before is Completed. Until then it&apos;s projected from its results so far.
             </p>
           )}
           {stage.pools.map((pool) => (
@@ -100,25 +108,25 @@ export function StaffBracket({
               {stage.pools.length > 1 && <h3 className="font-medium">{poolName(pool)}</h3>}
               <ProvisionalPool poolId={pool.poolId} complete={pool.complete} />
               {isRoundRobinStage(page, stage)
-                ? roundRobin && (
+                ? roundRobinOf(page, stage) && (
                     <MatchRoundRobinPool
                       staff
                       unstarted={unstartedOf(stage.stageId)}
                       tournamentId={page.tournamentId}
                       slug={page.slug}
-                      data={roundRobin}
+                      data={roundRobinOf(page, stage)!}
                       pool={pool.number}
                       label={stage.pools.length > 1 ? `${stage.name} ${poolName(pool)}` : stage.name}
                     />
                   )
-                : bracket && (
+                : bracketOf(page, stage) && (
                     <MatchBracket
-                      {...bracket}
+                      {...bracketOf(page, stage)!}
                       staff
                       unstarted={unstartedOf(stage.stageId)}
                       tournamentId={page.tournamentId}
                       slug={page.slug}
-                      pageMatches={page.matches}
+                      pageMatches={matchesOfBracket(page, bracketOf(page, stage)!)}
                       section={pool.section}
                       label={stage.pools.length > 1 ? `${stage.name} ${poolName(pool)}` : stage.name}
                     />

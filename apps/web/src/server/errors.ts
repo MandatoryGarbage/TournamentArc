@@ -139,8 +139,7 @@ export type Rule =
   | "CHECK_IN_OPEN"
   | "TOURNAMENT_NOT_STANDALONE"
   | "TOURNAMENT_NOT_PUBLISHED"
-  | "REGISTRATION_CLOSED"
-  | "SEQUENCE_NOT_RUNNABLE";
+  | "REGISTRATION_CLOSED";
 
 export class RuleViolationError extends OperationError {
   override name = "RuleViolationError";

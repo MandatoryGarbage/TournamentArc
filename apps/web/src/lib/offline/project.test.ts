@@ -444,8 +444,8 @@ describe("dependencies between reports", () => {
   });
 });
 
-describe("a Bracket with a vacant Bracket Seed (round-robin spec decision 19)", () => {
-  // Double Elimination for 8 with Bracket Seeds 5 and 8 vacant. Winners Round 1 is 1 v 8 and 4 v 5,
+describe("a Bracket with a vacant Entry Seed (round-robin spec decision 19)", () => {
+  // Double Elimination for 8 with Entry Seeds 5 and 8 vacant. Winners Round 1 is 1 v 8 and 4 v 5,
   // both Byes, so Losers Round 1 Match 1 is nobody v nobody. 2 v 7 and 3 v 6 are played.
   const vacancies = () => makeSnapshot({ format: "doubleElimination", seeds: 8, vacant: [5, 8] });
 

@@ -1,6 +1,9 @@
+import { legacyPage, type LegacyStage } from "@/test/legacy-page";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { bracketData, layoutFor, oneStage, Played, W } from "@/components/bracket/fixtures";
+import type { BracketData } from "@/components/bracket/types";
+import type { RoundRobinData } from "@/components/round-robin/model";
 import type {
   PagePlacement,
   PagePool,
@@ -40,7 +43,7 @@ function pool(stage: number, number: number, extra: Partial<PagePool> = {}): Pag
   };
 }
 
-function stage(number: number, name: string, pools: PagePool[], extra: Partial<PageStage> = {}): PageStage {
+function stage(number: number, name: string, pools: PagePool[], extra: Partial<PageStage> = {}): LegacyStage {
   return {
     stageId: `stage-${number}`,
     name,
@@ -53,8 +56,16 @@ function stage(number: number, name: string, pools: PagePool[], extra: Partial<P
   };
 }
 
-function page(extra: Partial<TournamentPage>): TournamentPage {
-  return {
+type Legacy = {
+  bracket?: BracketData | null;
+  roundRobin?: RoundRobinData | null;
+  bracketProjected?: boolean;
+};
+
+function page(
+  extra: Omit<Partial<TournamentPage>, "stages"> & Legacy & { stages?: LegacyStage[] },
+): TournamentPage {
+  return legacyPage({
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
@@ -85,12 +96,10 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     })),
     matches: [],
     placements: [],
-    bracket: null,
-    roundRobin: null,
     projected: false,
     blocked: [],
     ...extra,
-  };
+  });
 }
 
 const qualifier = (seed: number, side: "winners" | "losers"): PageQualifier => ({
@@ -433,7 +442,15 @@ describe("TournamentView", () => {
         <TournamentView
           page={{
             ...draft(),
-            bracket: null,
+            segments: [
+              {
+                kind: "bracket",
+                bracketId: "stage-1",
+                stageIds: ["stage-1"],
+                bracket: null,
+                projected: false,
+              },
+            ],
             blocked: [{ code: "tooFewParticipants", message: "Add at least 2 Participants." }] as never,
           }}
         />,

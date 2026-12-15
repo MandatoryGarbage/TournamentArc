@@ -19,7 +19,6 @@ const checklist: ReadinessChecklist = {
   hasEnoughParticipants: true,
   stagesValid: true,
   seedsComplete: true,
-  notRunnable: null,
   ready: true,
 };
 
@@ -67,20 +66,6 @@ describe("ReadinessChecklistView", () => {
       "Seeds complete",
     ]);
     expect(items.every((i) => i.dataset.level === "ok")).toBe(true);
-  });
-
-  it("says when valid Stages can't be started yet, in red", () => {
-    renderWithTheme(
-      <ReadinessChecklistView
-        checklist={{
-          ...checklist,
-          notRunnable: "This sequence of Stages can't be started yet.",
-          ready: false,
-        }}
-      />,
-    );
-    const item = screen.getByText("Can't be started yet: see Stages").closest("li")!;
-    expect(item).toHaveAttribute("data-level", "blocked");
   });
 
   it("shows blocking problems red and warnings amber, with their messages", () => {

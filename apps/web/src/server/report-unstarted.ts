@@ -156,7 +156,12 @@ export async function nextStage(
           stage.position === 1 && tournament.checkInOpen
             ? participants.filter((p) => p.checkedInAt === null).length
             : 0,
-        fromPools: stage.position === 2 && stages[0]!.format === "ROUND_ROBIN",
+        // A Stage after a hand-over starts from the Qualifiers of the Stage before (stage-sequences spec §2.2).
+        fromPools:
+          previous !== undefined &&
+          (previous.format === "ROUND_ROBIN" ||
+            stage.format === "ROUND_ROBIN" ||
+            previous.format !== stage.format),
       };
     },
     { isolationLevel: "RepeatableRead" },

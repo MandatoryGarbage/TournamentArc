@@ -509,7 +509,7 @@ describe("after a Conflict is resolved", () => {
   });
 });
 
-describe("replaying in a Bracket with a vacant Bracket Seed", () => {
+describe("replaying in a Bracket with a vacant Entry Seed", () => {
   it("sends every report, past the Byes, at the versions the server holds", async () => {
     const { server, run } = setup(
       (snapshot) => {

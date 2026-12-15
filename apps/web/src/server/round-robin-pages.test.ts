@@ -1,3 +1,4 @@
+import { bracketAt, roundRobinAt } from "@/lib/page-segments";
 import { describe, expect, it } from "vitest";
 import { callMatch, reportResult } from "./matches";
 import { readCard } from "./og-card";
@@ -57,10 +58,10 @@ describe("the Tournament page read of a round robin Tournament", () => {
   it("in Draft gives the Pool and its schedule from the Seeds, with no Matches", async () => {
     const p = await pool(4, false);
     const page = await tournamentPage(db, null, { slug: p.slug });
-    expect(page.roundRobin).not.toBeNull();
-    expect(page.roundRobin!.matches).toEqual([]);
-    expect(page.roundRobin!.stage.pools).toEqual([[1, 2, 3, 4]]);
-    expect(page.roundRobin!.participants.map((x) => x.entryName)).toEqual([
+    expect(roundRobinAt(page)).not.toBeNull();
+    expect(roundRobinAt(page)!.matches).toEqual([]);
+    expect(roundRobinAt(page)!.stage.pools).toEqual([[1, 2, 3, 4]]);
+    expect(roundRobinAt(page)!.participants.map((x) => x.entryName)).toEqual([
       "Player 1",
       "Player 2",
       "Player 3",
@@ -72,7 +73,7 @@ describe("the Tournament page read of a round robin Tournament", () => {
   it("in Draft with too few Participants explains instead of laying the Pool out", async () => {
     const p = await pool(2, false);
     const page = await tournamentPage(db, null, { slug: p.slug });
-    expect(page.roundRobin).toBeNull();
+    expect(roundRobinAt(page)).toBeNull();
     expect(page.blocked.length).toBeGreaterThan(0);
   });
 
@@ -80,8 +81,8 @@ describe("the Tournament page read of a round robin Tournament", () => {
     const p = await pool(3);
     await p.win(1, 2);
     const page = await tournamentPage(db, null, { slug: p.slug });
-    expect(page.roundRobin!.matches).toHaveLength(3);
-    const done = page.roundRobin!.matches.filter((m) => m.status === "completed");
+    expect(roundRobinAt(page)!.matches).toHaveLength(3);
+    const done = roundRobinAt(page)!.matches.filter((m) => m.status === "completed");
     expect(done).toHaveLength(1);
     expect(done[0]!.matchId).toEqual(expect.any(String));
     expect(page.stages[0]!.pools[0]!.complete).toBe(false);

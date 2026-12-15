@@ -1,3 +1,4 @@
+import { bracketAt, roundRobinAt } from "@/lib/page-segments";
 import { SEEDED_TITLES } from "@tournamentarc/db";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DEMO_SLUG_PREFIX, PLACEHOLDER_ORGANIZER_EMAIL, seedDemo, type DemoSeedResult } from "./demo-seed";
@@ -157,7 +158,7 @@ describe("seedDemo", () => {
     expect(t.participants).toHaveLength(10);
     expect(t.participants.map((p) => p.seed)).toEqual(Array.from({ length: 10 }, (_, i) => i + 1));
     expect(t.projected).toBe(true);
-    expect(t.bracket).not.toBeNull();
+    expect(bracketAt(t)).not.toBeNull();
     expect(t.matches).toEqual([]);
   });
 

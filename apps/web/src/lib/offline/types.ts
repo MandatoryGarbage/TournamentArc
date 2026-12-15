@@ -28,11 +28,11 @@ export interface BracketSnapshot {
   matches: LiveMatch[];
   /**
    * Participant id → the Seed the engine knows them by, for every seeded Participant. The engine names
-   * Participants by Seed. With Pools before the Bracket these are the Qualifiers' Bracket Seeds.
+   * Participants by Seed. With Pools before the Bracket these are the Qualifiers' Entry Seeds.
    */
   seeds: Record<string, number>;
   /**
-   * The vacant Bracket Seeds (round-robin spec §2.5, decision 19): nobody holds them, and they play as
+   * The vacant Entry Seeds (round-robin spec §2.5, decision 19): nobody holds them, and they play as
    * Byes. `matches` has no Match against one, so the browser rebuilds those before running the engine
    * (`withVacantMatches`). Empty for every other Bracket.
    */

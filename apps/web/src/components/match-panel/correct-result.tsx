@@ -31,7 +31,7 @@ interface Pending {
 const BLOCKED =
   "A later Stage has already started, so the winner can't be changed. You can still correct the Score without changing the winner.";
 const BLOCKED_FINISH =
-  "The next Stage has already started, and this correction would change a Finish in the Pool, so it can't be made. A correction that moves nobody is still allowed.";
+  "The next Stage has already started, and this correction would change who qualifies or an Entry Seed, so it can't be made. A correction that changes nothing there is still allowed.";
 
 /**
  * Correct result for a Completed Match (UI spec §6.5), inside the Match panel. The same Score input
@@ -70,6 +70,8 @@ export function CorrectResult({
   const [blocked, setBlocked] = useState<CorrectionPreviewMatch[] | null>(null);
   /** A round robin correction that would change a Finish after the next Stage started: refused. */
   const [blockedFinish, setBlockedFinish] = useState<StandingsChangeView | null>(null);
+  /** A correction that would change who qualifies or an Entry Seed after the next Stage started: refused, with why. */
+  const [blockedHandOver, setBlockedHandOver] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -122,7 +124,7 @@ export function CorrectResult({
     const r = await preview.run({
       tournamentId,
       matchId: match.matchId,
-      ...(roundRobin && corrected ? { result: corrected } : {}),
+      ...(corrected ? { result: corrected } : {}),
     });
     if (!r.ok) {
       setProblem(failureMessage(r.error));
@@ -130,6 +132,7 @@ export function CorrectResult({
     }
     setBlocked(r.value.blockedBy.length > 0 ? r.value.blockedBy : null);
     setBlockedFinish(r.value.standings?.blocked ? r.value.standings : null);
+    setBlockedHandOver(r.value.handOver);
     return r.value;
   }
 
@@ -150,7 +153,7 @@ export function CorrectResult({
       return;
     }
     const found = await lookUp(corrected);
-    if (!found || found.blockedBy.length > 0 || found.standings?.blocked) return;
+    if (!found || found.blockedBy.length > 0 || found.standings?.blocked || found.handOver) return;
     const moves = found.standings?.changesFinish ?? false;
     if (roundRobin && !winnerChanged && !previewFirst && !moves) {
       await correct.run({ ...base, result: corrected });
@@ -230,6 +233,11 @@ export function CorrectResult({
         <div role="note" className="space-y-2 rounded-md border p-3 text-sm">
           <p>{BLOCKED}</p>
           <ClearedMatches matches={blocked} />
+        </div>
+      )}
+      {blockedHandOver && (
+        <div role="note" className="space-y-2 rounded-md border p-3 text-sm">
+          <p>{blockedHandOver}</p>
         </div>
       )}
       {blockedFinish && (
