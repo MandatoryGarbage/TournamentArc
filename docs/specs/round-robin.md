@@ -4,6 +4,7 @@
 - **Date:** 2026-12-13
 - **Vocabulary:** every capitalised term is defined in [`CONTEXT.md`](../../CONTEXT.md).
 - **Builds on:** [Tournament core](tournament-core.md), [UI core](ui-core.md)
+- **Revised by:** [Stage sequences](stage-sequences.md) and [ADR-0008](../decisions/0008-stages-in-any-order.md) (2026-12-15): Stages in any order, an Add Stage button, and "Bracket Seed" generalized to **Entry Seed**. Where they disagree with this spec, they win.
 - **Related:** [ADR-0007 Round robin Pools come before the Bracket](../decisions/0007-round-robin-pools-come-before-the-bracket.md) (revises [ADR-0002](../decisions/0002-pools-are-sections-of-one-bracket.md)), [ADR-0003 Offline reporting](../decisions/0003-offline-reporting-runs-the-bracket-engine-on-the-client.md), issue #258
 
 Round robin adds a third Format. In a round robin Pool every Participant plays every other Participant once, and the Pool's Standings decide who finishes where. It comes in two shapes:
@@ -29,7 +30,7 @@ The open questions from #258, as settled on 2026-12-13:
 | 8   | Placements                                            | Shape 1: the Standings are the Placements. Shape 2: non-Qualifiers with the same Finish share a Placement across Pools. A round robin-only Tournament has exactly one Pool, so at most 8 Participants.                                                    |
 | 9   | DQ from the Tournament mid-Pool                       | Results already played stand. Every Match still to play completes as a DQ loss.                                                                                                                                                                           |
 | 10  | Can a DQ'd Participant qualify                        | No. A Participant DQ'd from the Tournament finishes below everyone in their Pool who wasn't.                                                                                                                                                              |
-| 11  | Which Stages can be round robin                       | Only the first. Stages after it are elimination Stages, which form one Bracket with Cuts and Pools as today.                                                                                                                                              |
+| 11  | Which Stages can be round robin                       | ~~Only the first.~~ Any Stage, since 2026-12-15 ([Stage sequences](stage-sequences.md)). Consecutive elimination Stages still form one Bracket with Cuts and Pools as today.                                                                              |
 | 12  | Corrections                                           | Allowed freely until the next Stage starts. After that, refused if they would change any Finish in the round robin Stage.                                                                                                                                 |
 | 13  | First To                                              | One First To for the whole round robin Stage, with no overrides.                                                                                                                                                                                          |
 | 14  | Projection                                            | As today: unplayed Matches go to the higher Seed. Projected Standings give the projected Qualifiers and their slots in the Bracket.                                                                                                                       |
@@ -241,7 +242,7 @@ The elimination layout, Cuts and Pools in the Bracket stay as they are, called w
 
 ## 10. Out of scope
 
-- Round robin anywhere but Stage 1; round robin Pools after a Bracket; more than one round robin Stage.
+- ~~Round robin anywhere but Stage 1; round robin Pools after a Bracket; more than one round robin Stage.~~ Now in scope: see [Stage sequences](stage-sequences.md).
 - Double round robin (everyone plays everyone twice).
 - Qualifiers starting in the Losers Bracket; different numbers of Qualifiers from different Pools; a total Cut filled across Pools.
 - Organizers ordering ties by hand; other Tie-breakers (such as strength of schedule).
