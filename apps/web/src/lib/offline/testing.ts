@@ -1,5 +1,6 @@
 import {
   DEFAULT_TIE_BREAKERS,
+  isVacantMatch,
   reportResult,
   reportRoundRobinResult,
   roundName,
@@ -7,6 +8,7 @@ import {
   startRoundRobinStage,
   startStage,
   tournamentLayout,
+  withVacantMatches,
   type Format,
   type MatchPosition,
   type MatchState,
@@ -79,20 +81,24 @@ export interface FixtureOptions {
   stages?: StageDefinition[];
   reset?: boolean;
   dqFromTournament?: number[];
+  /** Vacant Bracket Seeds among 1..n: nobody holds them, and no Match against one is stored. */
+  vacant?: number[];
 }
 
 /** A started Stage 1 of a real layout, as the server would store it. Version 1 on every Match. */
 export function makeSnapshot(options: FixtureOptions = {}): BracketSnapshot {
   const { format = "singleElimination", seeds = 8, stages = [stageOf(null)], reset = true } = options;
+  const { vacant = [] } = options;
   const seedList = Array.from({ length: seeds }, (_, i) => i + 1);
   const result = tournamentLayout({ format, seeds: seedList, stages });
   if (result.status !== "ok") throw new Error(result.blocked.map((p) => p.message).join("; "));
   const running: RunningTournament = {
     layout: result.layout,
     reset,
-    dqFromTournament: options.dqFromTournament ?? [],
+    dqFromTournament: [...vacant, ...(options.dqFromTournament ?? [])],
   };
-  const seedRecord = Object.fromEntries(seedList.map((s) => [participantId(s), s]));
+  const people = seedList.filter((s) => !vacant.includes(s));
+  const seedRecord = Object.fromEntries(people.map((s) => [participantId(s), s]));
   const index = seedIndex(seedRecord);
   const started = startStage(running, [], 1);
   if (started.status !== "ok") throw new Error(started.message);
@@ -103,6 +109,7 @@ export function makeSnapshot(options: FixtureOptions = {}): BracketSnapshot {
     return `pool-${m.stage}-${m.pool}`;
   };
   const rows = started.matches
+    .filter((state) => !isVacantMatch(state, new Set(vacant)))
     .map((state, i) => ({ ...newMatch(state, poolIdOf(state.position), index), id: `m${i + 1}`, version: 1 }))
     .sort(bracketOrder);
 
@@ -137,7 +144,8 @@ export function makeSnapshot(options: FixtureOptions = {}): BracketSnapshot {
       status: s.stage === 1 ? ("STARTED" as const) : ("DRAFT" as const),
       poolIds: s.pools.map((p) => `pool-${s.stage}-${p.pool}`),
     })),
-    participants: seedList.map((seed) => ({ id: participantId(seed), entryName: `Player ${seed}`, seed })),
+    vacant,
+    participants: people.map((seed) => ({ id: participantId(seed), entryName: `Player ${seed}`, seed })),
     pools: stageDefs.flatMap((s) =>
       s.pools.map((p) => ({
         id: `pool-${s.stage}-${p.pool}`,
@@ -197,6 +205,7 @@ export function makeRoundRobinSnapshot(
     roundRobin: { stage },
     matches: rows,
     seeds: seedRecord,
+    vacant: [],
     stages: [{ id: "stage-1", number: 1, status: "STARTED", poolIds }],
     participants: seedList.map((seed) => ({ id: participantId(seed), entryName: `Player ${seed}`, seed })),
     pools: poolIds.map((id, i) => ({
@@ -319,7 +328,10 @@ export class FakeServer {
     if (this.snapshot.roundRobin) return this.applyRoundRobin(position, result);
     if (position.side === "roundRobin") throw new Error("A round robin position in a Bracket");
     const running = this.snapshot.running!;
-    const states = [...this.matches.values()].sort(bracketOrder).map((m) => toMatchState(m, this.index));
+    const vacant = new Set(this.snapshot.vacant);
+    const stored = [...this.matches.values()].sort(bracketOrder).map((m) => toMatchState(m, this.index));
+    const started = new Set(this.snapshot.stages.filter((s) => s.status !== "DRAFT").map((s) => s.number));
+    const states = withVacantMatches(running, stored, started, vacant);
     const progression = reportResult(running, states, position, toReportedResult(result, this.index));
     if (progression.status === "rejected") {
       const rule = progression.code === "matchNotReady" ? "MATCH_NOT_READY" : "INVALID_SCORE";
@@ -331,7 +343,9 @@ export class FakeServer {
         (m) => m && positionKey(m.position) === positionKey(p),
       )!;
     const written: LiveMatch[] = [];
-    for (const p of progression.created) {
+    // Like `saveProgression`, the server never stores a Match against a vacant Bracket Seed.
+    const real = (p: MatchPosition) => !isVacantMatch(byKey.get(positionKey(p))!, vacant);
+    for (const p of progression.created.filter(real)) {
       const m = layoutMatch(p);
       const row = {
         ...newMatch(byKey.get(positionKey(p))!, `pool-${m.stage}-${m.pool}`, this.index),
@@ -341,7 +355,7 @@ export class FakeServer {
       this.matches.set(row.id, row);
       written.push(row);
     }
-    for (const p of progression.updated) {
+    for (const p of progression.updated.filter(real)) {
       const row = rowAt([...this.matches.values()], p);
       const next = { ...withState(row, byKey.get(positionKey(p))!, this.index), version: row.version + 1 };
       this.matches.set(row.id, { ...next, reportedAt: next.reportedAt ?? "2026-12-03T10:00:00.000Z" });

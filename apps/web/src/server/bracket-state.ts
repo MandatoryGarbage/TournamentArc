@@ -1,7 +1,8 @@
 import {
-  applyDqFromTournament,
+  isVacantMatch,
   roundRobinBracketSeeding,
   tournamentLayout,
+  withVacantMatches,
   type BracketSeeding,
   type BracketSide as EngineSide,
   type Correction,
@@ -371,24 +372,9 @@ async function loadPoolsBracket(tx: Tx, tournamentId: string, stored: StoredStag
 
   const states = rows.map((row) => toMatchState(row, seeds));
   const bracketStages = stored.stages.slice(1);
-  let matches = states;
-  if (seeding.vacant.length > 0) {
-    const have = new Set(states.map((s) => positionKey(s.position)));
-    const started = new Set(bracketStages.flatMap((s, i) => (s.status === "DRAFT" ? [] : [i + 1])));
-    const missing: MatchState[] = result.layout.matches
-      .filter((m) => started.has(m.stage) && !have.has(positionKey(m.position)))
-      .map((m) => ({
-        position: m.position,
-        participantA: null,
-        participantB: null,
-        status: "pending",
-        firstTo: m.firstTo,
-        result: null,
-      }));
-    const settled = applyDqFromTournament(running, [...states, ...missing]);
-    if (settled.status === "rejected") throw new Error(`The engine refused to settle: ${settled.message}`);
-    matches = settled.matches;
-  }
+  const vacant: ReadonlySet<number> = new Set(seeding.vacant);
+  const started = new Set(bracketStages.flatMap((s, i) => (s.status === "DRAFT" ? [] : [i + 1])));
+  const matches = withVacantMatches(running, states, started, vacant);
 
   return {
     status: "ok",
@@ -402,7 +388,7 @@ async function loadPoolsBracket(tx: Tx, tournamentId: string, stored: StoredStag
     rows: new Map(rows.map((row, i) => [positionKey(states[i]!.position), row])),
     stageOffset: 1,
     pools: { roundRobin, seeding },
-    phantom: new Set(seeding.vacant),
+    phantom: vacant,
   };
 }
 
@@ -459,9 +445,7 @@ export async function saveProgression(
   };
 
   // A Match against a vacant Bracket Seed is a Bye, not a Match: it's never stored.
-  const phantom = (state: MatchState) =>
-    (state.participantA !== null && bracket.phantom.has(state.participantA)) ||
-    (state.participantB !== null && bracket.phantom.has(state.participantB));
+  const phantom = (state: MatchState) => isVacantMatch(state, bracket.phantom);
   const real = progression.created.filter((position) => !phantom(stateAt(position)));
 
   const created: Prisma.MatchCreateManyInput[] = real.map((position) => {

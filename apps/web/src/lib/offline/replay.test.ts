@@ -9,6 +9,7 @@ import {
   GRAND_FINALS_RESET,
   aWins,
   bWins,
+  losersAt,
   makeSnapshot,
   played,
   queueReport,
@@ -505,5 +506,27 @@ describe("after a Conflict is resolved", () => {
     const { server, snapshot, queue } = setup(build);
     const result = await recheckAfterResolve({ snapshot, queue, loadMatch: server.loadMatch });
     expect(result).toEqual({ queue, snapshot, offline: false });
+  });
+});
+
+describe("replaying in a Bracket with a vacant Bracket Seed", () => {
+  it("sends every report, past the Byes, at the versions the server holds", async () => {
+    const { server, run } = setup(
+      (snapshot) => {
+        let q = queueReport(snapshot, [], winnersAt(1, 2), aWins, "w12");
+        // The loser of 4 v 5 has already moved past the Bye into Losers Round 2.
+        q = queueReport(snapshot, q, winnersAt(1, 3), aWins, "w13");
+        q = queueReport(snapshot, q, winnersAt(1, 4), aWins, "w14");
+        q = queueReport(snapshot, q, winnersAt(2, 2), bWins, "w22");
+        return queueReport(snapshot, q, losersAt(2, 1), aWins, "l21");
+      },
+      { format: "doubleElimination", seeds: 8, vacant: [8] },
+    );
+
+    const result = await run();
+
+    expect(result.outcome).toBe("done");
+    expect(result.sent).toEqual(["w12", "w13", "w14", "w22", "l21"]);
+    expect(server.at(losersAt(2, 1)).status).toBe("COMPLETED");
   });
 });

@@ -7,7 +7,7 @@
 import type { ParticipantPlacement } from "./placements";
 import { tournamentPlacements } from "./placements";
 import { projectRemaining, type ProjectedMatch, type Projection } from "./projection";
-import type { MatchState, RunningTournament } from "./progression";
+import { applyDqFromTournament, type MatchState, type RunningTournament } from "./progression";
 import {
   projectRoundRobin,
   roundRobinProgress,
@@ -256,6 +256,51 @@ export function bracketDqFromTournament(stage: RoundRobinStage, seeding: Bracket
     .filter((b): b is number => b !== undefined);
   return [...seeding.vacant, ...qualifiers];
 }
+
+/** Whether a Match is against a vacant Bracket Seed: a Bye, not a Match, so it is never stored, shown or counted. */
+export function isVacantMatch(
+  state: Pick<MatchState, "participantA" | "participantB">,
+  vacant: ReadonlySet<number>,
+): boolean {
+  return (
+    (state.participantA !== null && vacant.has(state.participantA)) ||
+    (state.participantB !== null && vacant.has(state.participantB))
+  );
+}
+
+/**
+ * Every Match state of a Bracket with vacant Bracket Seeds, rebuilt from the stored ones. The Matches
+ * against a vacant Bracket Seed aren't stored, so the Bracket can't run on the stored Matches alone:
+ * every Match of the Stages that have started (by number, in the Bracket) that isn't stored is added
+ * as Pending, after the stored ones, and settled, which completes by DQ the ones a vacant Bracket Seed
+ * is in. `t.dqFromTournament` holds the vacant Bracket Seeds (see `bracketDqFromTournament`). Without
+ * a vacancy the stored Matches are all there is. The server runs this on load, and the browser on the
+ * offline snapshot (ADR-0003).
+ */
+export function withVacantMatches(
+  t: RunningTournament,
+  stored: readonly MatchState[],
+  started: ReadonlySet<number>,
+  vacant: ReadonlySet<number>,
+): MatchState[] {
+  if (vacant.size === 0) return [...stored];
+  const have = new Set(stored.map((m) => matchKey(m.position)));
+  const missing: MatchState[] = t.layout.matches
+    .filter((m) => started.has(m.stage) && !have.has(matchKey(m.position)))
+    .map((m) => ({
+      position: m.position,
+      participantA: null,
+      participantB: null,
+      status: "pending",
+      firstTo: m.firstTo,
+      result: null,
+    }));
+  const settled = applyDqFromTournament(t, [...stored, ...missing]);
+  if (settled.status === "rejected") throw new Error(`The engine refused to settle: ${settled.message}`);
+  return settled.matches;
+}
+
+const matchKey = (p: MatchState["position"]) => `${p.side}:${p.round}:${p.position}`;
 
 /**
  * Placements of a round robin Stage followed by a Bracket (spec §5, shape 2), listed by Placement,

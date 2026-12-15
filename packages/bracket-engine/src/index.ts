@@ -97,10 +97,12 @@ export type {
 export {
   bracketDqFromTournament,
   bracketSeeding,
+  isVacantMatch,
   projectRoundRobinBracket,
   roundRobinBracketPlacements,
   roundRobinBracketSeeding,
   roundRobinQualifiers,
+  withVacantMatches,
 } from "./round-robin-bracket";
 export type {
   BracketSeeding,

@@ -26,8 +26,17 @@ export interface BracketSnapshot {
   roundRobin: { stage: RoundRobinStage } | null;
   /** Every stored Match, in Bracket order (side, round, position); round robin Matches by Round, then position. */
   matches: LiveMatch[];
-  /** Participant id → stored Seed, for every seeded Participant. The engine names Participants by Seed. */
+  /**
+   * Participant id → the Seed the engine knows them by, for every seeded Participant. The engine names
+   * Participants by Seed. With Pools before the Bracket these are the Qualifiers' Bracket Seeds.
+   */
   seeds: Record<string, number>;
+  /**
+   * The vacant Bracket Seeds (round-robin spec §2.5, decision 19): nobody holds them, and they play as
+   * Byes. `matches` has no Match against one, so the browser rebuilds those before running the engine
+   * (`withVacantMatches`). Empty for every other Bracket.
+   */
+  vacant: number[];
   /** Stored Stage status, in play order. A Queued report never crosses a Stage boundary. */
   stages: { id: string; number: number; status: "DRAFT" | "STARTED" | "COMPLETED"; poolIds: string[] }[];
   /**
