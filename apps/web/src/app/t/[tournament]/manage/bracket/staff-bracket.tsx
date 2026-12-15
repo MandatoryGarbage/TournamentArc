@@ -66,6 +66,8 @@ export function StaffBracket({
                 stageId={stage.stageId}
                 stageName={stage.name}
                 action={start}
+                // The Bracket after Pools is built from the Qualifiers when it starts.
+                fromPools={hasRoundRobin(page.format) && stage.number === 2}
               />
             )}
           </div>
@@ -74,6 +76,12 @@ export function StaffBracket({
           )}
           {!isRoundRobinStage(page, stage) && !bracket && (
             <p className="text-sm text-muted-foreground">The Bracket is laid out once the Pools complete.</p>
+          )}
+          {!isRoundRobinStage(page, stage) && page.bracketProjected && (
+            <p className="text-sm text-muted-foreground" data-testid="bracket-projected">
+              <Badge variant="outline">Projected, may change</Badge> The Qualifiers are known once every Pool
+              is complete. Until then they&apos;re projected from the Standings.
+            </p>
           )}
           {stage.pools.map((pool) => (
             <div key={pool.poolId} className="flex flex-col gap-2">

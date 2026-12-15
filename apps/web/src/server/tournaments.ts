@@ -27,7 +27,7 @@ import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./sl
 import { NO_START, startColumns } from "./schedule";
 import { checkFormatChange, runStageChecks } from "./stage-checks";
 import { defaultStages } from "./stages";
-import { tournamentFormat } from "./tournament-format";
+import { bracketParticipantCount, tournamentFormat } from "./tournament-format";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -146,7 +146,7 @@ export async function editTournamentSettings(
       const currentStages = await tx.stage.findMany({
         where: { tournamentId },
         orderBy: { position: "asc" },
-        select: { format: true },
+        select: { format: true, cut: true },
       });
       const format = tournamentFormat(currentStages);
       if (settings.slug !== undefined && settings.slug !== current.slug) {
@@ -191,7 +191,8 @@ export async function editTournamentSettings(
             ? Prisma.DbNull
             : {
                 format: bracket === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
-                size: bracketSize(Math.max(2, participants)),
+                // With Pools before it, the Bracket holds the Qualifiers: the Cut.
+                size: bracketSize(Math.max(2, bracketParticipantCount(currentStages, participants))),
                 names,
               };
       }

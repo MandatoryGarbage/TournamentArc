@@ -1,4 +1,9 @@
-import { tournamentPlacements, tournamentProgress, type MatchState } from "@tournamentarc/bracket-engine";
+import {
+  roundRobinBracketPlacements,
+  tournamentPlacements,
+  tournamentProgress,
+  type MatchState,
+} from "@tournamentarc/bracket-engine";
 import type { Placement } from "@tournamentarc/db";
 import type { TournamentFormat } from "@tournamentarc/shared";
 import {
@@ -41,10 +46,17 @@ export async function storePlacements(
   await tx.placement.deleteMany({ where: { participant: { tournamentId: bracket.tournamentId } } });
   if (!tournamentProgress(bracket.running, matches).completed) return [];
 
-  const data = tournamentPlacements(bracket.running, matches).flatMap((p) =>
+  // With Pools before the Bracket, Qualifiers get theirs from the Bracket and everyone else shares one by
+  // Finish (round-robin spec §5), in Tournament Seeds; otherwise the Bracket's Seeds are the Tournament's.
+  const { pools } = bracket;
+  const placed = pools
+    ? roundRobinBracketPlacements(pools.roundRobin.stage, pools.roundRobin.matches, bracket.running, matches)
+    : tournamentPlacements(bracket.running, matches);
+  const seeds = pools ? pools.roundRobin.seeds : bracket.seeds;
+  const data = placed.flatMap((p) =>
     p.placement === null
       ? []
-      : [{ participantId: bracket.seeds.participantIdOf(p.seed), number: p.placement, byDq: p.byDq }],
+      : [{ participantId: seeds.participantIdOf(p.seed), number: p.placement, byDq: p.byDq }],
   );
   return tx.placement.createManyAndReturn({ data });
 }

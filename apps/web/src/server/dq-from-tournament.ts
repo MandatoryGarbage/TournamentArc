@@ -104,7 +104,8 @@ export async function dqFromTournament(
     });
     // Loaded after the mark, so the engine has them as DQ'd from the Tournament.
     const roundRobin = await loadRoundRobin(tx, tournamentId);
-    if (roundRobin) {
+    // Once the Bracket has started the Finishes are final, and the DQ applies in the Bracket.
+    if (roundRobin && !roundRobin.laterStageStarted) {
       // Every Match of theirs that isn't Completed completes at once as a DQ loss (round-robin spec §4.4).
       const progression = applyRoundRobinDqFromTournament(roundRobin.stage, roundRobin.matches);
       if (progression.status === "rejected") {
@@ -177,7 +178,9 @@ export async function undoDqFromTournamentPreview(
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     const participant = await findMarkedParticipant(tx, tournamentId, participantId);
     const roundRobin = await loadRoundRobin(tx, tournamentId);
-    if (roundRobin) return { participant, ...roundRobinUndoImpact(roundRobin, participantId) };
+    if (roundRobin && !dqdInBracket(roundRobin, participantId)) {
+      return { participant, ...roundRobinUndoImpact(roundRobin, participantId) };
+    }
     const bracket = await loadStartedBracket(tx, tournamentId);
     return { participant, ...undoImpact(bracket, participantId) };
   });
@@ -223,13 +226,33 @@ export async function undoDqFromTournament(
     await lockTournament(tx, tournamentId, actingUserId, "ORGANIZER");
     await findMarkedParticipant(tx, tournamentId, participantId);
     const roundRobin = await loadRoundRobin(tx, tournamentId);
-    if (roundRobin) return undoRoundRobinDq(tx, roundRobin, participantId);
+    if (roundRobin && !dqdInBracket(roundRobin, participantId)) {
+      return undoRoundRobinDq(tx, roundRobin, participantId);
+    }
     const loaded = await loadStartedBracket(tx, tournamentId);
+    // DQ'd after the Bracket started, but never in it (they didn't qualify): nothing of theirs to clear.
+    const seed = loaded.participants.find((p) => p.participantId === participantId)?.seed;
+    if (seed === undefined) {
+      const participant = await tx.participant.update({
+        where: { id: participantId },
+        data: { tournamentDqAt: null, tournamentDqById: null },
+      });
+      return {
+        participant,
+        matches: [],
+        removedMatches: [],
+        completedPoolIds: [],
+        completedStages: [],
+        tournamentCompleted: false,
+        reopenedPoolIds: [],
+        reopenedStages: [],
+        tournamentReopened: false,
+      };
+    }
     const impact = undoImpact(loaded, participantId);
 
     // Everything from here on sees the Participant as no longer marked. Which Matches a result reached
     // depends only on results, not on who is marked, so impact.clears is what clearResults clears.
-    const seed = loaded.seeds.seedOf(participantId);
     const bracket: LoadedBracket = {
       ...loaded,
       running: {
@@ -324,6 +347,18 @@ function roundRobinUndoImpact(
         poolOrder.get(a.poolId)! - poolOrder.get(b.poolId)! || a.round - b.round || a.position - b.position,
     );
   return { matches, clears: [], blockedBy: loaded.laterStageStarted ? matches : [] };
+}
+
+/**
+ * Whether a Participant was DQ'd from the Tournament after the Bracket after the round robin Stage
+ * started. That DQ applies in the Bracket (round-robin spec §4.4: "the rules there are today's"), not in
+ * the Pools, whose Finishes are final by then.
+ */
+function dqdInBracket(roundRobin: LoadedRoundRobin, participantId: string): boolean {
+  return (
+    roundRobin.laterStageStarted &&
+    !roundRobin.stage.dqFromTournament.includes(roundRobin.seeds.seedOf(participantId))
+  );
 }
 
 async function findParticipant(tx: Tx, tournamentId: string, participantId: string): Promise<Participant> {

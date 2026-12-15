@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
+  bracketFormatOf,
   DESCRIPTION_MAX_LENGTH,
+  FORMAT_NAMES,
   SLUG_MAX_LENGTH,
   slugify,
   type CreateTitleInput,
@@ -91,7 +93,7 @@ export function CreateTournamentForm({
       titleId,
       format,
       // The Reset only applies to Double Elimination, and is on by default.
-      grandFinalsReset: format === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
+      grandFinalsReset: bracketFormatOf(format) === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
       ...(description.trim() !== "" && { description }),
       ...(schedule.startsAt !== "" && { schedule: scheduleToCreate(schedule, zone, event !== undefined) }),
       ...(event && { eventId: event.eventId, checkInEnabled }),
@@ -172,12 +174,17 @@ export function CreateTournamentForm({
         >
           <option value="DOUBLE_ELIMINATION">Double Elimination</option>
           <option value="SINGLE_ELIMINATION">Single Elimination</option>
-          {/* "Round robin → Single/Double Elimination" stays hidden until the Bracket can be built from the Qualifiers (#272). */}
-          <option value="ROUND_ROBIN">Round robin</option>
+          <option value="ROUND_ROBIN">{FORMAT_NAMES.ROUND_ROBIN}</option>
+          <option value="ROUND_ROBIN_SINGLE_ELIMINATION">
+            {FORMAT_NAMES.ROUND_ROBIN_SINGLE_ELIMINATION}
+          </option>
+          <option value="ROUND_ROBIN_DOUBLE_ELIMINATION">
+            {FORMAT_NAMES.ROUND_ROBIN_DOUBLE_ELIMINATION}
+          </option>
         </select>
       </div>
 
-      {format === "DOUBLE_ELIMINATION" && (
+      {bracketFormatOf(format) === "DOUBLE_ELIMINATION" && (
         <div className="flex items-start gap-3">
           <input
             id="tournament-reset"

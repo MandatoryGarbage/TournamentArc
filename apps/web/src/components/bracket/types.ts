@@ -40,6 +40,13 @@ export interface BracketData {
   matches: readonly MatchState[];
   /** Every Participant in the Tournament, in any order. */
   participants: readonly BracketParticipant[];
+  /**
+   * Bracket Seeds nobody holds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
+   * Tournament in a qualifying place doesn't qualify and isn't replaced, so their Bracket Seed plays as
+   * a Bye. They're treated as DQ'd from the Tournament when projecting, and every Match against one is
+   * left out, like a Match against a Bye. None unless given.
+   */
+  vacant?: readonly number[];
   /** Whether Grand Finals Reset is on for this Tournament. Ignored in Single Elimination. */
   reset: boolean;
   /**

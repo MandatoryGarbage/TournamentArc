@@ -74,7 +74,6 @@ const setup: SetupPage = {
     hasEnoughParticipants: true,
     stagesValid: true,
     seedsComplete: true,
-    startBlock: null,
     ready: true,
   },
 };

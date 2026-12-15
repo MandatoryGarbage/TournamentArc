@@ -388,7 +388,7 @@ describe("the checks as Participants are entered (spec §3.3)", () => {
 
   it.each([3, 4, 5, 6])("is ready with %s Participants and no warnings", async (count) => {
     const checklist = await checkAfter(count);
-    expect(checklist).toMatchObject({ ready: true, blocked: [], warnings: [], startBlock: null });
+    expect(checklist).toMatchObject({ ready: true, blocked: [], warnings: [] });
   });
 
   it.each([7, 8])("is ready with %s Participants but warns that the Pool is long", async (count) => {
@@ -613,14 +613,11 @@ describe("starting a round robin Stage (spec §4.1)", () => {
 
     const page = await setupPage(db, setup.admin.id, { tournamentId: setup.tournament.id });
     expect(page.checklist.blocked).toEqual([]);
-    // The Bracket can't be built from Qualifiers yet (#272), so Start says so instead of half-building it.
-    expect(page.checklist.ready).toBe(false);
-    expect(page.checklist.startBlock).toMatch(/isn't available yet/);
-    await expectRuleViolation(
-      startStage(db, setup.admin.id, { tournamentId: setup.tournament.id, stageId: poolsStage!.id }),
-      "BRACKET_AFTER_ROUND_ROBIN_NOT_BUILT",
-    );
-    expect(await db.match.count({ where: { tournamentId: setup.tournament.id } })).toBe(0);
+    // The Bracket is built from the Qualifiers when its Stage starts, so the Pools start like any others:
+    // 6 Matches in each of the 2 Pools of 4.
+    expect(page.checklist.ready).toBe(true);
+    await startStage(db, setup.admin.id, { tournamentId: setup.tournament.id, stageId: poolsStage!.id });
+    expect(await db.match.count({ where: { tournamentId: setup.tournament.id } })).toBe(12);
   });
 });
 

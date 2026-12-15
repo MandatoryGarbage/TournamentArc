@@ -9,7 +9,7 @@ import {
   type StageDefinition,
   type TournamentInput,
 } from "@tournamentarc/bracket-engine";
-import { inSequence } from "@tournamentarc/db";
+import { inSequence, type StageStatus } from "@tournamentarc/db";
 import { StagesBlockedError } from "./errors";
 import type { Tx } from "./operation";
 import { bracketFormat, toEngineTieBreakers, type EliminationFormat } from "./tournament-format";
@@ -57,8 +57,16 @@ export interface StoredStages {
   input: Omit<TournamentInput, "format">;
   /** Every Participant, top Seed first. Their Seeds are the ones in `input.seeds`. */
   participants: SeededParticipant[];
-  /** The stored Stages in play order, matching `input.stages`, each with its Pool ids in order. */
-  stages: { id: string; name: string; poolIds: string[] }[];
+  /**
+   * Pools before a Bracket only: what lays the Bracket out (spec §9), with the Cut as the number of
+   * Participants and Bracket Seeds 1…Cut as the Seeds. `null` otherwise, or while the Cut isn't at least 2.
+   */
+  bracketInput: Omit<TournamentInput, "format"> | null;
+  /**
+   * The stored Stages in play order (every one, the round robin Stage included), each with its status,
+   * when it started and its Pool ids in order.
+   */
+  stages: { id: string; name: string; status: StageStatus; startedAt: Date | null; poolIds: string[] }[];
 }
 
 /**
@@ -136,8 +144,27 @@ export async function storedStages(tx: Tx, tournamentId: string): Promise<Stored
         firstToOverrides: s.firstToOverrides,
       })),
     },
+    // With Pools before it, the Bracket holds the Qualifiers: the Cut, as Bracket Seeds 1…Cut (spec §9).
+    bracketInput:
+      roundRobin && format && stages[0]!.cut !== null && stages[0]!.cut >= 2
+        ? {
+            seeds: Array.from({ length: stages[0]!.cut }, (_, i) => i + 1),
+            stages: eliminationStages.map((s) => ({
+              cut: s.cut,
+              pools: s.poolCount,
+              firstTo: s.defaultFirstTo,
+              firstToOverrides: s.firstToOverrides,
+            })),
+          }
+        : null,
     participants: all,
-    stages: stages.map((s) => ({ id: s.id, name: s.name, poolIds: s.pools.map((p) => p.id) })),
+    stages: stages.map((s) => ({
+      id: s.id,
+      name: s.name,
+      status: s.status,
+      startedAt: s.startedAt,
+      poolIds: s.pools.map((p) => p.id),
+    })),
   };
 }
 

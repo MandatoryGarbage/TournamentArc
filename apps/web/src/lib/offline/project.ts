@@ -198,7 +198,8 @@ function bracketModel(snapshot: BracketSnapshot, index: SeedIndex): Model {
   const running = snapshot.running!;
   const layout = layoutMatches(snapshot);
   return {
-    base: snapshot.matches.map((m) => toMatchState(m, index)),
+    // Pools before the Bracket: a live update can add a Pool Match (a correction after the Bracket started), which isn't in it.
+    base: snapshot.matches.filter((m) => m.side !== "ROUND_ROBIN").map((m) => toMatchState(m, index)),
     keyOf: (state) => positionKey((state as MatchState).position),
     report(states, r, reported) {
       const progression = reportResult(

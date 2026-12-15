@@ -14,12 +14,15 @@ export function StartStageButton({
   slug,
   stageId,
   stageName,
+  fromPools = false,
   action = startStageAction,
 }: {
   tournamentId: string;
   slug: string;
   stageId: string;
   stageName: string;
+  /** The Stage after round robin Pools: starting it builds the Bracket from the Qualifiers. */
+  fromPools?: boolean;
   action?: StartAction;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -30,7 +33,11 @@ export function StartStageButton({
     <div className="flex flex-col items-start gap-2">
       {confirming ? (
         <div role="alertdialog" aria-label={`Confirm start of ${stageName}`} className="flex flex-col gap-2">
-          <p className="text-sm">Starting {stageName} locks its Participants. This can&apos;t be undone.</p>
+          <p className="text-sm">
+            {fromPools
+              ? `Starting ${stageName} builds the Bracket from the Qualifiers, by their Bracket Seed, and locks them. This can't be undone.`
+              : `Starting ${stageName} locks its Participants. This can't be undone.`}
+          </p>
           <div className="flex gap-2">
             <Button className="h-12" disabled={saving} onClick={start}>
               Confirm start of {stageName}

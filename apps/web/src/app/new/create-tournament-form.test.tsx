@@ -92,13 +92,25 @@ describe("CreateTournamentForm", () => {
       within(format)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Double Elimination", "Single Elimination", "Round robin"]);
+    ).toEqual([
+      "Double Elimination",
+      "Single Elimination",
+      "Round robin",
+      "Round robin → Single Elimination",
+      "Round robin → Double Elimination",
+    ]);
     expect(screen.getByLabelText("Grand Finals Reset")).toBeChecked();
 
     await user.selectOptions(format, "SINGLE_ELIMINATION");
     expect(screen.queryByLabelText("Grand Finals Reset")).not.toBeInTheDocument();
 
     await user.selectOptions(format, "DOUBLE_ELIMINATION");
+    expect(screen.getByLabelText("Grand Finals Reset")).toBeChecked();
+
+    // The Reset is the Bracket's setting, so Pools before a Double Elimination Bracket have it too.
+    await user.selectOptions(format, "ROUND_ROBIN_SINGLE_ELIMINATION");
+    expect(screen.queryByLabelText("Grand Finals Reset")).not.toBeInTheDocument();
+    await user.selectOptions(format, "ROUND_ROBIN_DOUBLE_ELIMINATION");
     expect(screen.getByLabelText("Grand Finals Reset")).toBeChecked();
   });
 
@@ -370,7 +382,13 @@ describe("CreateTournamentForm's Format", () => {
       within(format)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Double Elimination", "Single Elimination", "Round robin"]);
+    ).toEqual([
+      "Double Elimination",
+      "Single Elimination",
+      "Round robin",
+      "Round robin → Single Elimination",
+      "Round robin → Double Elimination",
+    ]);
 
     await user.type(screen.getByLabelText("Name"), "Pools only");
     await user.type(screen.getByLabelText("Title"), "Tekken 8");
@@ -381,6 +399,22 @@ describe("CreateTournamentForm's Format", () => {
 
     expect(action).toHaveBeenCalledWith(
       expect.objectContaining({ format: "ROUND_ROBIN", grandFinalsReset: true }),
+    );
+  });
+
+  it("creates a Tournament of Pools into a Double Elimination Bracket, with its Reset setting", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={action} createTitle={createTitle} />,
+    );
+    await user.type(screen.getByLabelText("Name"), "Pools then bracket");
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    await user.selectOptions(screen.getByLabelText("Format"), "ROUND_ROBIN_DOUBLE_ELIMINATION");
+    await user.click(screen.getByLabelText("Grand Finals Reset"));
+    await user.click(screen.getByRole("button", { name: "Create Tournament" }));
+
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ format: "ROUND_ROBIN_DOUBLE_ELIMINATION", grandFinalsReset: false }),
     );
   });
 });

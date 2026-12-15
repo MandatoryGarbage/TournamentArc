@@ -1,7 +1,7 @@
 import { bracketSize, roundName, type BracketSide, type RoundNaming } from "@tournamentarc/bracket-engine";
 import type { Prisma, TournamentStatus } from "@tournamentarc/db";
 import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
-import { bracketFormat, type BracketMatchSide } from "./tournament-format";
+import { bracketFormat, bracketParticipantCount, type BracketMatchSide } from "./tournament-format";
 
 // "Where a running Tournament is" (docs/specs/events.md §6.2), as its card on the Event page and on
 // Home says it: the Round being played and how many Matches are on now, like "Winners Top 8 · 3 on
@@ -21,7 +21,7 @@ export const progressSelect = {
     },
   },
   stages: {
-    select: { position: true, name: true, startedAt: true, format: true },
+    select: { position: true, name: true, startedAt: true, format: true, cut: true },
     orderBy: { position: "asc" },
   },
   matches: {
@@ -95,7 +95,7 @@ export function progressOf(row: ProgressRow): string | null {
 
   const format =
     bracketFormat(row.stages) === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
-  const size = bracketSize(Math.max(2, row._count.participants));
+  const size = bracketSize(Math.max(2, bracketParticipantCount(row.stages, row._count.participants)));
   const naming: RoundNaming = {
     format,
     size,

@@ -9,13 +9,6 @@ import { toEngineTieBreakers } from "./tournament-format";
 // Starting Stage 1 when it's a round robin Stage (docs/specs/round-robin.md §4.1): every Match of
 // every Pool is created at once, all Ready. Running them is #269.
 
-/** Why a Tournament with a round robin Stage can't start yet, or `null` when it can. Shape 2 needs its Bracket built from the Qualifiers (#272). */
-export function roundRobinStartBlock(stored: Pick<StoredStages, "format">): string | null {
-  return stored.format === null
-    ? null
-    : "Starting a round robin Stage with a Bracket after it isn't available yet: the Bracket is built from the Qualifiers in a later release. Use the round robin-only Format to run Pools now.";
-}
-
 /**
  * Creates every Match of the round robin Stage `stageId`, all Ready, and returns them in schedule
  * order (Pool, then Round, then position). The caller has locked the Tournament, checked the Stage is
@@ -37,9 +30,6 @@ export async function createRoundRobinMatches(
   },
   acceptWarnings: boolean,
 ): Promise<{ matches: Match[]; acceptedWarnings: StageProblem[] }> {
-  const block = roundRobinStartBlock(load.stored);
-  if (block) throw new RuleViolationError("BRACKET_AFTER_ROUND_ROBIN_NOT_BUILT", block);
-
   const unseeded = load.participants.filter((p) => !p.seeded);
   if (unseeded.length > 0) {
     throw new RuleViolationError(

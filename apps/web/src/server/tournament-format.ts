@@ -30,6 +30,21 @@ export function bracketFormat(stages: readonly StageFormat[]): EliminationFormat
   return last && last.format !== "ROUND_ROBIN" ? last.format : null;
 }
 
+/**
+ * How many Participants the Bracket holds: the round robin Stage's Cut when Pools come before it (the
+ * Qualifiers, round-robin spec §2.2), else everyone in the Tournament. The Bracket's size and its Round
+ * names follow from it. `cut` is the first Stage's stored Cut.
+ */
+export function bracketParticipantCount(
+  stages: readonly (StageFormat & { cut: number | null })[],
+  participants: number,
+): number {
+  const first = stages[0];
+  return first?.format === "ROUND_ROBIN" && first.cut !== null && stages.length > 1
+    ? first.cut
+    : participants;
+}
+
 /** Narrows a stored side to a Bracket side. Round robin Matches aren't Bracket Matches. */
 export function bracketSide(side: BracketSide): BracketMatchSide {
   if (side === "ROUND_ROBIN") throw new Error("A round robin Match isn't in the Bracket");

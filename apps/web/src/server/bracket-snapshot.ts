@@ -37,7 +37,25 @@ export async function bracketSnapshot(
     const bracket = await loadBracket(tx, tournamentId);
     if (bracket.status === "roundRobin") return roundRobinSnapshot(tx, tournamentId, bracket.participants);
     // Blocked Stages only happen in Draft, and a Draft Tournament has no Matches.
-    if (bracket.status !== "ok" || bracket.rows.size === 0) return null;
+    if (bracket.status !== "ok") return null;
+    if (bracket.rows.size === 0) {
+      // Pools before the Bracket, every Pool complete but the Bracket not started: the Pools are all there is to correct.
+      if (!bracket.pools) return null;
+      const seeded = await tx.participant.findMany({
+        where: { tournamentId, seed: { not: null } },
+        select: { id: true, entryName: true, seed: true },
+        orderBy: { seed: "asc" },
+      });
+      return roundRobinSnapshot(
+        tx,
+        tournamentId,
+        seeded.map((p) => ({ participantId: p.id, entryName: p.entryName, seed: p.seed!, seeded: true })),
+      );
+    }
+
+    // A Bracket with a vacant Bracket Seed has Matches against a Bye that no row holds, so the browser can't run
+    // the engine on the rows alone: those Tournaments report online only, as before the snapshot loads.
+    if (bracket.phantom.size > 0) return null;
 
     const stored = await tx.stage.findMany({
       where: { tournamentId },
