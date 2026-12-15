@@ -98,6 +98,11 @@ export interface LoadedRoundRobin {
   roundRobinOnly: boolean;
   /** Whether a Stage after it has started (shape 2): a Finish can no longer change. */
   laterStageStarted: boolean;
+  /**
+   * When the Bracket's first Stage started, or `null`. A Participant DQ'd from the Tournament after it
+   * isn't in `stage.dqFromTournament`: the Finishes stay as they were, and the DQ applies in the Bracket.
+   */
+  bracketStartedAt: Date | null;
   /** Participant id ↔ stored Seed. */
   seeds: SeedMap;
   /** Every stored Match, as the engine sees it, in schedule order (Pool, Round, position). */
@@ -148,8 +153,13 @@ export async function loadRoundRobin(tx: Tx, tournamentId: string): Promise<Load
         a.state.position.position - b.state.position.position,
     );
 
+  // Once the next Stage has started the Finishes are final (spec §4.5), so a Participant DQ'd after
+  // that doesn't change the Standings: they're DQ'd in the Bracket instead (round-robin spec §4.4).
+  const bracketStartedAt = stages.slice(1).find((s) => s.startedAt !== null)?.startedAt ?? null;
   const dqd = participants
-    .filter((p) => p.tournamentDqAt !== null)
+    .filter(
+      (p) => p.tournamentDqAt !== null && (bracketStartedAt === null || p.tournamentDqAt <= bracketStartedAt),
+    )
     .sort((a, b) => a.tournamentDqAt!.getTime() - b.tournamentDqAt!.getTime() || a.id.localeCompare(b.id));
 
   return {
@@ -168,6 +178,7 @@ export async function loadRoundRobin(tx: Tx, tournamentId: string): Promise<Load
     poolIds: first.pools.map((p) => p.id),
     roundRobinOnly: stages.length === 1,
     laterStageStarted: stages.slice(1).some((s) => s.status !== "DRAFT"),
+    bracketStartedAt,
     seeds,
     matches: states.map((s) => s.state),
     rows: new Map(states.map((s) => [roundRobinKey(s.state.position), s.row])),

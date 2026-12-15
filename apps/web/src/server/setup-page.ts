@@ -21,8 +21,7 @@ import {
 import { lockTournament, parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
-import { roundRobinStartBlock } from "./start-round-robin";
-import { tournamentFormat, type EliminationFormat } from "./tournament-format";
+import { bracketParticipantCount, tournamentFormat, type EliminationFormat } from "./tournament-format";
 
 // The setup dashboard's read (ui-core spec §5.2): the Tournament's settings, its Participants, Stages
 // and Staff as stored, and the readiness checklist worked out from them.
@@ -225,18 +224,21 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     const event = tournament.event && !tournament.event.deletedAt ? tournament.event : null;
     const participantCount = participants.length;
     const engineFormat = stored.format && toEngineFormat(stored.format);
-    const size = bracketSize(Math.max(2, participantCount));
+    // With Pools before the Bracket, it holds the Qualifiers: the Cut.
+    const size = bracketSize(Math.max(2, bracketParticipantCount(stages, participantCount)));
     const seededCount = participants.filter((p) => p.seed !== null).length;
     const check = stored.definitions.length === 0 ? null : checkStored(stored);
-    const startBlock = stored.roundRobin ? roundRobinStartBlock(stored) : null;
+    // Nothing keeps a Tournament that passes the checks from starting any more (a Bracket after Pools is built
+    // from the Qualifiers when its first Stage starts), so there is no reason to give.
+    const startBlock: string | null = null;
     const blocked: StageProblem[] = check
       ? check.blocked
       : [{ code: "noStages", message: "Define at least one Stage" }];
     const stagesValid = check !== null && check.blocked.length === 0;
     const seedsComplete = participantCount > 0 && seededCount === participantCount;
     const hasEnoughParticipants = participantCount >= 2;
-    // Round robin Names its Rounds "Round 1"…: there are no Bracket Rounds to name by hand.
-    const bracketNaming = engineFormat && !stored.roundRobin ? engineFormat : null;
+    // A round robin Pool names its Rounds "Round 1"…, but a Bracket after it has Rounds to name by hand.
+    const bracketNaming = engineFormat;
 
     return {
       tournamentId,

@@ -46,8 +46,10 @@ const previousStageNotCompleted = (position: number) =>
  * spec §6.1). Participants who haven't checked in never block the start: the setup page's `checkIn` warns.
  *
  * Stage 1 may be a round robin Stage (round-robin spec §4.1): then every Match of every Pool is created, all
- * Ready, and checked the same way by the round robin checks (start-round-robin.ts). A round robin Stage with a
- * Bracket after it can't be started yet (BRACKET_AFTER_ROUND_ROBIN_NOT_BUILT, #272).
+ * Ready, and checked the same way by the round robin checks (start-round-robin.ts). The Stage after it, the
+ * Bracket's first, starts once every Pool is Completed, and builds the Bracket from the Qualifiers by their
+ * Bracket Seeds (spec §2.6): see loadBracket. A Qualifier's Match against a vacant Bracket Seed (a Participant
+ * DQ'd from the Tournament in a qualifying place) is a Bye: it's never created.
  *
  * After commit, publishes `stage.started` and a `match.updated` for each of its Matches.
  */
@@ -91,6 +93,7 @@ export async function startStage(
       ));
     } else {
       if (stage.position === 1) {
+        // Only Stage 1 needs Seeds and the checks; later Stages start from what Stage 1 locked.
         const unseeded = bracket.participants.filter((p) => !p.seeded);
         if (unseeded.length > 0) {
           throw new RuleViolationError(
@@ -108,7 +111,12 @@ export async function startStage(
       if (bracket.status === "blocked")
         throw new Error(`Started Tournament ${tournamentId} can't be laid out`);
 
-      const progression = engineStartStage(bracket.running, bracket.matches, stage.position);
+      // With Pools before the Bracket, its first Stage is the Tournament's second.
+      const progression = engineStartStage(
+        bracket.running,
+        bracket.matches,
+        stage.position - bracket.stageOffset,
+      );
       if (progression.status === "rejected") {
         // The stored Stage statuses agreed, so the stored Matches disagree with them.
         if (progression.code === "previousStageNotComplete") throw previousStageNotCompleted(stage.position);

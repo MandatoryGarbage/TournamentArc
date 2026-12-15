@@ -342,8 +342,9 @@ export function impactOf(
   const impact = engineCorrectionImpact(bracket.running, bracket.matches, position);
   // The Match is Completed, so the engine can always work out its impact.
   if (impact.status === "rejected") throw new Error(`The engine refused the preview: ${impact.message}`);
-  const rowAt = (p: MatchPosition) => bracket.rows.get(positionKey(p))!;
-  return { clears: impact.affected.map(rowAt), blockedBy: impact.blockedBy.map(rowAt) };
+  // A Match against a vacant Bracket Seed is a Bye: it has no row, and nobody sees it cleared.
+  const rowAt = (p: MatchPosition) => bracket.rows.get(positionKey(p)) ?? [];
+  return { clears: impact.affected.flatMap(rowAt), blockedBy: impact.blockedBy.flatMap(rowAt) };
 }
 
 /**
