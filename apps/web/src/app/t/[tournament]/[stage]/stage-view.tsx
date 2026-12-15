@@ -8,6 +8,7 @@ import type { StagePage } from "@/server/stage-page";
 import { eventHref } from "@/lib/manage/event-sections";
 import { poolHref, stageHref, tournamentHref } from "@/lib/tournament-paths";
 import { PoolGrid, poolName } from "../pool-grid";
+import { bracketOf, isProjectedStage, matchesOfBracket, roundRobinOf } from "@/lib/page-segments";
 import { isRoundRobinStage, RoundRobinStageContent } from "../round-robin-pool-grid";
 import { statusNames } from "../tournament-view";
 
@@ -65,19 +66,24 @@ function Drawing({ view, label }: { view: StagePage; label: string }) {
   const { page, stage, pool } = view;
   if (isRoundRobinStage(page, stage)) {
     // A round robin Pool is its Standings and Matches, not a Bracket.
-    if (!page.roundRobin) return <RoundRobinStageContent page={page} stage={stage} />;
+    const data = roundRobinOf(page, stage);
+    if (!data) return <RoundRobinStageContent page={page} stage={stage} />;
     return (
-      <MatchRoundRobinPool
-        tournamentId={page.tournamentId}
-        slug={page.slug}
-        data={page.roundRobin}
-        pool={pool?.number ?? 1}
-        label={label}
-      />
+      <>
+        {isProjectedStage(page, stage) && <ProjectedNote />}
+        <MatchRoundRobinPool
+          tournamentId={page.tournamentId}
+          slug={page.slug}
+          data={data}
+          pool={pool?.number ?? 1}
+          label={label}
+        />
+      </>
     );
   }
   const section = pool?.section ?? stage.pools[0]?.section;
-  if (!page.bracket || !section) {
+  const bracket = bracketOf(page, stage);
+  if (!bracket || !section) {
     return (
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p>The Bracket can&apos;t be laid out yet.</p>
@@ -89,12 +95,12 @@ function Drawing({ view, label }: { view: StagePage; label: string }) {
   }
   return (
     <>
-      {page.bracketProjected && <ProjectedNote />}
+      {isProjectedStage(page, stage) && <ProjectedNote />}
       <MatchBracket
-        {...page.bracket}
+        {...bracket}
         tournamentId={page.tournamentId}
         slug={page.slug}
-        pageMatches={page.matches}
+        pageMatches={matchesOfBracket(page, bracket)}
         section={section}
         label={label}
       />
@@ -102,12 +108,12 @@ function Drawing({ view, label }: { view: StagePage; label: string }) {
   );
 }
 
-/** Pools before the Bracket that aren't complete: its Qualifiers are projected from the Standings. */
+/** A Stage whose Participants come from a Stage before that isn't Completed: they're projected. */
 function ProjectedNote() {
   return (
     <p className="text-sm text-muted-foreground" data-testid="bracket-projected">
-      <Badge variant="outline">Projected, may change</Badge> The Qualifiers are known once every Pool is
-      complete. Until then they&apos;re projected from the Standings, assuming the higher Seed wins every
+      <Badge variant="outline">Projected, may change</Badge> Who is in it is known once the Stage before is
+      Completed. Until then it&apos;s projected from its results so far, assuming the higher Seed wins every
       Match.
     </p>
   );
@@ -124,7 +130,7 @@ export function StageView({ view }: { view: StagePage }) {
           <RoundRobinStageContent page={page} stage={stage} />
         ) : (
           <>
-            {page.bracketProjected && <ProjectedNote />}
+            {isProjectedStage(page, stage) && <ProjectedNote />}
             <PoolGrid page={page} stage={stage} />
           </>
         )

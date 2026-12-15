@@ -31,6 +31,7 @@ import { defaultStages } from "./stages";
 import {
   bracketFormat,
   bracketParticipantCount,
+  bracketsOf,
   firstBracketStage,
   tournamentFormatChain,
 } from "./tournament-format";
@@ -131,10 +132,14 @@ export async function editTournamentSettings(
   input: EditTournamentSettingsInput,
   publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
-  const { tournamentId, roundNames, description, schedule, ...settings } = parseInput(
-    editTournamentSettingsInput,
-    input,
-  );
+  const {
+    tournamentId,
+    roundNames,
+    bracketRoundNames: perBracket,
+    description,
+    schedule,
+    ...settings
+  } = parseInput(editTournamentSettingsInput, input);
   const displayOnly = (key: string) => key === "nameRoundsFrom";
   const draftOnly =
     schedule !== undefined || Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
@@ -210,6 +215,28 @@ export async function editTournamentSettings(
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
       const bracketStage = firstBracketStage(currentStages);
+      // Other Brackets' names: each Bracket keeps its own on its first Stage, tied to its Format and size.
+      if (perBracket !== undefined && !rebuilding) {
+        const participants = await tx.participant.count({ where: { tournamentId } });
+        const brackets = bracketsOf(currentStages, participants);
+        for (const { bracketId, names: raw } of perBracket) {
+          const found = brackets.find((b) => b.first.id === bracketId);
+          if (!found) throw new NotFoundError("Stage", bracketId);
+          const names = withoutBlankNames(raw);
+          const stored =
+            Object.keys(names).length === 0
+              ? Prisma.DbNull
+              : {
+                  format: found.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+                  size: bracketSize(Math.max(2, found.entering)),
+                  names,
+                };
+          await tx.stage.update({ where: { id: bracketId }, data: { roundNames: stored } });
+          // The first Bracket's names are also kept on the Tournament, for the release before this one.
+          if (bracketId === bracketStage?.id)
+            await tx.tournament.update({ where: { id: tournamentId }, data: { roundNames: stored } });
+        }
+      }
       if (bracketRoundNames !== undefined && bracketStage && !rebuilding) {
         await tx.stage.update({ where: { id: bracketStage.id }, data: { roundNames: bracketRoundNames } });
       }
@@ -244,7 +271,10 @@ export async function editTournamentSettings(
     }),
   );
   const { tournament } = result;
-  if ((settings.nameRoundsFrom !== undefined || roundNames !== undefined) && tournament.status !== "DRAFT") {
+  if (
+    (settings.nameRoundsFrom !== undefined || roundNames !== undefined || perBracket !== undefined) &&
+    tournament.status !== "DRAFT"
+  ) {
     await publishAfterCommit(publisher, [
       { type: "tournament.updated", tournamentId, nameRoundsFrom: tournament.nameRoundsFrom },
     ]);

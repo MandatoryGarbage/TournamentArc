@@ -19,11 +19,18 @@ export function livePageData({
   tournamentId,
   status,
   matches,
-  roundRobin,
+  segments,
 }: Pick<TournamentPage, "tournamentId" | "status" | "matches"> &
-  Partial<Pick<TournamentPage, "roundRobin">>): LivePageData {
-  const roundRobinMatches = (roundRobin?.matches ?? []).flatMap((m) =>
-    m.matchId === null ? [] : [{ matchId: m.matchId, version: m.version, flashKey: flashKey(m.position) }],
+  Partial<Pick<TournamentPage, "segments">>): LivePageData {
+  // Round robin Matches in every round robin Stage: each flashes by its Pool, Round and position.
+  const roundRobinMatches = (segments ?? []).flatMap((s) =>
+    s.kind === "roundRobin"
+      ? (s.roundRobin?.matches ?? []).flatMap((m) =>
+          m.matchId === null
+            ? []
+            : [{ matchId: m.matchId, version: m.version, flashKey: flashKey(m.position) }],
+        )
+      : [],
   );
   return {
     tournamentId,

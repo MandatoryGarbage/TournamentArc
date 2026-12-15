@@ -1,18 +1,19 @@
 import {
-  projectRoundRobinBracket,
-  roundRobinBracketPlacements,
-  roundRobinPlacements,
   roundRobinProgress,
-  snakePools,
-  tournamentPlacements,
+  resolveSequence,
+  sequencePlacements,
+  stageCut,
   tournamentProgress,
   type MatchPosition,
+  type MatchState,
   type Qualifiers,
-  type RoundRobinStage,
+  type ResolvedSegment,
+  type RoundRobinMatchState,
   type StageProblem,
 } from "@tournamentarc/bracket-engine";
 import type {
   BracketSide,
+  Format,
   MatchOutcome,
   MatchStatus,
   NameRoundsFrom,
@@ -32,8 +33,9 @@ import {
 import { matchStates, positionKey, qualifierSlots, resolveSource } from "@/components/bracket/section";
 import type { BracketData, BracketSection } from "@/components/bracket/types";
 import type { RoundRobinData } from "@/components/round-robin/model";
-import { loadBracket, toMatchState, seedMap, type SeedMap } from "./bracket-state";
-import { loadRoundRobin, roundRobinKey } from "./round-robin-state";
+import { toMatchState } from "./bracket-state";
+import { roundRobinKey } from "./round-robin-state";
+import { bracketSegment, loadSequence, roundRobinSegment, type LoadedSequence } from "./sequence-state";
 import { effectiveRoleOf } from "./effective-role";
 import type { DescriptionImages } from "@/components/markdown/markdown-content";
 import { loadDescriptionImages } from "./description-images";
@@ -42,12 +44,7 @@ import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
-import {
-  bracketRoundNames,
-  toEngineTieBreakers,
-  tournamentFormat,
-  tournamentFormatChain,
-} from "./tournament-format";
+import { tournamentFormat, tournamentFormatChain } from "./tournament-format";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -88,6 +85,8 @@ export interface PageMatch {
   version: number;
   stageId: string;
   poolId: string;
+  /** The Bracket it's in (its first Stage), or `null` for a round robin Match. Positions repeat across Brackets. */
+  bracketId: string | null;
   /** The Match's place in the Bracket, as the engine and the Bracket component name it. */
   position: MatchPosition;
   side: BracketSide;
@@ -130,11 +129,38 @@ export interface PageStage {
   slug: string;
   /** From 1, in play order. */
   number: number;
+  /** Its Format: each Stage is drawn by it (stage-sequences spec §8). */
+  format: Format;
+  /** The segment holding it (`TournamentPage.segments`): a round robin Stage, or the Bracket it's a Stage of. */
+  segment: number;
   status: StageStatus;
   /** `null` for the last Stage. */
   cut: number | null;
   pools: PagePool[];
 }
+
+/**
+ * A round robin Stage or a Bracket of the Tournament (stage-sequences spec §2.1), drawn from its own
+ * Participants: the Tournament Seeds in the first, Entry Seeds after a hand-over.
+ */
+export type PageSegment =
+  | {
+      kind: "bracket";
+      /** The Bracket's first Stage: what `PageMatch.bracketId` names. */
+      bracketId: string;
+      /** Its Stages' ids. */
+      stageIds: string[];
+      /** `null` while it can't be laid out (Draft only, `blocked` says why). */
+      bracket: BracketData | null;
+      /** Who is in it follows from the Stages before's projected results: they aren't Completed. */
+      projected: boolean;
+    }
+  | {
+      kind: "roundRobin";
+      stageId: string;
+      roundRobin: RoundRobinData | null;
+      projected: boolean;
+    };
 
 /** A Participant's Placement, once they're knocked out (or have won). */
 export interface PagePlacement {
@@ -194,24 +220,11 @@ export interface TournamentPage {
    */
   placements: PagePlacement[];
   /**
-   * What `<Bracket>` draws from: pass it straight through (`<Bracket {...page.bracket} />`). In Draft
-   * it's the Projected Bracket (`matches` empty). `null` when the Stages can't be laid out yet
-   * (Draft only), and then `blocked` says why.
+   * What each Stage draws from, in order: a round robin Stage's Pools, Matches and rules, or a Bracket's
+   * layout and Match states. In Draft they're projected (no Match exists). Empty while the Stages can't be
+   * laid out (Draft only), and then `blocked` says why.
    */
-  bracket: BracketData | null;
-  /**
-   * Pools before the Bracket, not complete yet: `bracket` is laid out for the Cut with the Qualifiers
-   * projected from the Standings (round-robin spec §6), so it may change until every Pool is complete.
-   * Absent (false) for any other Bracket.
-   */
-  bracketProjected?: boolean;
-  /**
-   * What the round robin views draw from, when Stage 1 is a round robin Stage (round-robin spec §7):
-   * its Pools, Matches and rules, from which the Standings are worked out. Before the Stage starts
-   * it has no Matches and the views draw the schedule. `null` for an elimination Tournament, and
-   * while the round robin Stage can't be laid out yet (Draft only; `blocked` says why).
-   */
-  roundRobin: RoundRobinData | null;
+  segments: PageSegment[];
   /** Draft: `bracket` is the Projected Bracket, which may change. */
   projected: boolean;
   /** Why there's no `bracket`. Empty whenever there is one. */
@@ -268,38 +281,12 @@ export async function tournamentPage(
     if (!tournament) throw new NotFoundError("Tournament", slug);
     // One after another: a transaction has one connection, and pg warns about overlapping queries.
     const staff = viewerId === null ? undefined : await effectiveRoleOf(tx, tournament.id, viewerId);
-    const bracket = await loadBracket(tx, tournament.id);
-    // Once the round robin Stage has started its Matches are stored: the Standings (and, for a round
-    // robin-only Tournament, the Placements, round-robin spec §5) are worked out from them. With a
-    // Bracket after it, the Bracket's own load has them once every Pool is complete.
-    const roundRobin =
-      bracket.status === "ok"
-        ? (bracket.pools?.roundRobin ?? null)
-        : bracket.status === "roundRobin" && tournament.status !== "DRAFT"
-          ? await loadRoundRobin(tx, tournament.id)
-          : null;
-    return { tournament, staff, bracket, roundRobin };
+    const sequence = await loadSequence(tx, tournament.id);
+    return { tournament, staff, sequence };
   }, snapshot);
 
-  const { tournament, staff, bracket, roundRobin } = read;
+  const { tournament, staff, sequence } = read;
   const participantsById = new Map(tournament.participants.map((p) => [p.id, p]));
-  const ok = bracket.status === "ok" ? bracket : null;
-  const roundRobinStage = tournament.stages[0]?.format === "ROUND_ROBIN";
-
-  // Seeds as the engine knows them (placeholders for unseeded Participants in Draft). The Bracket's are
-  // Bracket Seeds when Pools come before it (round-robin spec §2.6): what it shows next to Entry Names.
-  const toParticipant = (seeds: SeedMap, seed: number): PageMatchParticipant => {
-    const p = participantsById.get(seeds.participantIdOf(seed))!;
-    return { participantId: p.id, entryName: p.entryName, seed };
-  };
-  // Tournament Seeds: what the round robin Stage and the Placements use.
-  const tournamentSeeds = roundRobin
-    ? roundRobin.seeds
-    : seedMap(bracket.status === "roundRobin" ? bracket.participants : []);
-  const participantOf = (seed: number) => toParticipant(ok?.seeds ?? tournamentSeeds, seed);
-  const placedOf = (seed: number) =>
-    toParticipant(ok?.pools ? tournamentSeeds : (ok?.seeds ?? tournamentSeeds), seed);
-
   const participants: PageParticipant[] = tournament.participants.map((p) => ({
     participantId: p.id,
     playerId: p.playerId,
@@ -307,200 +294,43 @@ export async function tournamentPage(
     seed: p.seed,
     dqFromTournament: p.tournamentDqAt !== null,
   }));
-
-  const progress = ok && tournamentProgress(ok.running, ok.matches);
-  const states = matchStates(ok?.matches ?? []);
-
-  // The Bracket after Pools is laid out for the Cut: its Stages are the later ones.
-  const stageOffset = ok?.stageOffset ?? (bracket.status === "roundRobin" && bracket.bracketLayout ? 1 : 0);
-  const layout = ok?.running.layout ?? (bracket.status === "roundRobin" ? bracket.bracketLayout : null);
-
-  // The round robin Stage's views draw from this. Before it starts the Pools are the Seeds snaked
-  // (with placeholder Seeds for anyone not seeded yet), and nothing is stored.
-  const first = tournament.stages[0];
-  let roundRobinData: RoundRobinData | null = null;
-  let draftStage: RoundRobinStage | null = null;
-  if (roundRobinStage && first) {
-    const dqd = new Set(participants.filter((p) => p.dqFromTournament).map((p) => p.participantId));
-    draftStage =
-      !roundRobin &&
-      bracket.status === "roundRobin" &&
-      bracket.blocked.length === 0 &&
-      bracket.participants.length > 0
-        ? {
-            pools: snakePools(
-              bracket.participants.map((p) => p.seed),
-              first.poolCount,
-            ),
-            firstTo: first.defaultFirstTo,
-            tieBreakers: toEngineTieBreakers(first.tieBreakers),
-            qualifiersPerPool: first.qualifiersPerPool,
-            dqFromTournament: [],
-          }
-        : null;
-    const stage = roundRobin ? roundRobin.stage : draftStage;
-    if (stage) {
-      // Tournament Seeds: Participants by the Seed the Pools use. Once the Bracket has started, only the
-      // DQs before it count in the Pools (their Finishes are final).
-      const named =
-        bracket.status === "roundRobin"
-          ? bracket.participants.map((p) => ({
-              seed: p.seed,
-              entryName: p.entryName,
-              participantId: p.participantId,
-            }))
-          : tournament.participants.flatMap((p) =>
-              p.seed === null ? [] : [{ seed: p.seed, entryName: p.entryName, participantId: p.id }],
-            );
-      roundRobinData = {
-        stage,
-        participants: named.map((p) => ({
-          seed: p.seed,
-          entryName: p.entryName,
-          dqFromTournament: roundRobin ? stage.dqFromTournament.includes(p.seed) : dqd.has(p.participantId),
-        })),
-        matches: (roundRobin?.matches ?? []).map((m) => {
-          const row = roundRobin!.rows.get(roundRobinKey(m.position))!;
-          return { ...m, matchId: row.id, version: row.version };
-        }),
-        cut: first.qualifiersPerPool === null ? null : first.poolCount * first.qualifiersPerPool,
-      };
-    }
-  }
-  const roundRobinComplete = roundRobin && roundRobinProgress(roundRobin.stage, roundRobin.matches);
-
-  const stages: PageStage[] = tournament.stages.map((stage, s) => ({
-    stageId: stage.id,
-    name: stage.name,
-    slug: stage.slug,
-    number: s + 1,
-    status: stage.status,
-    cut: stage.cut,
-    pools: stage.pools.map((pool, p): PagePool => {
-      // A Bracket Stage's section names its Stage as the Bracket's engine does (the Bracket's first is 1).
-      const inBracket = s >= stageOffset;
-      const section = { kind: "pool", stage: s + 1 - stageOffset, pool: p + 1 } as const;
-      const qualifiers =
-        ok && inBracket && stage.status !== "DRAFT"
-          ? qualifierSlots(ok.running.layout, section).flatMap((slot): PageQualifier[] => {
-              const seed = resolveSource(slot.source, states);
-              // A vacant Bracket Seed is a Bye: nobody goes on from it.
-              return seed === null || ok.phantom.has(seed)
-                ? []
-                : [{ ...participantOf(seed), side: slot.side, nextStage: slot.nextStage + stageOffset }];
-            })
-          : [];
-      return {
-        poolId: pool.id,
-        number: pool.number,
-        label: pool.label,
-        complete:
-          (s === 0 && roundRobinStage && roundRobinComplete
-            ? roundRobinComplete.pools[p]?.complete
-            : inBracket && progress && progress.stages[s - stageOffset]?.pools[p]?.complete) ?? false,
-        qualifierCount: inBracket ? (layout?.stages[s - stageOffset]?.pools[p]?.qualifiers ?? null) : null,
-        qualifiers,
-        section,
-      };
-    }),
-  }));
-
-  const stageOfPool = new Map(tournament.stages.flatMap((s) => s.pools.map((p) => [p.id, s.id])));
-  const matches: PageMatch[] = ok
-    ? [...ok.rows.values()].map((row) => {
-        const state = toMatchState(row, ok.seeds);
-        const side = (id: string | null) => (id === null ? null : participantOf(ok.seeds.seedOf(id)));
-        let result: PageMatchResult | null = null;
-        if (row.status === "COMPLETED") {
-          result =
-            row.outcome === "DQ"
-              ? { outcome: "DQ", winnerId: row.winnerId!, dqParticipantId: row.dqParticipantId! }
-              : { outcome: "PLAYED", winnerId: row.winnerId!, scoreA: row.scoreA!, scoreB: row.scoreB! };
-        }
-        return {
-          matchId: row.id,
-          version: row.version,
-          stageId: stageOfPool.get(row.poolId)!,
-          poolId: row.poolId,
-          position: state.position,
-          side: row.side,
-          round: row.round,
-          status: row.status,
-          firstTo: row.firstTo,
-          participantA: side(row.participantAId),
-          participantB: side(row.participantBId),
-          result,
-        };
-      })
-    : [];
-
-  // None until the Pool completes (round-robin spec §5), from confirmed results. With Pools before the
-  // Bracket, the Qualifiers' come from the Bracket and everyone else's once every Pool is complete.
-  const placed = ok?.pools
-    ? roundRobinBracketPlacements(
-        ok.pools.roundRobin.stage,
-        ok.pools.roundRobin.matches,
-        ok.running,
-        ok.matches,
-      )
-    : ok
-      ? tournamentPlacements(ok.running, ok.matches)
-      : roundRobin && tournament.stages.length === 1
-        ? roundRobinPlacements(roundRobin.stage, roundRobin.matches)
-        : [];
-  const placements: PagePlacement[] = placed.flatMap((p) =>
-    p.placement === null ? [] : [{ ...placedOf(p.seed), number: p.placement, byDq: p.byDq }],
-  );
-
-  // The Bracket drawn from the Qualifiers' Bracket Seeds: the actual ones once the Pools are complete, and
-  // until then projected from the Standings (round-robin spec §6): the Pools, then the Bracket after them.
   const dqd = new Set(participants.filter((p) => p.dqFromTournament).map((p) => p.participantId));
-  let bracketData: BracketData | null = null;
-  let bracketProjected = false;
-  if (ok) {
-    bracketData = {
-      layout: ok.running.layout,
-      matches: ok.matches,
-      participants: bracket.participants.map((p) => ({
-        seed: p.seed,
-        entryName: p.entryName,
-        dqFromTournament: dqd.has(p.participantId),
-      })),
-      vacant: [...ok.phantom],
-      reset: tournament.grandFinalsReset,
-      nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
-      roundNames: activeRoundNames(
-        bracketRoundNames(tournament.stages),
-        ok.running.layout.bracket.format,
-        ok.running.layout.bracket.size,
+
+  const built = sequence.status === "ok" ? buildSegments(sequence, tournament, participantsById, dqd) : null;
+  const stages: PageStage[] = tournament.stages.map((stage, s) => {
+    const segment = built?.segmentOfStage[s] ?? 0;
+    return {
+      stageId: stage.id,
+      name: stage.name,
+      slug: stage.slug,
+      number: s + 1,
+      format: stage.format,
+      segment,
+      status: stage.status,
+      cut: stage.cut,
+      pools: stage.pools.map((pool, p) =>
+        built ? built.pool(s, p, pool) : emptyPool(pool, tournament.stages[s]!.format === "ROUND_ROBIN", p),
       ),
-      stageNames: tournament.stages.slice(stageOffset).map((s) => s.name),
     };
-  } else if (bracket.status === "roundRobin" && bracket.bracketLayout && roundRobinData) {
-    const projectedLayout = bracket.bracketLayout;
-    const projection = projectRoundRobinBracket(roundRobinData.stage, roundRobin?.matches ?? [], {
-      layout: projectedLayout,
-      reset: tournament.grandFinalsReset,
-    });
-    const named = new Map(roundRobinData.participants.map((p) => [p.seed, p]));
-    bracketProjected = true;
-    bracketData = {
-      layout: projectedLayout,
-      matches: [],
-      participants: projection.seeding.order.flatMap((seed, i) =>
-        seed === null ? [] : [{ seed: i + 1, entryName: named.get(seed)?.entryName ?? `Seed ${seed}` }],
-      ),
-      vacant: projection.seeding.vacant,
-      reset: tournament.grandFinalsReset,
-      nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
-      roundNames: activeRoundNames(
-        bracketRoundNames(tournament.stages),
-        projectedLayout.bracket.format,
-        projectedLayout.bracket.size,
-      ),
-      stageNames: tournament.stages.slice(stageOffset).map((s) => s.name),
-    };
-  }
+  });
+
+  // None until the Pool completes (round-robin spec §5), from confirmed results.
+  const placements: PagePlacement[] =
+    sequence.status === "ok"
+      ? sequencePlacements(sequence.run).flatMap((p) => {
+          if (p.placement === null) return [];
+          const participant = participantsById.get(sequence.tournamentSeeds.participantIdOf(p.seed))!;
+          return [
+            {
+              participantId: participant.id,
+              entryName: participant.entryName,
+              seed: p.seed,
+              number: p.placement,
+              byDq: p.byDq,
+            },
+          ];
+        })
+      : [];
 
   return {
     tournamentId: tournament.id,
@@ -525,13 +355,214 @@ export async function tournamentPage(
     viewerRole: staff ?? null,
     stages,
     participants,
-    matches,
+    matches: built?.matches ?? [],
     placements,
-    bracket: bracketData,
-    bracketProjected,
-    roundRobin: roundRobinData,
+    segments: built?.segments ?? [],
     projected: tournament.status === "DRAFT",
-    blocked: bracket.status === "ok" ? [] : bracket.blocked,
+    blocked: sequence.status === "ok" ? [] : sequence.blocked,
+  };
+}
+
+interface StoredTournament {
+  nameRoundsFrom: NameRoundsFrom;
+  stages: { id: string; pools: { id: string }[] }[];
+}
+
+/** A Pool the Stages can't be laid out for (Draft only): nothing is known about it. */
+function emptyPool(
+  pool: { id: string; number: number; label: string | null },
+  roundRobin: boolean,
+  p: number,
+): PagePool {
+  void roundRobin;
+  return {
+    poolId: pool.id,
+    number: pool.number,
+    label: pool.label,
+    complete: false,
+    qualifierCount: null,
+    qualifiers: [],
+    section: { kind: "pool", stage: 1, pool: p + 1 },
+  };
+}
+
+/** Everything each segment draws from, worked out once from the loaded Tournament. */
+function buildSegments(
+  seq: LoadedSequence,
+  tournament: StoredTournament,
+  participantsById: ReadonlyMap<string, { id: string; entryName: string; tournamentDqAt: Date | null }>,
+  dqd: ReadonlySet<string>,
+) {
+  // Later Stages whose Participants aren't final yet are projected from the Stages before them.
+  const resolved = resolveSequence(seq.run, { project: true });
+  const segmentOfStage: number[] = [];
+  seq.layout.segments.forEach((segment, i) => segment.stages.forEach((n) => (segmentOfStage[n - 1] = i)));
+
+  const nameOf = (r: ResolvedSegment, local: number) =>
+    participantsById.get(seq.tournamentSeeds.participantIdOf(r.toSeed.get(local)!))!;
+  const toParticipant = (r: ResolvedSegment, local: number): PageMatchParticipant => ({
+    participantId: nameOf(r, local).id,
+    entryName: nameOf(r, local).entryName,
+    seed: local,
+  });
+  const members = (r: ResolvedSegment) => [...r.toSeed.keys()].sort((a, b) => a - b);
+
+  const matches: PageMatch[] = [];
+  const poolStates = new Map<
+    string,
+    { complete: boolean; qualifiers: PageQualifier[]; count: Qualifiers | null; section: PagePool["section"] }
+  >();
+  const segments: PageSegment[] = [];
+  const stageIdOfPool = new Map(tournament.stages.flatMap((s) => s.pools.map((p) => [p.id, s.id] as const)));
+
+  resolved.forEach((r, i) => {
+    const layout = r.layout;
+    const stageRows = layout.stages.map((n) => seq.stored.stages[n - 1]!);
+    const projected = r.status === "projected";
+    const known = r.status === "known";
+    if (layout.kind === "roundRobin") {
+      const stage = r.roundRobin!;
+      const row = stageRows[0]!;
+      const states = (known ? r.matches : []) as RoundRobinMatchState[];
+      const loaded = known ? roundRobinSegment(seq, i) : null;
+      const progress = roundRobinProgress(stage, states);
+      row.poolIds.forEach((id, p) =>
+        poolStates.set(id, {
+          complete: known && states.length > 0 && (progress.pools[p]?.complete ?? false),
+          qualifiers: [],
+          count: null,
+          section: { kind: "pool", stage: 1, pool: p + 1 },
+        }),
+      );
+      const cut = layout.endsTournament ? null : stageCut(layout.definition);
+      segments.push({
+        kind: "roundRobin",
+        stageId: row.id,
+        projected,
+        roundRobin: {
+          stage,
+          participants: members(r).map((local) => ({
+            seed: local,
+            entryName: nameOf(r, local).entryName,
+            dqFromTournament: stage.dqFromTournament.includes(local),
+          })),
+          matches: states.map((m) => {
+            const stored = loaded!.rows.get(roundRobinKey(m.position))!;
+            return { ...m, matchId: stored.id, version: stored.version };
+          }),
+          cut,
+        },
+      });
+      return;
+    }
+
+    const running = r.running!;
+    const states = (known ? r.matches : []) as MatchState[];
+    const progress = tournamentProgress(running, states);
+    const matchMap = matchStates(states);
+    const vacant = new Set(r.entering?.vacant ?? []);
+    const first = stageRows[0]!;
+    const naming = running.layout.bracket;
+    const lastStage = running.layout.stages.length;
+    stageRows.forEach((row, k) => {
+      row.poolIds.forEach((id, p) => {
+        const section = { kind: "pool", stage: k + 1, pool: p + 1 } as const;
+        const slots = row.status === "DRAFT" ? [] : qualifierSlots(running.layout, section);
+        poolStates.set(id, {
+          complete: known && (progress.stages[k]?.pools[p]?.complete ?? false),
+          count: running.layout.stages[k]?.pools[p]?.qualifiers ?? null,
+          section,
+          qualifiers: slots.flatMap((slot): PageQualifier[] => {
+            const seed = resolveSource(slot.source, matchMap);
+            return seed === null || vacant.has(seed)
+              ? []
+              : [
+                  {
+                    ...toParticipant(r, seed),
+                    side: slot.side,
+                    nextStage: layout.stages[0]! - 1 + slot.nextStage,
+                  },
+                ];
+          }),
+        });
+        void lastStage;
+      });
+    });
+    if (known) {
+      const loaded = bracketSegment(seq, i);
+      for (const row of loaded.rows.values()) {
+        const state = toMatchState(row, loaded.seeds);
+        const side = (id: string | null) => (id === null ? null : toParticipant(r, loaded.seeds.seedOf(id)));
+        let result: PageMatchResult | null = null;
+        if (row.status === "COMPLETED") {
+          result =
+            row.outcome === "DQ"
+              ? { outcome: "DQ", winnerId: row.winnerId!, dqParticipantId: row.dqParticipantId! }
+              : { outcome: "PLAYED", winnerId: row.winnerId!, scoreA: row.scoreA!, scoreB: row.scoreB! };
+        }
+        matches.push({
+          matchId: row.id,
+          version: row.version,
+          stageId: stageIdOfPool.get(row.poolId)!,
+          poolId: row.poolId,
+          bracketId: loaded.bracketId,
+          position: state.position,
+          side: row.side,
+          round: row.round,
+          status: row.status,
+          firstTo: row.firstTo,
+          participantA: side(row.participantAId),
+          participantB: side(row.participantBId),
+          result,
+        });
+      }
+    }
+    const firstRow = first.row;
+    segments.push({
+      kind: "bracket",
+      bracketId: first.id,
+      stageIds: stageRows.map((st) => st.id),
+      projected,
+      bracket: {
+        bracketId: first.id,
+        layout: running.layout,
+        matches: states,
+        participants: members(r).map((local) => ({
+          seed: local,
+          entryName: nameOf(r, local).entryName,
+          dqFromTournament: dqd.has(nameOf(r, local).id),
+        })),
+        vacant: [...vacant],
+        // Only the last Bracket plays to Grand Finals, so only it has a Reset (stage-sequences spec §2.1).
+        reset: layout.endsTournament && seq.run.reset,
+        nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
+        roundNames: activeRoundNames(firstRow.roundNames, naming.format, naming.size),
+        stageNames: stageRows.map((st) => st.name),
+        handOverCut: layout.endsTournament ? undefined : (stageCut(layout.definitions.at(-1)!) ?? undefined),
+      },
+    });
+  });
+
+  return {
+    segments,
+    matches,
+    segmentOfStage,
+    pool(
+      stageIndex: number,
+      p: number,
+      pool: { id: string; number: number; label: string | null },
+    ): PagePool {
+      const state = poolStates.get(pool.id)!;
+      return {
+        poolId: pool.id,
+        number: pool.number,
+        label: pool.label,
+        complete: state.complete,
+        qualifierCount: state.count,
+        qualifiers: state.qualifiers,
+        section: state.section,
+      };
+    },
   };
 }
 

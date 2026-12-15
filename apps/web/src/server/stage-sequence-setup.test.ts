@@ -6,7 +6,7 @@ import { setSeeds } from "./seeds";
 import { setupPage } from "./setup-page";
 import { defineStages } from "./stages";
 import { startStage } from "./start-stage";
-import { expectRuleViolation, rejectionOf } from "./testing/assertions";
+import { rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
 import { enterParticipants, setUpTournament } from "./testing/fixtures";
 import { homeList } from "./tournament-lists";
@@ -69,7 +69,7 @@ describe("defineStages with any sequence", () => {
       const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
       expect(page.formatChain).toEqual(["ROUND_ROBIN", "DOUBLE_ELIMINATION"]);
       expect(page.preset).toBe("ROUND_ROBIN_DOUBLE_ELIMINATION");
-      expect(page.checklist).toMatchObject({ stagesValid: true, blocked: [], notRunnable: null });
+      expect(page.checklist).toMatchObject({ stagesValid: true, blocked: [] });
     },
   );
 
@@ -196,11 +196,11 @@ describe("defineStages with any sequence", () => {
   });
 });
 
-describe("a sequence the app can't run yet", () => {
+describe("a sequence beyond the earlier shapes", () => {
   it.each([
     ["round robin → round robin → Double Elimination", "ROUND_ROBIN"],
     ["Single Elimination → round robin", "SINGLE_ELIMINATION"],
-  ] as const)("%s can be set up but is refused at Start", async (name, start) => {
+  ] as const)("%s is ready and starts", async (name, start) => {
     const { tournament, admin } = await seeded(13, start);
     const stages: Stages =
       start === "ROUND_ROBIN"
@@ -215,19 +215,14 @@ describe("a sequence the app can't run yet", () => {
 
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
     expect(page.checklist.stagesValid).toBe(true);
-    expect(page.checklist.notRunnable).toMatch(/can't be started yet/);
-    expect(page.checklist.ready).toBe(false);
+    expect(page.checklist.ready).toBe(true);
 
     const [first] = await stagesOf(tournament.id);
-    await expectRuleViolation(
-      startStage(db, admin.id, { tournamentId: tournament.id, stageId: first!.id, acceptWarnings: true }),
-      "SEQUENCE_NOT_RUNNABLE",
-    );
-    // Refused before anything changed.
-    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).status).toBe("DRAFT");
+    await startStage(db, admin.id, { tournamentId: tournament.id, stageId: first!.id, acceptWarnings: true });
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).status).toBe("STARTED");
   });
 
-  it("still reads on every page while in Draft", async () => {
+  it("reads on every page while in Draft, with the later Stages projected", async () => {
     const { tournament, admin } = await seeded(13);
     await defineStages(db, admin.id, {
       tournamentId: tournament.id,
@@ -240,23 +235,28 @@ describe("a sequence the app can't run yet", () => {
     await publishTournament(db, admin.id, { tournamentId: tournament.id });
 
     expect(await previewBracket(db, admin.id, { tournamentId: tournament.id })).toMatchObject({
-      status: "roundRobin",
+      status: "sequence",
+      segments: [{ kind: "roundRobin" }, { kind: "roundRobin" }, { kind: "bracket" }],
     });
     const page = await tournamentPage(db, admin.id, { slug: tournament.slug });
     expect(page.formatChain).toEqual(["ROUND_ROBIN", "ROUND_ROBIN", "DOUBLE_ELIMINATION"]);
+    expect(page.segments.map((s) => [s.kind, s.projected])).toEqual([
+      ["roundRobin", false],
+      ["roundRobin", true],
+      ["bracket", true],
+    ]);
     expect(
       (await homeList(db)).find((e) => e.kind === "tournament" && e.tournamentId === tournament.id),
     ).toMatchObject({ formatChain: ["ROUND_ROBIN", "ROUND_ROBIN", "DOUBLE_ELIMINATION"] });
 
-    // A first Bracket the app can't lay out yet is checked, not drawn.
     const second = await seeded(13, "SINGLE_ELIMINATION");
     await defineStages(db, second.admin.id, {
       tournamentId: second.tournament.id,
       stages: [elimination("Bracket", "SINGLE_ELIMINATION", { cut: 8 }), roundRobin("Finals")],
     });
     expect(await previewBracket(db, second.admin.id, { tournamentId: second.tournament.id })).toMatchObject({
-      status: "blocked",
-      blocked: [],
+      status: "sequence",
+      segments: [{ kind: "bracket" }, { kind: "roundRobin" }],
     });
   });
 });

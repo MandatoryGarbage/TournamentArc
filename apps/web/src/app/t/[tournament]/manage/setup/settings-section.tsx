@@ -10,6 +10,7 @@ import {
   type TournamentFormat,
   keepsStages,
   ROUND_NAME_MAX_LENGTH,
+  type RoundNames,
   SLUG_MAX_LENGTH,
   withoutBlankNames,
 } from "@tournamentarc/shared";
@@ -35,6 +36,8 @@ const selectClass =
 
 type SaveSettings = (input: SaveSettingsInput) => Promise<ActionResult<{ slug: string }>>;
 type Settings = Pick<SetupPage, "name" | "slug" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"> & {
+  /** The Round names of every Bracket after the first, by the Bracket's first Stage id (the first's are `roundNames`). */
+  otherRoundNames: Record<string, RoundNames>;
   /** The preset, or `null` for a custom sequence of Stages, which isn't a choice (stage-sequences spec §4.2). */
   format: TournamentFormat | null;
   titleId: string;
@@ -51,6 +54,7 @@ function savedSettings(setup: SetupPage): Settings {
     grandFinalsReset: setup.grandFinalsReset,
     nameRoundsFrom: setup.nameRoundsFrom,
     roundNames: setup.roundNames,
+    otherRoundNames: Object.fromEntries(setup.brackets.slice(1).map((b) => [b.bracketId, b.roundNames])),
     titleId: setup.title.titleId,
     description: setup.description ?? "",
     schedule: draftOf(setup.schedule, setup.event !== null),
@@ -91,6 +95,13 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     },
   });
 
+  // Each Bracket after the first keeps its own names, saved to its first Stage.
+  const changedBrackets = setup.brackets.slice(1).flatMap((b) => {
+    const names = draft.otherRoundNames[b.bracketId] ?? {};
+    return JSON.stringify(withoutBlankNames(names)) !== JSON.stringify(saved.otherRoundNames[b.bracketId])
+      ? [{ bracketId: b.bracketId, names }]
+      : [];
+  });
   const changes = {
     ...(editable && draft.name !== saved.name && { name: draft.name }),
     ...(slugEditable && draft.slug !== saved.slug && { slug: draft.slug }),
@@ -104,6 +115,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     ...(JSON.stringify(withoutBlankNames(draft.roundNames)) !== JSON.stringify(saved.roundNames) && {
       roundNames: draft.roundNames,
     }),
+    ...(changedBrackets.length > 0 && { bracketRoundNames: changedBrackets }),
   };
   // `schedule` is `undefined` when it didn't change.
   const dirty = Object.values(changes).some((change) => change !== undefined);
@@ -297,41 +309,39 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
               Reset, to use the generated name. Names apply to the whole Bracket, and are cleared if the
               Format or the number of Participants changes the Bracket.
             </p>
-            <ul className="grid gap-2 md:grid-cols-2">
-              {setup.rounds.map((round) => {
-                const value = draft.roundNames[round.key] ?? "";
-                return (
-                  <li key={round.key} className="flex items-center gap-2">
-                    <Input
-                      aria-label={`${round.side} ${round.generated}`}
-                      value={value}
-                      placeholder={round.generated}
-                      maxLength={ROUND_NAME_MAX_LENGTH}
-                      autoComplete="off"
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          roundNames: { ...draft.roundNames, [round.key]: e.target.value },
-                        })
-                      }
-                    />
-                    <span className="w-28 shrink-0 text-xs text-muted-foreground">{round.side}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={value === ""}
-                      aria-label={`Reset ${round.side} ${round.generated} to its generated name`}
-                      onClick={() =>
-                        setDraft({ ...draft, roundNames: { ...draft.roundNames, [round.key]: "" } })
-                      }
-                    >
-                      Reset
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
+            {setup.brackets.length > 1 ? (
+              // Several Brackets: one group each, named by its first Stage, saved to that Stage (spec §9).
+              setup.brackets.map((bracket, i) => (
+                <div
+                  key={bracket.bracketId}
+                  role="group"
+                  aria-label={`Round names: ${bracket.name}`}
+                  className="flex flex-col gap-2"
+                >
+                  <h4 className="text-sm font-medium">{bracket.name}</h4>
+                  <RoundNameFields
+                    rounds={bracket.rounds}
+                    names={i === 0 ? draft.roundNames : (draft.otherRoundNames[bracket.bracketId] ?? {})}
+                    onChange={(names) =>
+                      setDraft(
+                        i === 0
+                          ? { ...draft, roundNames: names }
+                          : {
+                              ...draft,
+                              otherRoundNames: { ...draft.otherRoundNames, [bracket.bracketId]: names },
+                            },
+                      )
+                    }
+                  />
+                </div>
+              ))
+            ) : (
+              <RoundNameFields
+                rounds={setup.rounds}
+                names={draft.roundNames}
+                onChange={(roundNames) => setDraft({ ...draft, roundNames })}
+              />
+            )}
           </fieldset>
         )}
 
@@ -362,5 +372,47 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         </div>
       </form>
     </SetupSection>
+  );
+}
+
+/** The inputs for naming a Bracket's Rounds: one per Round, with a Reset to the generated name. */
+function RoundNameFields({
+  rounds,
+  names,
+  onChange,
+}: {
+  rounds: SetupPage["rounds"];
+  names: RoundNames;
+  onChange: (names: RoundNames) => void;
+}) {
+  return (
+    <ul className="grid gap-2 md:grid-cols-2">
+      {rounds.map((round) => {
+        const value = names[round.key] ?? "";
+        return (
+          <li key={round.key} className="flex items-center gap-2">
+            <Input
+              aria-label={`${round.side} ${round.generated}`}
+              value={value}
+              placeholder={round.generated}
+              maxLength={ROUND_NAME_MAX_LENGTH}
+              autoComplete="off"
+              onChange={(e) => onChange({ ...names, [round.key]: e.target.value })}
+            />
+            <span className="w-28 shrink-0 text-xs text-muted-foreground">{round.side}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={value === ""}
+              aria-label={`Reset ${round.side} ${round.generated} to its generated name`}
+              onClick={() => onChange({ ...names, [round.key]: "" })}
+            >
+              Reset
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

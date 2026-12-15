@@ -2,7 +2,9 @@ import {
   correctionImpact as engineCorrectionImpact,
   correctResult as engineCorrectResult,
   correctRoundRobinResult,
+  correctionAcrossHandOver,
   roundRobinCorrectionImpact,
+  type SegmentMatches,
   tournamentProgress,
   type MatchPosition,
   type ReportedResult,
@@ -25,8 +27,6 @@ import {
 } from "./errors";
 import {
   findMatch,
-  loadStartedBracket,
-  loadStartedRoundRobin,
   participantSeed,
   roundRobinPositionOf,
   saveCompletion,
@@ -34,6 +34,7 @@ import {
   type ReportResultResult,
 } from "./matches";
 import { saveRoundRobin, saveRoundRobinCompletion, type LoadedRoundRobin } from "./round-robin-state";
+import { loadBracketOf, loadRoundRobinOf, type LoadedSequence } from "./sequence-state";
 import type { SeedMap } from "./bracket-state";
 import {
   correctResultEvents,
@@ -68,6 +69,12 @@ export interface CorrectionPreview {
    * Set only when the preview was asked about a corrected `result`.
    */
   roundRobin: RoundRobinImpact | null;
+  /**
+   * Why the corrected `result` is refused across a hand-over (stage-sequences spec §5): the Stage after
+   * this one has started and the correction would change who qualifies or an Entry Seed. `null` when it's
+   * allowed, or when the preview wasn't asked about a corrected `result`. Round robin Matches say it in `roundRobin`.
+   */
+  handOver: string | null;
 }
 
 /** One line of a Pool's Standings, by Participant id. */
@@ -91,7 +98,7 @@ export interface RoundRobinImpact {
   changesFinish: boolean;
   /** The Qualifiers (Participant ids) before and after, when a Bracket follows and the Pool is complete. */
   qualifiers: { before: string[]; after: string[] } | null;
-  /** The next Stage has started and this would change a Finish: it's refused. */
+  /** The next Stage has started and this would change who qualifies or an Entry Seed: it's refused. */
   blocked: boolean;
 }
 
@@ -118,18 +125,32 @@ export async function correctionPreview(
     if (!match) throw new NotFoundError("Match", matchId);
     requireCompleted(match);
     if (match.side === "ROUND_ROBIN") {
-      const loaded = await loadStartedRoundRobin(tx, tournamentId);
+      const loaded = await loadRoundRobinOf(tx, tournamentId, match);
       return {
         match,
         clears: [],
         blockedBy: [],
+        handOver: null,
         roundRobin: result
           ? roundRobinImpactOf(loaded, match, reportedFrom(result, match, loaded.seeds))
           : null,
       };
     }
-    const bracket = await loadStartedBracket(tx, tournamentId);
-    return { match, ...impactOf(bracket, match), roundRobin: null };
+    const bracket = await loadBracketOf(tx, tournamentId, match);
+    let handOver: string | null = null;
+    if (result && bracket.nextStarted && !bracket.last) {
+      const { position } = toMatchState(match, bracket.seeds);
+      const correction = engineCorrectResult(
+        bracket.running,
+        bracket.matches,
+        position,
+        reportedFrom(result, match, bracket.seeds),
+      );
+      if (correction.status === "ok") {
+        handOver = changesHandOver(bracket.sequence, bracket.segment, correction.matches, true);
+      }
+    }
+    return { match, ...impactOf(bracket, match), roundRobin: null, handOver };
   });
 }
 
@@ -160,6 +181,20 @@ function roundRobinImpactOf(
     if (impact.code === "invalidScore") throw new RuleViolationError("INVALID_SCORE", impact.message);
     throw new Error(`The engine refused the preview: ${impact.message}`);
   }
+  // Once the next Stage has started, what's refused is a change to who qualifies or an Entry Seed.
+  const handOver = !loaded.last && loaded.laterStageStarted && impact.changesFinish;
+  let blocked = false;
+  if (handOver) {
+    const corrected = correctRoundRobinResult(
+      loaded.stage,
+      loaded.matches,
+      roundRobinPositionOf(loaded, row),
+      reported,
+    );
+    if (corrected.status === "ok") {
+      blocked = changesHandOver(loaded.sequence, loaded.segment, corrected.matches, true) !== null;
+    }
+  }
   const lines = (rows: StandingsRow[]): StandingsLineIds[] =>
     rows.map((r) => ({
       participantId: loaded.seeds.participantIdOf(r.seed),
@@ -180,8 +215,24 @@ function roundRobinImpactOf(
       before: ids(impact.qualifiers.before),
       after: ids(impact.qualifiers.after),
     },
-    blocked: loaded.laterStageStarted && impact.changesFinish,
+    blocked,
   };
+}
+
+/**
+ * The reason a correction in segment `index`, which leaves `corrected` as its Match states, is refused
+ * across a hand-over (stage-sequences spec §5): the next Stage has started and it would change who
+ * qualifies or an Entry Seed. `null` when it's allowed. A correction in the last segment has no hand-over.
+ */
+export function changesHandOver(
+  seq: LoadedSequence,
+  index: number,
+  corrected: SegmentMatches,
+  nextStarted: boolean,
+): string | null {
+  if (index >= seq.layout.segments.length - 1) return null;
+  const check = correctionAcrossHandOver(seq.run, index, corrected, { nextSegmentStarted: nextStarted });
+  return check.status === "rejected" ? check.message : null;
 }
 
 /**
@@ -196,12 +247,10 @@ async function correctRoundRobinMatch(
   row: Match,
   result: CorrectResultInput["result"],
 ): Promise<CorrectResultResult> {
-  const loaded = await loadStartedRoundRobin(tx, row.tournamentId);
+  const loaded = await loadRoundRobinOf(tx, row.tournamentId, row);
   const position = roundRobinPositionOf(loaded, row);
   const reported = reportedFrom(result, row, loaded.seeds);
-  const correction = correctRoundRobinResult(loaded.stage, loaded.matches, position, reported, {
-    laterStageStarted: loaded.laterStageStarted,
-  });
+  const correction = correctRoundRobinResult(loaded.stage, loaded.matches, position, reported);
   if (correction.status === "rejected") {
     if (correction.code === "invalidScore") throw new RuleViolationError("INVALID_SCORE", correction.message);
     if (correction.code === "laterStageStarted") {
@@ -209,6 +258,13 @@ async function correctRoundRobinMatch(
     }
     throw new Error(`The engine refused the correction: ${correction.message}`);
   }
+  const refused = changesHandOver(
+    loaded.sequence,
+    loaded.segment,
+    correction.matches,
+    loaded.laterStageStarted,
+  );
+  if (refused !== null) throw new RuleViolationError("LATER_STAGE_STARTED", refused);
   const corrected = correction.matches.find(
     (m) =>
       m.position.round === position.round &&
@@ -281,7 +337,7 @@ export async function correctResult(
     const row = await findMatch(tx, tournamentId, matchId, version);
     requireCompleted(row);
     if (row.side === "ROUND_ROBIN") return correctRoundRobinMatch(tx, actingUserId, row, result);
-    const bracket = await loadStartedBracket(tx, tournamentId);
+    const bracket = await loadBracketOf(tx, tournamentId, row);
     const { position } = toMatchState(row, bracket.seeds);
     const reported: ReportedResult =
       result.outcome === "PLAYED"
@@ -298,6 +354,13 @@ export async function correctResult(
       throw new Error(`The engine refused the correction: ${correction.message}`);
     }
 
+    const refused = changesHandOver(
+      bracket.sequence,
+      bracket.segment,
+      correction.matches,
+      bracket.nextStarted,
+    );
+    if (refused !== null) throw new RuleViolationError("LATER_STAGE_STARTED", refused);
     const corrected = correction.matches.find((m) => positionKey(m.position) === positionKey(position))!;
     const winnerChanged = bracket.seeds.participantIdOf(corrected.result!.winner) !== row.winnerId;
     if (winnerChanged) requireConfirmed(impactOf(bracket, row).clears, confirmedClears);
@@ -342,7 +405,7 @@ export function impactOf(
   const impact = engineCorrectionImpact(bracket.running, bracket.matches, position);
   // The Match is Completed, so the engine can always work out its impact.
   if (impact.status === "rejected") throw new Error(`The engine refused the preview: ${impact.message}`);
-  // A Match against a vacant Bracket Seed is a Bye: it has no row, and nobody sees it cleared.
+  // A Match against a vacant Entry Seed is a Bye: it has no row, and nobody sees it cleared.
   const rowAt = (p: MatchPosition) => bracket.rows.get(positionKey(p)) ?? [];
   return { clears: impact.affected.flatMap(rowAt), blockedBy: impact.blockedBy.flatMap(rowAt) };
 }
@@ -400,7 +463,7 @@ export async function saveReopening(
     }
   }
 
-  const tournamentReopened = before.completed && !after.completed;
+  const tournamentReopened = bracket.last && before.completed && !after.completed;
   if (tournamentReopened) {
     const { count } = await tx.tournament.updateMany({
       where: { id: bracket.tournamentId, status: "COMPLETED" },

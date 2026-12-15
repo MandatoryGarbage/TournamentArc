@@ -1,7 +1,14 @@
 import type { MatchPosition, MatchState } from "@tournamentarc/bracket-engine";
 import type { LiveMatch, MatchPanelMatch, MatchPanelParticipant, MatchQueueRow } from "@tournamentarc/shared";
 import { matchKey, type RoundRobinMatch } from "@/components/round-robin/model";
-import { matchPosition, positionKey, seedIndex, toMatchState, toRoundRobinState } from "./engine-state";
+import {
+  matchPosition,
+  sameBracket,
+  positionKey,
+  seedIndex,
+  toMatchState,
+  toRoundRobinState,
+} from "./engine-state";
 import type { QueueProjection } from "./project";
 import { snapshotRoundKey, type BracketSnapshot, type QueuedReport, type QueuedReportStatus } from "./types";
 
@@ -226,9 +233,11 @@ export function overlayBracketMatches(
   matches: readonly MatchState[],
   snapshot: BracketSnapshot | null,
   projection: QueueProjection | null,
+  /** The Bracket being drawn (its first Stage's id). A snapshot of another Bracket never applies to it. */
+  bracketId?: string,
 ): BracketOverlay {
   // A round robin Stage has no Bracket to draw.
-  if (!snapshot || snapshot.roundRobin || !hasProvisional(projection))
+  if (!snapshot || snapshot.roundRobin || !hasProvisional(projection) || !sameBracket(snapshot, bracketId))
     return { matches, provisional: noPositions };
   const index = seedIndex(snapshot.seeds);
   const projected = new Map<string, MatchState>();
@@ -291,8 +300,10 @@ export interface BracketMatchRef {
 export function overlayMatchRefs<T extends BracketMatchRef>(
   stored: readonly T[],
   projection: QueueProjection | null,
+  snapshot?: Pick<BracketSnapshot, "bracketId"> | null,
+  bracketId?: string,
 ): readonly (T | BracketMatchRef)[] {
-  if (!hasProvisional(projection)) return stored;
+  if (!hasProvisional(projection) || (snapshot && !sameBracket(snapshot, bracketId))) return stored;
   const held = new Set(stored.map((m) => positionKey(m.position)));
   const extra = projection.matches
     .filter(

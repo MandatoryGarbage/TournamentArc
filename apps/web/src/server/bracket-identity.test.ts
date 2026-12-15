@@ -243,11 +243,13 @@ describe("custom Round names", () => {
     });
     expect(stages[1]!.roundNames).toBeNull();
     expect(stages[0]!.id).toBe(stageIds[0]);
-    expect((await roundNaming(db, tournament.id)).custom).toEqual({ "winners:1": "Pools Opener" });
+    expect((await roundNaming(db, tournament.id)).get(stageIds[0]!)!.custom).toEqual({
+      "winners:1": "Pools Opener",
+    });
 
     await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, roundNames: {} });
     expect((await db.stage.findUniqueOrThrow({ where: { id: stageIds[0]! } })).roundNames).toBeNull();
-    expect((await roundNaming(db, tournament.id)).custom).toEqual({});
+    expect((await roundNaming(db, tournament.id)).get(stageIds[0]!)!.custom).toEqual({});
   });
 
   it("belong to the Bracket Stage after a round robin Stage, not the round robin one", async () => {
@@ -266,7 +268,9 @@ describe("custom Round names", () => {
     expect(stages.map((s) => s.format)).toEqual(["ROUND_ROBIN", "DOUBLE_ELIMINATION"]);
     expect(stages[0]!.roundNames).toBeNull();
     expect(stages[1]!.roundNames).toMatchObject({ names: { "winners:1": "Bracket Opener" } });
-    expect((await roundNaming(db, tournament.id)).custom).toEqual({ "winners:1": "Bracket Opener" });
+    expect((await roundNaming(db, tournament.id)).get(stages[1]!.id)!.custom).toEqual({
+      "winners:1": "Bracket Opener",
+    });
   });
 
   it("are kept for the old column too, until it's dropped", async () => {

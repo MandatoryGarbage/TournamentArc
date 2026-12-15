@@ -1,3 +1,4 @@
+import { bracketAt, roundRobinAt } from "@/lib/page-segments";
 import { standardSeedOrder } from "@tournamentarc/bracket-engine";
 import type { Match } from "@tournamentarc/db";
 import type { LiveMatch } from "@tournamentarc/shared";
@@ -7,7 +8,7 @@ import { replayQueue } from "@/lib/offline/replay";
 import { bWins, queueReport } from "@/lib/offline/testing";
 import type { QueuedReport } from "@/lib/offline/types";
 import { describe, expect, it } from "vitest";
-import { loadBracket } from "./bracket-state";
+import { loadBracket } from "./sequence-state";
 import { bracketSnapshot } from "./bracket-snapshot";
 import { correctionPreview, correctResult } from "./corrections";
 import { correctionPreviewView } from "./correction-view";
@@ -169,7 +170,7 @@ async function playTwelve(t: Awaited<ReturnType<typeof setUp>>) {
 }
 
 describe("Pools into a Double Elimination Bracket", () => {
-  it("starts Stage 2 from the Qualifiers by Bracket Seed, with same-Pool Participants in opposite halves", async () => {
+  it("starts Stage 2 from the Qualifiers by Entry Seed, with same-Pool Participants in opposite halves", async () => {
     const t = await setUp({ count: 12, pools: 3, qualifiers: 2, reset: true });
     await t.start(0);
     expect(await db.match.count({ where: { tournamentId: t.tournamentId } })).toBe(18);
@@ -184,13 +185,14 @@ describe("Pools into a Double Elimination Bracket", () => {
     expect(started.stage.status).toBe("STARTED");
 
     // 6 Qualifiers (every 1st by Seed: 1, 3, 5, then every 2nd by Seed: 2, 6, 9 with 6 and 9 swapped so
-    // Pool 1's 1st and 2nd are in different halves) in a Bracket of 8: Bracket Seeds 7 and 8 are Byes.
+    // Pool 1's 1st and 2nd are in different halves) in a Bracket of 8: Entry Seeds 7 and 8 are Byes.
     const bracket = await loadBracket(db, t.tournamentId);
-    if (bracket.status !== "ok" || !bracket.pools) throw new Error("expected the Bracket");
-    expect(bracket.pools.seeding.order).toEqual([1, 3, 5, 2, 9, 6]);
+    if (bracket.status !== "ok") throw new Error("expected the Bracket");
+    const seeding = bracket.sequence.resolved[bracket.segment]!.entering!;
+    expect(seeding.order).toEqual([1, 3, 5, 2, 9, 6]);
     const slotOf = new Map(standardSeedOrder(8).map((seed, slot) => [seed, slot]));
     const half = (tournamentSeed: number) =>
-      slotOf.get(bracket.pools!.seeding.toEntrySeed.get(tournamentSeed)!)! < 4 ? "top" : "bottom";
+      slotOf.get(seeding.toEntrySeed.get(tournamentSeed)!)! < 4 ? "top" : "bottom";
     for (const pair of [
       [1, 6],
       [5, 2],
@@ -205,7 +207,7 @@ describe("Pools into a Double Elimination Bracket", () => {
     const ready = rows
       .filter((m) => m.status === "READY")
       .map((m) => `${t.entry(m.participantAId)} v ${t.entry(m.participantBId)}`);
-    // Bracket Seeds 4 v 5 and 3 v 6 are the two Round 1 Matches without a Bye: Players 2 v 9, and 5 v 6.
+    // Entry Seeds 4 v 5 and 3 v 6 are the two Round 1 Matches without a Bye: Players 2 v 9, and 5 v 6.
     expect(ready.sort()).toEqual(["Player 2 v Player 9", "Player 5 v Player 6"]);
   });
 
@@ -357,16 +359,16 @@ describe("a Participant DQ'd from the Tournament in a qualifying place", () => {
     return t;
   }
 
-  it("doesn't qualify, isn't replaced, and their Bracket Seed plays as a Bye that is never stored", async () => {
+  it("doesn't qualify, isn't replaced, and their Entry Seed plays as a Bye that is never stored", async () => {
     const t = await vacancy();
     await t.start(1);
 
     const bracket = await loadBracket(db, t.tournamentId);
-    if (bracket.status !== "ok" || !bracket.pools) throw new Error("expected the Bracket");
+    if (bracket.status !== "ok") throw new Error("expected the Bracket");
     // 1sts: Players 1 and 2; 2nds: Player 4 and the DQ'd Player 6's empty place, by Seed.
-    expect(bracket.pools.seeding.order).toEqual([1, 2, 4, null]);
+    expect(bracket.sequence.resolved[bracket.segment]!.entering!.order).toEqual([1, 2, 4, null]);
     expect([...bracket.phantom]).toEqual([4]);
-    // The Match of Bracket Seeds 1 v 4 is a Bye: only Players 2 v 4 and the Final are stored.
+    // The Match of Entry Seeds 1 v 4 is a Bye: only Players 2 v 4 and the Final are stored.
     const rows = await t.bracketRows();
     expect(
       rows.map(
@@ -385,16 +387,16 @@ describe("a Participant DQ'd from the Tournament in a qualifying place", () => {
 });
 
 describe("what the pages show", () => {
-  it("projects the Bracket after the Pools in Draft, by Bracket Seed, before and as the Pools are played", async () => {
+  it("projects the Bracket after the Pools in Draft, by Entry Seed, before and as the Pools are played", async () => {
     const t = await setUp({ count: 12, pools: 3, qualifiers: 2, reset: true });
 
     const draft = await tournamentPage(db, t.admin.id, { slug: t.tournament.slug });
     expect(draft.format).toBe("ROUND_ROBIN_DOUBLE_ELIMINATION");
-    expect(draft.bracketProjected).toBe(true);
-    expect(draft.roundRobin?.cut).toBe(6);
-    // The Bracket is laid out for the Cut: 6 Qualifiers in 8 slots, named by Bracket Seed.
-    expect(draft.bracket?.layout.bracket.participantCount).toBe(6);
-    expect(draft.bracket?.participants.map((p) => `${p.seed}:${p.entryName}`)).toEqual([
+    expect(draft.segments[1]!.projected).toBe(true);
+    expect(roundRobinAt(draft)?.cut).toBe(6);
+    // The Bracket is laid out for the Cut: 6 Qualifiers in 8 slots, named by Entry Seed.
+    expect(bracketAt(draft)?.layout.bracket.participantCount).toBe(6);
+    expect(bracketAt(draft)?.participants.map((p) => `${p.seed}:${p.entryName}`)).toEqual([
       "1:Player 1",
       "2:Player 2",
       "3:Player 3",
@@ -409,11 +411,11 @@ describe("what the pages show", () => {
     await t.start(0);
     await t.win(12, 1); // Pool 1's top Seed loses to its bottom one.
     const running = await tournamentPage(db, t.admin.id, { slug: t.tournament.slug });
-    expect(running.bracketProjected).toBe(true);
+    expect(running.segments[1]!.projected).toBe(true);
     expect(running.matches).toEqual([]);
   });
 
-  it("shows a running Bracket's Matches with Bracket Seeds, and none against a vacant Bracket Seed", async () => {
+  it("shows a running Bracket's Matches with Entry Seeds, and none against a vacant Entry Seed", async () => {
     const t = await setUp({ count: 6, pools: 2, qualifiers: 2, format: "ROUND_ROBIN_SINGLE_ELIMINATION" });
     await t.start(0);
     for (const n of [3, 6]) {
@@ -431,10 +433,10 @@ describe("what the pages show", () => {
     await t.start(1);
 
     const page = await tournamentPage(db, null, { slug: t.tournament.slug });
-    expect(page.bracketProjected).toBeFalsy();
-    expect(page.bracket?.vacant).toEqual([4]);
-    // Bracket Seeds 1 and 2 are the Pools' winners, 3 is Player 4; Bracket Seed 4 is empty.
-    expect(page.bracket?.participants.map((p) => `${p.seed}:${p.entryName}`)).toEqual([
+    expect(page.segments[1]!.projected).toBe(false);
+    expect(bracketAt(page)?.vacant).toEqual([4]);
+    // Entry Seeds 1 and 2 are the Pools' winners, 3 is Player 4; Entry Seed 4 is empty.
+    expect(bracketAt(page)?.participants.map((p) => `${p.seed}:${p.entryName}`)).toEqual([
       "1:Player 1",
       "2:Player 2",
       "3:Player 4",
@@ -529,7 +531,7 @@ async function expectStagesBlocked(operation: Promise<unknown>) {
   expect((error as { name: string }).name).toBe("StagesBlockedError");
 }
 
-describe("offline reporting with a vacant Bracket Seed", () => {
+describe("offline reporting with a vacant Entry Seed", () => {
   it("projects Queued reports as the server writes them, and sends them on reconnect", async () => {
     // 6 Participants in 2 Pools of 3, top 2 of each into Double Elimination, with one place vacant.
     const t = await setUp({ count: 6, pools: 2, qualifiers: 2 });

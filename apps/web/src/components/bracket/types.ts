@@ -34,6 +34,8 @@ export type BracketSection = { kind: "bracket" } | { kind: "pool"; stage: number
  *   Stage that hasn't started) is drawn the same way as in the Projected Bracket.
  */
 export interface BracketData {
+  /** The Bracket this is: its first Stage's id (`Match.bracketId`). Positions repeat across Brackets, so Matches are told apart by it. None unless given. */
+  bracketId?: string;
   /** The engine's Tournament layout (`tournamentLayout(...).layout`). */
   layout: TournamentLayout;
   /** Every Match that exists, in any order. Empty for the Projected Bracket. */
@@ -41,8 +43,8 @@ export interface BracketData {
   /** Every Participant in the Tournament, in any order. */
   participants: readonly BracketParticipant[];
   /**
-   * Bracket Seeds nobody holds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
-   * Tournament in a qualifying place doesn't qualify and isn't replaced, so their Bracket Seed plays as
+   * Entry Seeds nobody holds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
+   * Tournament in a qualifying place doesn't qualify and isn't replaced, so their Entry Seed plays as
    * a Bye. They're treated as DQ'd from the Tournament when projecting, and every Match against one is
    * left out, like a Match against a Bye. None unless given.
    */
@@ -61,6 +63,11 @@ export interface BracketData {
    * without a name here is called "Stage N".
    */
   stageNames?: readonly string[];
+  /**
+   * Set when the Bracket hands over its Qualifiers at its Cut to a Stage of another kind: how many there are.
+   * Its Qualifier slots then read "→ Top {handOverCut}". None unless given.
+   */
+  handOverCut?: number;
   /**
    * `positionKey`s of Matches whose state comes from Queued reports (offline reporting, ui-core
    * §6.9): drawn as Provisional. Their results never fill a Qualifier slot, and a later Stage's

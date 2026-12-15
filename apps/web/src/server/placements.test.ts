@@ -5,10 +5,11 @@ import {
 } from "@tournamentarc/bracket-engine";
 import type { EliminationFormat as Format } from "./tournament-format";
 import { describe, expect, it } from "vitest";
-import { loadBracket, positionKey, saveProgression, type LoadedBracket } from "./bracket-state";
+import { positionKey, saveProgression, type LoadedBracket } from "./bracket-state";
+import { loadBracket } from "./sequence-state";
 import { InvalidInputError, NotFoundError } from "./errors";
 import { reportResult } from "./matches";
-import { placementsForPlayer, placementsForTournament, storePlacements } from "./placements";
+import { placementsForPlayer, placementsForTournament, syncPlacements } from "./placements";
 import { startStage } from "./start-stage";
 import { rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
@@ -110,7 +111,7 @@ async function reportDq(tournamentId: string, a: number, b: number, dq: number) 
     });
     if (progression.status !== "ok") throw new Error(progression.message);
     await saveProgression(tx, bracket, progression);
-    await storePlacements(tx, bracket, progression.matches);
+    await syncPlacements(tx, bracket.sequence, bracket.segment, progression.matches);
   });
 }
 
@@ -191,17 +192,19 @@ describe("storing Placements when the Tournament completes", () => {
     const before = await storedPlacements(tournament.id);
     const bracket = await loaded(tournament.id);
 
-    await db.$transaction((tx) => storePlacements(tx, bracket, bracket.matches));
+    await db.$transaction((tx) => syncPlacements(tx, bracket.sequence, bracket.segment, bracket.matches));
     expect(await storedPlacements(tournament.id)).toEqual(before);
 
     // As a correction that clears the final's result would leave it.
     const reopened: MatchState[] = bracket.matches.map((m) =>
       m.position.round === 2 ? { ...m, status: "ready", result: null } : m,
     );
-    expect(await db.$transaction((tx) => storePlacements(tx, bracket, reopened))).toEqual([]);
+    expect(
+      await db.$transaction((tx) => syncPlacements(tx, bracket.sequence, bracket.segment, reopened)),
+    ).toEqual([]);
     expect(await storedPlacements(tournament.id)).toEqual([]);
 
-    await db.$transaction((tx) => storePlacements(tx, bracket, bracket.matches));
+    await db.$transaction((tx) => syncPlacements(tx, bracket.sequence, bracket.segment, bracket.matches));
     expect(await storedPlacements(tournament.id)).toEqual(before);
   });
 });

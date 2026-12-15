@@ -1,3 +1,4 @@
+import { legacyPage, type LegacyStage } from "@/test/legacy-page";
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { played, roundRobinData } from "@/components/round-robin/fixtures";
@@ -26,7 +27,7 @@ function rrPage(
   extra: Partial<TournamentPage> = {},
   pools = roundRobin?.stage.pools.length ?? 1,
 ): { page: TournamentPage; stage: PageStage } {
-  const stage: PageStage = {
+  const stage: LegacyStage = {
     stageId: "s1",
     name: "Pools",
     slug: "pools",
@@ -43,7 +44,7 @@ function rrPage(
       section: { kind: "pool", stage: 1, pool: i + 1 },
     })),
   };
-  const page = {
+  const page = legacyPage({
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
@@ -68,13 +69,12 @@ function rrPage(
     participants: [],
     matches: [],
     placements: [],
-    bracket: null,
     roundRobin,
     projected: false,
     blocked: [],
     ...extra,
-  } as TournamentPage;
-  return { page, stage };
+  });
+  return { page, stage: page.stages[0]! };
 }
 
 const read = (page: TournamentPage, stage: PageStage, pool?: number): StagePage => ({

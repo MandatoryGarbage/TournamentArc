@@ -175,6 +175,14 @@ export const editTournamentSettingsInput = z.object({
   nameRoundsFrom: nameRoundsFrom.optional(),
   /** Replaces every custom Round name. Display only, so also changeable at any time. */
   roundNames: roundNames.optional(),
+  /**
+   * Replaces the custom Round names of the listed Brackets (stage-sequences spec §9), each named by its
+   * first Stage's id. `roundNames` is the first Bracket's. Display only, so also changeable at any time.
+   */
+  bracketRoundNames: z
+    .array(z.object({ bracketId: id, names: roundNames }))
+    .max(50)
+    .optional(),
 });
 export type EditTournamentSettingsInput = z.input<typeof editTournamentSettingsInput>;
 

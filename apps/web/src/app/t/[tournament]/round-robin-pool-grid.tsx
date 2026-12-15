@@ -1,10 +1,11 @@
-import { hasRoundRobin } from "@tournamentarc/shared";
 import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
 import { MatchRoundRobinPool } from "@/components/staff/match-round-robin-pool";
 import { poolModels, type PoolModel, type RoundRobinData } from "@/components/round-robin/model";
 import { DqTag } from "@/components/round-robin/standings";
 import { poolHref } from "@/lib/tournament-paths";
 import type { PageStage, TournamentPage } from "@/server/tournament-page";
+import { isProjectedStage, roundRobinOf } from "@/lib/page-segments";
 import { poolName } from "./pool-grid";
 
 // A round robin Stage's Pools as a grid of cards (round-robin spec §7.1): each with its progress, its
@@ -120,9 +121,9 @@ function PoolCard({
   );
 }
 
-/** Whether a Stage is the Tournament's round robin Stage: only Stage 1 can be (round-robin spec §2.1). */
-export const isRoundRobinStage = (page: Pick<TournamentPage, "format">, stage: Pick<PageStage, "number">) =>
-  hasRoundRobin(page.format) && stage.number === 1;
+/** Whether a Stage is a round robin Stage: each Stage is drawn by its own Format (stage-sequences spec §8). */
+export const isRoundRobinStage = (_page: unknown, stage: Pick<PageStage, "format">) =>
+  stage.format === "ROUND_ROBIN";
 
 /**
  * A round robin Stage's content (round-robin spec §7.1): a Stage with several Pools shows the grid of
@@ -133,10 +134,10 @@ export function RoundRobinStageContent({
   page,
   stage,
 }: {
-  page: Pick<TournamentPage, "slug" | "eventSlug" | "tournamentId" | "roundRobin" | "blocked">;
+  page: Pick<TournamentPage, "slug" | "eventSlug" | "tournamentId" | "segments" | "blocked">;
   stage: PageStage;
 }) {
-  const data = page.roundRobin;
+  const data = roundRobinOf(page, stage);
   if (!data) {
     return (
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
@@ -147,14 +148,30 @@ export function RoundRobinStageContent({
       </div>
     );
   }
-  if (stage.pools.length > 1) return <RoundRobinPoolGrid page={page} stage={stage} data={data} />;
+  const projected = isProjectedStage(page, stage) && (
+    <p className="text-sm text-muted-foreground" data-testid="stage-projected">
+      <Badge variant="outline">Projected, may change</Badge> Who plays here is known once the Stage before is
+      Completed. Until then it&apos;s projected from its Standings, assuming the higher Seed wins every Match.
+    </p>
+  );
+  if (stage.pools.length > 1) {
+    return (
+      <>
+        {projected}
+        <RoundRobinPoolGrid page={page} stage={stage} data={data} />
+      </>
+    );
+  }
   return (
-    <MatchRoundRobinPool
-      tournamentId={page.tournamentId}
-      slug={page.slug}
-      data={data}
-      pool={1}
-      label={stage.name}
-    />
+    <>
+      {projected}
+      <MatchRoundRobinPool
+        tournamentId={page.tournamentId}
+        slug={page.slug}
+        data={data}
+        pool={1}
+        label={stage.name}
+      />
+    </>
   );
 }

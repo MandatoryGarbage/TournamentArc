@@ -1,3 +1,4 @@
+import { legacyPage, type LegacyStage } from "@/test/legacy-page";
 import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bracketData, layoutFor, W } from "@/components/bracket/fixtures";
@@ -36,7 +37,7 @@ vi.mock("@/components/participant-panel", () => ({
     ) : null,
 }));
 
-const stage = (number: number, name: string, status: PageStage["status"]): PageStage => ({
+const stage = (number: number, name: string, status: PageStage["status"]): LegacyStage => ({
   stageId: `stage-${number}`,
   name,
   slug: name.toLowerCase(),
@@ -56,12 +57,12 @@ const stage = (number: number, name: string, status: PageStage["status"]): PageS
   ],
 });
 
-function page(stages: PageStage[], version = 1): TournamentPage {
+function page(stages: LegacyStage[], version = 1): TournamentPage {
   const layout = layoutFor("singleElimination", 8, [
     { cut: 4, pools: 1, firstTo: 2 },
     { cut: null, pools: 1, firstTo: 3 },
   ]);
-  return {
+  return legacyPage({
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
@@ -96,10 +97,9 @@ function page(stages: PageStage[], version = 1): TournamentPage {
     ],
     placements: [],
     bracket: bracketData(layout, { stageNames: ["Pools", "Top 4"] }),
-    roundRobin: null,
     projected: false,
     blocked: [],
-  };
+  });
 }
 
 function setup(reads: TournamentPage[], role: "ADMIN" | "ORGANIZER" = "ADMIN") {

@@ -11,7 +11,8 @@ import type {
 } from "@tournamentarc/db";
 import type { MatchState } from "@tournamentarc/bracket-engine";
 import { RESERVED_STAGE_SLUGS, uniqueSlugs } from "@tournamentarc/shared";
-import { loadBracket, positionKey } from "../bracket-state";
+import { positionKey } from "../bracket-state";
+import { loadBracket } from "../sequence-state";
 import { createEvent } from "../events";
 import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";

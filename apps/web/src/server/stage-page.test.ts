@@ -1,3 +1,4 @@
+import { bracketAt, roundRobinAt } from "@/lib/page-segments";
 import { describe, expect, it } from "vitest";
 import { NotFoundError } from "./errors";
 import { findPool, narrowToStage, stagePageForVisitor } from "./stage-page";
@@ -72,7 +73,7 @@ describe("stagePageForVisitor", () => {
       pool: "1",
     });
     expect(read.pool).toMatchObject({ qualifierCount: { winners: 1, losers: 1 }, qualifiers: [] });
-    expect(read.page.bracket).not.toBeNull();
+    expect(bracketAt(read.page)).not.toBeNull();
   });
 
   it("is not found for an unknown Tournament, Stage or Pool", async () => {

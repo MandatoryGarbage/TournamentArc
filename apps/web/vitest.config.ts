@@ -17,6 +17,8 @@ export default defineConfig({
         plugins: [react()],
         test: {
           name: "integration",
+          // Running a round robin or a Bracket to completion reads the whole Tournament for every report.
+          testTimeout: 30_000,
           include: ["src/server/**/*.test.{ts,tsx}"],
           environment: "node",
           globalSetup: ["src/server/testing/global-setup.ts"],

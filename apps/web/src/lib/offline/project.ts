@@ -16,6 +16,7 @@ import {
   newMatch,
   positionKey,
   queuedPosition,
+  sameBracket,
   roundRobinStateKey,
   sameState,
   seedIndex,
@@ -114,7 +115,7 @@ function bracketStates(snapshot: BracketSnapshot, index: SeedIndex): MatchState[
  * diffing projections, so it's the same for a report the projection holds back: a Conflict still
  * has dependents, whatever the snapshot says about its Match now. A Match nobody reported that the
  * snapshot has Completed ends the chain: its result is the server's. A Match against a vacant
- * Bracket Seed that's still waiting passes the chain through.
+ * Entry Seed that's still waiting passes the chain through.
  */
 export function reportDependencies(
   snapshot: BracketSnapshot,
@@ -330,6 +331,8 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
 
   /** Why `r` can't be applied to the current projection, `"satisfied"`, or null after applying it. */
   const apply = (r: QueuedReport): Refusal | "satisfied" | null => {
+    // A report of another Bracket's Match (the snapshot has moved on) never matches one by position.
+    if (!sameBracket(snapshot, r.bracketId)) return { reason: "notReady", message: CHANGED_SINCE_QUEUED };
     const k = positionKey(r.position);
     const match = states.find((s) => model.keyOf(s) === k);
     const a = index.seedOf(r.participantAId);
@@ -376,7 +379,7 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
   // Projected rows: unchanged Matches are the snapshot's own objects.
   const rows = new Map(snapshot.matches.map((m) => [positionKey(queuedPosition(m)), m]));
   const provisional = new Set<string>();
-  // A Match against a vacant Bracket Seed is a Bye: never a row, and its Seed is nobody.
+  // A Match against a vacant Entry Seed is a Bye: never a row, and its Seed is nobody.
   const vacant: ReadonlySet<number> = new Set(snapshot.vacant);
   const matches = states
     .filter((state) => !isVacantMatch(state, vacant))

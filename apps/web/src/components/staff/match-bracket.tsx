@@ -59,8 +59,8 @@ export function MatchBracket({
   const interactive = (staff ?? role != null) && (stored.length > 0 || unstarted !== undefined);
   // Inside `manage`, Queued reports are applied to the Matches (ui-core §6.9): their results and
   // the Matches they fill are drawn as Provisional. Qualifier slots and Placements never follow them.
-  const overlay = useBracketOverlay(bracket.matches);
-  const refs = useMatchRefs(stored);
+  const overlay = useBracketOverlay(bracket.matches, bracket.bracketId);
+  const refs = useMatchRefs(stored, bracket.bracketId);
   const [matchId, setMatchId] = useState<string | null>(null);
 
   // "Correct instead?" on a Conflict opens the Match's panel, on the Bracket section that draws it.

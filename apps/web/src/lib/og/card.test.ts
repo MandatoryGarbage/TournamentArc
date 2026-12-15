@@ -1,3 +1,7 @@
+import type { BracketData } from "@/components/bracket/types";
+import type { RoundRobinData } from "@/components/round-robin/model";
+import { roundRobinAt } from "@/lib/page-segments";
+import { legacyPage } from "@/test/legacy-page";
 import { describe, expect, it } from "vitest";
 import type { PageMatch, PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import {
@@ -20,6 +24,7 @@ function match(id: string, over: Partial<PageMatch> = {}): PageMatch {
     version: 1,
     stageId: "s1",
     poolId: "p1",
+    bracketId: "s1",
     position: { side: "winners", round: 1, position: 1 },
     side: "WINNERS",
     round: 1,
@@ -44,8 +49,11 @@ const stage = (over: Partial<PageStage> = {}): PageStage =>
     ...over,
   }) as PageStage;
 
-function page(over: Partial<TournamentPage> = {}): TournamentPage {
-  return {
+type Legacy = { bracket?: BracketData | null; roundRobin?: RoundRobinData | null };
+
+function page(over: Partial<TournamentPage> & Legacy = {}): TournamentPage {
+  return legacyPage({
+    format: "SINGLE_ELIMINATION",
     tournamentId: "t1",
     name: "Weekly #12",
     title: { titleId: "x", name: "Tekken 8" },
@@ -62,9 +70,8 @@ function page(over: Partial<TournamentPage> = {}): TournamentPage {
     })),
     matches: [],
     placements: [],
-    bracket: null,
     ...over,
-  } as unknown as TournamentPage;
+  } as never);
 }
 
 const placement = (id: string, number: number): PagePlacement => ({
@@ -158,7 +165,7 @@ describe("selectCard", () => {
       { poolId: "p2", number: 2, label: null },
     ] as PageStage["pools"];
     const started = stage({ name: "Pools", pools });
-    const withBracket = page({ stages: [started], bracket: {} as TournamentPage["bracket"] });
+    const withBracket = page({ stages: [started], bracket: {} as BracketData });
     expect(selectCard(withBracket, started, null).body).toEqual({
       kind: "stage",
       status: "Started",
@@ -304,7 +311,7 @@ describe("a round robin Pool's card (round-robin spec §7.3)", () => {
     };
     const before = rr();
     const after = rr(roundRobinData(5, [played(1, 2), played(1, 3, 1), played(2, 3), played(4, 1)]));
-    after.roundRobin!.matches.forEach((m) => (m.version += m.status === "completed" ? 1 : 0));
+    roundRobinAt(after)!.matches.forEach((m) => (m.version += m.status === "completed" ? 1 : 0));
     expect(version(after)).not.toBe(version(before));
   });
 

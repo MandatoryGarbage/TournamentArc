@@ -1,6 +1,6 @@
 "use client";
 
-import { projectRemaining } from "@tournamentarc/bracket-engine";
+import { projectBracket, projectRemaining } from "@tournamentarc/bracket-engine";
 import { ListIcon } from "lucide-react";
 import { BracketIcon } from "@/components/icons/bracket-icon";
 import { useId, useMemo, useState } from "react";
@@ -37,14 +37,19 @@ export function Bracket({
     if (!showProjected) return undefined;
     // The order of DQs only matters when both Participants of a Match were DQ'd; Seed order stands in.
     const dqFromTournament = [
-      // A vacant Bracket Seed plays as a Participant DQ'd from the Tournament, who loses at once.
+      // A vacant Entry Seed plays as a Participant DQ'd from the Tournament, who loses at once.
       ...(data.vacant ?? []),
       ...participants
         .filter((p) => p.dqFromTournament)
         .map((p) => p.seed)
         .sort((a, b) => a - b),
     ];
-    return projectRemaining({ layout, reset, dqFromTournament }, matches);
+    const running = { layout, reset, dqFromTournament };
+    // A Bracket that hands over at its Cut has no winner of its own: only its Matches are projected.
+    if (layout.stages.at(-1)?.qualifiers) {
+      return { matches: projectBracket(running, matches).matches, winner: 0, winnerProjected: true };
+    }
+    return projectRemaining(running, matches);
   }, [showProjected, layout, reset, matches, participants, data.vacant]);
   const view = useMemo(
     () =>
@@ -59,6 +64,7 @@ export function Bracket({
           nameRoundsFrom,
           roundNames,
           provisional,
+          handOverCut: data.handOverCut,
         },
         section,
         projection,
@@ -75,6 +81,7 @@ export function Bracket({
       nameRoundsFrom,
       roundNames,
       provisional,
+      data.handOverCut,
       sectionKey,
       projection,
     ],

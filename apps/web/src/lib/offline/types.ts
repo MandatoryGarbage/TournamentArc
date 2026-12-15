@@ -20,6 +20,12 @@ export interface BracketSnapshot {
    */
   running: RunningTournament | null;
   /**
+   * The Bracket these Matches are in: its first Stage's id (`Match.bracketId`). Positions repeat across
+   * Brackets, so a Queued report is only matched by position within this one. `null` for a round robin
+   * Stage. Absent in a snapshot made before Brackets were told apart, which means "the only Bracket".
+   */
+  bracketId?: string | null;
+  /**
    * The round robin Stage (Stage 1) when it is one: Pools by Seed, First To, Tie-breakers and the
    * Participants DQ'd from the Tournament. Pool 1 is `stages[0].poolIds[0]`.
    */
@@ -28,11 +34,11 @@ export interface BracketSnapshot {
   matches: LiveMatch[];
   /**
    * Participant id → the Seed the engine knows them by, for every seeded Participant. The engine names
-   * Participants by Seed. With Pools before the Bracket these are the Qualifiers' Bracket Seeds.
+   * Participants by Seed. With Pools before the Bracket these are the Qualifiers' Entry Seeds.
    */
   seeds: Record<string, number>;
   /**
-   * The vacant Bracket Seeds (round-robin spec §2.5, decision 19): nobody holds them, and they play as
+   * The vacant Entry Seeds (round-robin spec §2.5, decision 19): nobody holds them, and they play as
    * Byes. `matches` has no Match against one, so the browser rebuilds those before running the engine
    * (`withVacantMatches`). Empty for every other Bracket.
    */
@@ -96,6 +102,12 @@ export interface QueuedReport {
   seq: number;
   matchId: string;
   position: QueuedPosition;
+  /**
+   * The Bracket the Match is in when it was queued (`BracketSnapshot.bracketId`), so a report is never
+   * matched to a same-position Match of another Bracket. Absent in a queue saved before Brackets were
+   * told apart, which is read as "the snapshot's Bracket".
+   */
+  bracketId?: string | null;
   /** The Match's two Participants when the report was entered. Sent only if the server still has them. */
   participantAId: string;
   participantBId: string;

@@ -1,9 +1,5 @@
 import {
   isVacantMatch,
-  roundRobinEntrySeeding,
-  tournamentLayout,
-  withVacantMatches,
-  type EntrySeeding,
   type BracketSide as EngineSide,
   type Correction,
   type MatchPosition,
@@ -13,20 +9,13 @@ import {
   type Progression,
   type RunningTournament,
   type StageProblem,
-  type TournamentLayout,
 } from "@tournamentarc/bracket-engine";
 import type { BracketSide, Match, MatchStatus, Prisma } from "@tournamentarc/db";
 import { StaleMatchVersionError } from "./errors";
 import type { Tx } from "./operation";
-import { loadRoundRobin, type LoadedRoundRobin } from "./round-robin-state";
+import type { LoadedSequence } from "./sequence-state";
 import { bracketSide, type BracketMatchSide } from "./tournament-format";
-import {
-  checkStored,
-  storedStages,
-  toEngineFormat,
-  type SeededParticipant,
-  type StoredStages,
-} from "./stage-checks";
+import type { SeededParticipant, StoredStages } from "./stage-checks";
 
 // The bridge between stored Matches and the bracket engine's Match states (spec §2, "The engine and
 // the database"). The engine names Participants by stored Seed and Matches by position in the
@@ -156,7 +145,7 @@ export interface LoadedBracket {
   warnings: StageProblem[];
   /**
    * Every Participant in the Bracket, top Seed first. With Pools before it these are the Qualifiers, by
-   * Bracket Seed (the engine's Seed in the Bracket, round-robin spec §2.6): `seed` is that.
+   * Entry Seed (the engine's Seed in the Bracket, round-robin spec §2.6): `seed` is that.
    */
   participants: SeededParticipant[];
   /**
@@ -164,22 +153,20 @@ export interface LoadedBracket {
    * `stages[n - 1]`. With Pools before it these leave out the round robin Stage (`stageOffset`).
    */
   stages: StoredStages["stages"];
-  /** Participant id ↔ the Seed the engine knows them by: the Bracket Seed, with Pools before the Bracket. */
+  /** Participant id ↔ the Seed the engine knows them by: the Entry Seed, with Pools before the Bracket. */
   seeds: SeedMap;
-  /** Each stored Match's row, by positionKey. A Match against a vacant Bracket Seed has none (`phantom`). */
+  /** Each stored Match's row, by positionKey. A Match against a vacant Entry Seed has none (`phantom`). */
   rows: ReadonlyMap<string, Match>;
+  /** The segment's place in the sequence, from 0. */
+  segment: number;
+  /** Whether it holds the last Stage: it plays to the end of the Tournament instead of handing over. */
+  last: boolean;
+  /** Whether the segment after it has started: who leaves it can no longer change. */
+  nextStarted: boolean;
+  /** The whole Tournament this Bracket was read with, for Placements. */
+  sequence: LoadedSequence;
   /**
-   * How many Stages come before the Bracket's first: 1 when a round robin Stage does (the Bracket's
-   * Stage `n` is the Tournament's Stage `n + 1`), else 0.
-   */
-  stageOffset: 0 | 1;
-  /**
-   * Pools before the Bracket: the round robin Stage as it was loaded, and the Bracket Seeds its
-   * Qualifiers got (round-robin spec §2.6). `null` for an elimination Tournament.
-   */
-  pools: { roundRobin: LoadedRoundRobin; seeding: EntrySeeding } | null;
-  /**
-   * The vacant Bracket Seeds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
+   * The vacant Entry Seeds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
    * Tournament in a qualifying place doesn't qualify and isn't replaced, so nobody holds their Bracket
    * Seed and it plays as a Bye. The engine expresses that with a Participant DQ'd from the Tournament,
    * so Matches involving one complete by DQ at once. They're hidden everywhere and never stored: the
@@ -188,234 +175,13 @@ export interface LoadedBracket {
   phantom: ReadonlySet<number>;
 }
 
-export type BracketLoad =
-  | ({ status: "ok" } & LoadedBracket)
-  | {
-      /**
-       * Stage 1 is a round robin Stage, which isn't laid out as a Bracket (spec §2.2): round robin
-       * Matches have their own operations (start-round-robin.ts). `blocked` and `warnings` are the
-       * round robin Stage checks for the Participants so far, and `stored` what was read.
-       */
-      status: "roundRobin";
-      blocked: StageProblem[];
-      warnings: StageProblem[];
-      participants: SeededParticipant[];
-      stored: StoredStages;
-      /**
-       * With a Bracket after the round robin Stage and the Pools not complete yet: the Bracket laid out
-       * for the Cut, which the Qualifiers fill in later (the Projected Bracket, round-robin spec §6).
-       * `null` for a round robin-only Tournament, or while the Stages can't be laid out.
-       */
-      bracketLayout: TournamentLayout | null;
-    }
-  | {
-      /** The Stages can't be laid out: only possible in Draft, since Start Stage needs them to pass. */
-      status: "blocked";
-      blocked: StageProblem[];
-      warnings: StageProblem[];
-      participants: SeededParticipant[];
-    };
-
-/**
- * Reads a Tournament's layout and stored Matches. Call it after lockTournament, in the same
- * transaction, so nothing changes underneath.
- *
- * In Draft, Participants without a Seed get placeholder Seeds (see storedStages). No Match exists
- * then, and Start Stage refuses to start Stage 1 until everyone is seeded, so a placeholder Seed is
- * never written to a Match.
- */
-export async function loadBracket(tx: Tx, tournamentId: string): Promise<BracketLoad> {
-  // One after another: a transaction has one connection, and pg warns about overlapping queries on it.
-  const stored = await storedStages(tx, tournamentId);
-  if (!stored.runnable) {
-    // A sequence the app can't run yet (#301): it can be set up and checked, but not laid out.
-    const check = checkStored(stored);
-    return {
-      status: "blocked",
-      blocked: check.blocked,
-      warnings: check.warnings,
-      participants: stored.participants,
-    };
-  }
-  if (stored.roundRobin) {
-    // With a Bracket after it, the Bracket is built from the Qualifiers once every Pool is complete
-    // (round-robin spec §2.6): until then there are no Qualifiers to hold its slots.
-    if (stored.bracketInput && stored.stages[0]!.status === "COMPLETED")
-      return loadPoolsBracket(tx, tournamentId, stored);
-    const check = checkStored(stored);
-    let bracketLayout: TournamentLayout | null = null;
-    if (stored.bracketInput && stored.format && check.blocked.length === 0) {
-      const result = tournamentLayout({ ...stored.bracketInput, format: toEngineFormat(stored.format) });
-      if (result.status === "ok") bracketLayout = result.layout;
-    }
-    return {
-      status: "roundRobin",
-      blocked: check.blocked,
-      warnings: check.warnings,
-      participants: stored.participants,
-      stored,
-      bracketLayout,
-    };
-  }
-  if (!stored.format) throw new Error(`Tournament ${tournamentId} has no Stages`);
-  const tournament = await tx.tournament.findUniqueOrThrow({
-    where: { id: tournamentId },
-    select: {
-      grandFinalsReset: true,
-      participants: {
-        where: { tournamentDqAt: { not: null } },
-        select: { id: true },
-        orderBy: [{ tournamentDqAt: "asc" }, { id: "asc" }],
-      },
-    },
-  });
-  // In Bracket order: the engine returns the Matches it changes in the order given, so this is the
-  // order operations return them in. Without it, Postgres may return rows in any order.
-  const rows = await tx.match.findMany({
-    // Round robin Matches aren't part of the Bracket.
-    where: { tournamentId, side: { not: "ROUND_ROBIN" } },
-    orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
-  });
-
-  const result = tournamentLayout({ ...stored.input, format: toEngineFormat(stored.format) });
-  if (result.status === "blocked") {
-    return {
-      status: "blocked",
-      blocked: result.blocked,
-      warnings: result.warnings,
-      participants: stored.participants,
-    };
-  }
-
-  const seeds = seedMap(stored.participants);
-  const matches = rows.map((row) => toMatchState(row, seeds));
-  return {
-    status: "ok",
-    tournamentId,
-    bracketId: stored.stages[0]!.id,
-    running: {
-      layout: result.layout,
-      reset: tournament.grandFinalsReset,
-      dqFromTournament: tournament.participants.map((p) => seeds.seedOf(p.id)),
-    },
-    matches,
-    warnings: result.warnings,
-    participants: stored.participants,
-    stages: stored.stages,
-    seeds,
-    rows: new Map(rows.map((row, i) => [positionKey(matches[i]!.position), row])),
-    stageOffset: 0,
-    pools: null,
-    phantom: noPhantom,
-  };
-}
-
-const noPhantom: ReadonlySet<number> = new Set();
-
-/**
- * The Seeds the Bracket's engine uses, with Pools before it: a Qualifier's Bracket Seed (the Tournament
- * Seed's, via `seeding`). Anyone who didn't qualify isn't in the Bracket, and asking for them throws.
- */
-export function bracketSeedMap(tournamentSeeds: SeedMap, seeding: EntrySeeding): SeedMap {
-  return {
-    seedOf(participantId) {
-      const bracketSeed = seeding.toEntrySeed.get(tournamentSeeds.seedOf(participantId));
-      if (bracketSeed === undefined) throw new Error(`Participant ${participantId} isn't in the Bracket`);
-      return bracketSeed;
-    },
-    participantIdOf(bracketSeed) {
-      const seed = seeding.toSeed.get(bracketSeed);
-      if (seed === undefined) throw new Error(`No Participant has Bracket Seed ${bracketSeed}`);
-      return tournamentSeeds.participantIdOf(seed);
-    },
-  };
-}
-
-/**
- * The Bracket of a Tournament with Pools before it, once every Pool is complete: laid out for the Cut
- * with the Qualifiers' Bracket Seeds as its Seeds (round-robin spec §2.6, §9). The Bracket Seeds are
- * derived from the Standings, never stored: the Standings can't change once the Bracket has started
- * (corrections that would change a Finish are refused, and a Participant DQ'd later isn't counted in
- * them, see loadRoundRobin), so they always come out the same.
- *
- * The Matches stored are the Bracket's real ones. A Match against a vacant Bracket Seed is never
- * stored, so the engine's full set of Match states is rebuilt here: every Match of the Stages that have
- * started that isn't stored is added as Pending and the engine settles them, which completes the ones
- * a vacant Bracket Seed is in (it's treated as DQ'd from the Tournament, `phantom`).
- */
-async function loadPoolsBracket(tx: Tx, tournamentId: string, stored: StoredStages): Promise<BracketLoad> {
-  const roundRobin = await loadRoundRobin(tx, tournamentId);
-  const seeding = roundRobin && roundRobinEntrySeeding(roundRobin.stage, roundRobin.matches);
-  if (!roundRobin || !seeding) {
-    throw new Error(`Tournament ${tournamentId}'s round robin Stage is Completed but its Pools aren't`);
-  }
-  const result = tournamentLayout({ ...stored.bracketInput!, format: toEngineFormat(stored.format!) });
-  if (result.status === "blocked") {
-    throw new Error(`Started Tournament ${tournamentId}'s Bracket can't be laid out`);
-  }
-
-  const tournament = await tx.tournament.findUniqueOrThrow({
-    where: { id: tournamentId },
-    select: { grandFinalsReset: true },
-  });
-  const rows = await tx.match.findMany({
-    where: { tournamentId, side: { not: "ROUND_ROBIN" } },
-    orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
-  });
-  const marked = await tx.participant.findMany({
-    where: { tournamentId, tournamentDqAt: { not: null } },
-    select: { id: true, tournamentDqAt: true },
-    orderBy: [{ tournamentDqAt: "asc" }, { id: "asc" }],
-  });
-
-  const byTournamentSeed = new Map(stored.participants.map((p) => [p.seed, p]));
-  const participants: SeededParticipant[] = seeding.order.flatMap((seed, i) =>
-    seed === null ? [] : [{ ...byTournamentSeed.get(seed)!, seed: i + 1 }],
-  );
-  const seeds = bracketSeedMap(roundRobin.seeds, seeding);
-  // Before the Bracket started, a Participant DQ'd is vacant (above); after, they're in it.
-  const lateDq = marked.flatMap((p) =>
-    roundRobin.bracketStartedAt !== null && p.tournamentDqAt! > roundRobin.bracketStartedAt
-      ? (seeding.toEntrySeed.get(roundRobin.seeds.seedOf(p.id)) ?? [])
-      : [],
-  );
-  const running: RunningTournament = {
-    layout: result.layout,
-    reset: tournament.grandFinalsReset,
-    // The vacant Bracket Seeds first, then the Qualifiers DQ'd since, in the order it happened.
-    dqFromTournament: [...seeding.vacant, ...lateDq],
-  };
-
-  const states = rows.map((row) => toMatchState(row, seeds));
-  const bracketStages = stored.stages.slice(1);
-  const vacant: ReadonlySet<number> = new Set(seeding.vacant);
-  const started = new Set(bracketStages.flatMap((s, i) => (s.status === "DRAFT" ? [] : [i + 1])));
-  const matches = withVacantMatches(running, states, started, vacant);
-
-  return {
-    status: "ok",
-    tournamentId,
-    bracketId: bracketStages[0]!.id,
-    running,
-    matches,
-    warnings: result.warnings,
-    participants,
-    stages: bracketStages,
-    seeds,
-    rows: new Map(rows.map((row, i) => [positionKey(states[i]!.position), row])),
-    stageOffset: 1,
-    pools: { roundRobin, seeding },
-    phantom: vacant,
-  };
-}
-
 export interface SaveOptions {
   /**
    * The Match whose result a User just reported. It's recorded as reported by them. Any other Match
    * the engine completed (a DQ from the Tournament) is recorded with no reporter.
    */
   reportedBy?: { position: MatchPosition; userId: string };
-  /** Collects the rows deleted because a vacant Bracket Seed reached them (a Bye isn't a Match). */
+  /** Collects the rows deleted because a vacant Entry Seed reached them (a Bye isn't a Match). */
   removed?: Match[];
 }
 
@@ -472,7 +238,7 @@ export async function saveProgression(
     return state;
   };
 
-  // A Match against a vacant Bracket Seed is a Bye, not a Match: it's never stored.
+  // A Match against a vacant Entry Seed is a Bye, not a Match: it's never stored.
   const phantom = (state: MatchState) => isVacantMatch(state, bracket.phantom);
   const real = progression.created.filter((position) => !phantom(stateAt(position)));
 
@@ -502,7 +268,7 @@ export async function saveProgression(
     const state = stateAt(position);
     const row = bracket.rows.get(positionKey(position));
     if (phantom(state)) {
-      // Stored while it was waiting on someone, and a vacant Bracket Seed has since reached it: it's a Bye now.
+      // Stored while it was waiting on someone, and a vacant Entry Seed has since reached it: it's a Bye now.
       if (row) options.removed?.push(await deleteMatch(tx, row));
       continue;
     }

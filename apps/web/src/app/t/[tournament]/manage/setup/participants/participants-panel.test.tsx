@@ -20,6 +20,7 @@ const setup: SetupPage = {
   nameRoundsFrom: "TOP_8",
   roundNames: {},
   rounds: [],
+  brackets: [],
   status: "DRAFT",
   published: false,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
@@ -38,7 +39,6 @@ const setup: SetupPage = {
     hasEnoughParticipants: false,
     stagesValid: false,
     seedsComplete: false,
-    notRunnable: null,
     ready: false,
   },
 };

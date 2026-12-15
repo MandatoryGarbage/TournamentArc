@@ -1,3 +1,5 @@
+import { bracketAt } from "@/lib/page-segments";
+import { legacyPage, type LegacyStage } from "@/test/legacy-page";
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bracketData, layoutFor, W } from "@/components/bracket/fixtures";
@@ -18,7 +20,7 @@ vi.mock("@/components/match-panel", () => ({
     ) : null,
 }));
 
-const stage = (number: number, name: string, status: PageStage["status"]): PageStage => ({
+const stage = (number: number, name: string, status: PageStage["status"]): LegacyStage => ({
   stageId: `stage-${number}`,
   name,
   slug: name.toLowerCase(),
@@ -47,12 +49,12 @@ const match = {
   status: "READY",
 } as unknown as PageMatch;
 
-function page(stages: PageStage[]): TournamentPage {
+function page(stages: LegacyStage[]): TournamentPage {
   const layout = layoutFor("singleElimination", 8, [
     { cut: 4, pools: 1, firstTo: 2 },
     { cut: null, pools: 1, firstTo: 3 },
   ]);
-  return {
+  return legacyPage({
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
@@ -78,10 +80,9 @@ function page(stages: PageStage[]): TournamentPage {
     matches: [match],
     placements: [],
     bracket: bracketData(layout, { stageNames: ["Pools", "Top 4"] }),
-    roundRobin: null,
     projected: false,
     blocked: [],
-  };
+  });
 }
 
 beforeEach(() => mocks.role.mockReset());
@@ -129,7 +130,7 @@ describe("MatchBracket on a public page", () => {
   const props = () => {
     const p = page([stage(1, "Pools", "STARTED"), stage(2, "Top 4", "DRAFT")]);
     return {
-      ...p.bracket!,
+      ...bracketAt(p)!,
       tournamentId: "t1",
       slug: "friday-weekly",
       pageMatches: p.matches,

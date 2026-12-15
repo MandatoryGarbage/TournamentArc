@@ -122,11 +122,11 @@ export function bracketView(
 
   const everyMatch = sectionMatches(layout, section);
   const inSection = new Set(everyMatch.map((m) => positionKey(m.position)));
-  // A vacant Bracket Seed plays as a Bye (round-robin spec §2.5): a Match against one isn't drawn, and
+  // A vacant Entry Seed plays as a Bye (round-robin spec §2.5): a Match against one isn't drawn, and
   // the Participant who would have faced it is drawn where they move on to.
   const vacant: ReadonlySet<number> = new Set(data.vacant ?? []);
   const layoutAt = new Map(layout.matches.map((m) => [positionKey(m.position), m]));
-  /** The Seed a source gives from confirmed results, seeing through Matches against a vacant Bracket Seed that haven't started. */
+  /** The Seed a source gives from confirmed results, seeing through Matches against a vacant Entry Seed that haven't started. */
   const resolve = (source: MatchSource): number | null => {
     if (vacant.size === 0 || source.kind === "seed") return resolveSource(source, confirmed);
     const known = resolveSource(source, confirmed);
@@ -198,19 +198,29 @@ export function bracketView(
   const qualifierNode = (slot: QualifierSlot, column: number): NodeView => {
     let seed = resolveSource(slot.source, confirmed);
     let projected = false;
-    if (seed === null) {
+    if (seed === null && slot.destination) {
       const next = projectedMatches.get(positionKey(slot.destination.match));
       if (next) {
         seed = slot.destination.participant === "A" ? next.participantA : next.participantB;
         projected = true;
       }
+    } else if (seed === null && slot.source.kind !== "seed") {
+      // At a hand-over: whoever the projection has winning (or losing) the Match they leave from.
+      const from = projectedMatches.get(positionKey(slot.source.of));
+      if (from) {
+        const loser = from.winner === from.participantA ? from.participantB : from.participantA;
+        seed = slot.source.kind === "winner" ? from.winner : loser;
+        projected = true;
+      }
     }
     return {
       kind: "qualifier",
-      key: `qualifier:${positionKey(slot.destination.match)}:${slot.destination.participant}`,
+      key: slot.destination
+        ? `qualifier:${positionKey(slot.destination.match)}:${slot.destination.participant}`
+        : `qualifier:${slot.source.kind === "seed" ? `seed:${slot.source.seed}` : `${slot.source.kind}:${positionKey(slot.source.of)}`}`,
       column,
       row: 0,
-      label: `→ ${stageName(slot.nextStage)}${doubleElimination ? ` (${sideName(slot.side)})` : ""}`,
+      label: `→ ${slot.destination ? stageName(slot.nextStage) : `Top ${data.handOverCut ?? ""}`.trim()}${doubleElimination ? ` (${sideName(slot.side)})` : ""}`,
       entry: {
         participant: participant(seed),
         placeholder: null,

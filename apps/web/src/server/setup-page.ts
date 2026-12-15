@@ -1,4 +1,10 @@
-import { bracketSize, roundKey, roundName, type StageProblem } from "@tournamentarc/bracket-engine";
+import {
+  bracketSize,
+  roundKey,
+  roundName,
+  sequenceLayout,
+  type StageProblem,
+} from "@tournamentarc/bracket-engine";
 import {
   inSequence,
   type EventStaffRole,
@@ -25,7 +31,7 @@ import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
 import {
   bracketParticipantCount,
   bracketRoundNames,
-  SEQUENCE_NOT_RUNNABLE_MESSAGE,
+  bracketsOf,
   tournamentFormatChain,
   type EliminationFormat,
 } from "./tournament-format";
@@ -40,6 +46,19 @@ export interface SetupRound {
   side: string;
   /** The name it has without a custom name, as the Bracket column heading shows it. */
   generated: string;
+}
+
+/** A Bracket's Round names as the setup page edits them (stage-sequences spec §9). */
+export interface SetupBracket {
+  /** Its first Stage's id: what its names are saved under. */
+  bracketId: string;
+  /** Its first Stage's name, which labels the group. */
+  name: string;
+  format: EliminationFormat;
+  /** Custom Round names in force. */
+  roundNames: RoundNames;
+  /** Every Round of the Bracket as it is laid out now, for naming by hand. */
+  rounds: SetupRound[];
 }
 
 export interface SetupStage {
@@ -96,11 +115,6 @@ export interface ReadinessChecklist {
   stagesValid: boolean;
   /** Every Participant has a Seed, and there's at least one. */
   seedsComplete: boolean;
-  /**
-   * Why the Stages can't be started yet although they're valid: the app can't run hand-overs beyond round robin
-   * into one Bracket yet (#301). `null` when it can.
-   */
-  notRunnable: string | null;
   /** Everything blocking is clear: Start Stage 1 may be offered. Warnings don't count. */
   ready: boolean;
 }
@@ -145,6 +159,11 @@ export interface SetupPage {
   roundNames: RoundNames;
   /** Every Round of the Bracket as it is laid out now, for naming by hand. */
   rounds: SetupRound[];
+  /**
+   * Every Bracket in order, each with its own Round names. `roundNames` and `rounds` above are the first
+   * Bracket's.
+   */
+  brackets: SetupBracket[];
   status: TournamentStatus;
   published: boolean;
   checkIn: SetupCheckIn;
@@ -237,6 +256,14 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     const size = bracketSize(Math.max(2, bracketParticipantCount(stages, participantCount)));
     const seededCount = participants.filter((p) => p.seed !== null).length;
     const check = stored.definitions.length === 0 ? null : checkStored(stored);
+    // The Rounds each Bracket plays (`roundKey`s), when the Stages can be laid out for these Participants.
+    const laidOut =
+      stored.definitions.length === 0
+        ? null
+        : sequenceLayout({ seeds: stored.participants.map((p) => p.seed), stages: stored.definitions });
+    const playedRounds = (laidOut?.status === "ok" ? laidOut.layout.segments : [])
+      .filter((segment) => segment.kind === "bracket")
+      .map((segment) => new Set(segment.layout.matches.map((m) => roundKey(m.position))));
     const blocked: StageProblem[] = check
       ? check.blocked
       : [{ code: "noStages", message: "Define at least one Stage" }];
@@ -268,6 +295,32 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       rounds: bracketNaming
         ? setupRounds(bracketNaming, size, tournament.nameRoundsFrom, tournament.grandFinalsReset)
         : [],
+      brackets: bracketsOf(stages, participantCount).map((b, i, all): SetupBracket => {
+        const played = playedRounds[i];
+        const format = b.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
+        const bracketSizeOf = bracketSize(Math.max(2, b.entering));
+        const last = i === all.length - 1;
+        return {
+          bracketId: b.first.id,
+          name: b.first.name,
+          format: b.format,
+          roundNames: activeRoundNames(b.first.roundNames, format, bracketSizeOf),
+          // Only the last Bracket plays to Grand Finals (spec §2.1).
+          // A Bracket that hands over only plays up to its Cut, so only those Rounds can be named.
+          rounds:
+            !last && played
+              ? setupRounds(format, bracketSizeOf, tournament.nameRoundsFrom, false, false).filter((r) =>
+                  played.has(r.key),
+                )
+              : setupRounds(
+                  format,
+                  bracketSizeOf,
+                  tournament.nameRoundsFrom,
+                  last && tournament.grandFinalsReset,
+                  last,
+                ),
+        };
+      }),
       status: tournament.status,
       published: tournament.published,
       checkIn: {
@@ -317,8 +370,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         hasEnoughParticipants,
         stagesValid,
         seedsComplete,
-        notRunnable: stored.runnable ? null : SEQUENCE_NOT_RUNNABLE_MESSAGE,
-        ready: hasEnoughParticipants && stagesValid && seedsComplete && stored.runnable,
+        ready: hasEnoughParticipants && stagesValid && seedsComplete,
       },
     };
   });
@@ -330,6 +382,7 @@ function setupRounds(
   size: number,
   nameRoundsFrom: NameRoundsFrom,
   reset: boolean,
+  grandFinals = true,
 ): SetupRound[] {
   const naming = { format, size, nameRoundsFrom: roundNamingThreshold(nameRoundsFrom) };
   const winners = Math.log2(size);
@@ -338,7 +391,7 @@ function setupRounds(
     ...(format === "doubleElimination"
       ? Array.from({ length: 2 * (winners - 1) }, (_, i) => ({ side: "losers" as const, round: i + 1 }))
       : []),
-    ...(format === "doubleElimination"
+    ...(format === "doubleElimination" && grandFinals
       ? [
           { side: "grandFinals" as const, round: 1 },
           ...(reset ? [{ side: "grandFinals" as const, round: 2 }] : []),

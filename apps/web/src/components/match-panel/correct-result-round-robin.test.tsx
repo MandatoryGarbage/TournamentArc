@@ -157,7 +157,7 @@ forEachWidth("Correct result in a round robin Pool", () => {
     await user.keyboard("13{Enter}");
 
     expect(await screen.findByRole("note")).toHaveTextContent(
-      "The next Stage has already started, and this correction would change a Finish in the Pool",
+      "The next Stage has already started, and this correction would change who qualifies or an Entry Seed",
     );
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(actions.correct).not.toHaveBeenCalled();
