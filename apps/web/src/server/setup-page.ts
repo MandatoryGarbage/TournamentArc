@@ -1,4 +1,10 @@
-import { bracketSize, roundKey, roundName, type StageProblem } from "@tournamentarc/bracket-engine";
+import {
+  bracketSize,
+  roundKey,
+  roundName,
+  sequenceLayout,
+  type StageProblem,
+} from "@tournamentarc/bracket-engine";
 import {
   inSequence,
   type EventStaffRole,
@@ -250,6 +256,14 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     const size = bracketSize(Math.max(2, bracketParticipantCount(stages, participantCount)));
     const seededCount = participants.filter((p) => p.seed !== null).length;
     const check = stored.definitions.length === 0 ? null : checkStored(stored);
+    // The Rounds each Bracket plays (`roundKey`s), when the Stages can be laid out for these Participants.
+    const laidOut =
+      stored.definitions.length === 0
+        ? null
+        : sequenceLayout({ seeds: stored.participants.map((p) => p.seed), stages: stored.definitions });
+    const playedRounds = (laidOut?.status === "ok" ? laidOut.layout.segments : [])
+      .filter((segment) => segment.kind === "bracket")
+      .map((segment) => new Set(segment.layout.matches.map((m) => roundKey(m.position))));
     const blocked: StageProblem[] = check
       ? check.blocked
       : [{ code: "noStages", message: "Define at least one Stage" }];
@@ -282,6 +296,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         ? setupRounds(bracketNaming, size, tournament.nameRoundsFrom, tournament.grandFinalsReset)
         : [],
       brackets: bracketsOf(stages, participantCount).map((b, i, all): SetupBracket => {
+        const played = playedRounds[i];
         const format = b.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
         const bracketSizeOf = bracketSize(Math.max(2, b.entering));
         const last = i === all.length - 1;
@@ -291,13 +306,19 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
           format: b.format,
           roundNames: activeRoundNames(b.first.roundNames, format, bracketSizeOf),
           // Only the last Bracket plays to Grand Finals (spec §2.1).
-          rounds: setupRounds(
-            format,
-            bracketSizeOf,
-            tournament.nameRoundsFrom,
-            last && tournament.grandFinalsReset,
-            last,
-          ),
+          // A Bracket that hands over only plays up to its Cut, so only those Rounds can be named.
+          rounds:
+            !last && played
+              ? setupRounds(format, bracketSizeOf, tournament.nameRoundsFrom, false, false).filter((r) =>
+                  played.has(r.key),
+                )
+              : setupRounds(
+                  format,
+                  bracketSizeOf,
+                  tournament.nameRoundsFrom,
+                  last && tournament.grandFinalsReset,
+                  last,
+                ),
         };
       }),
       status: tournament.status,

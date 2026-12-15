@@ -524,6 +524,8 @@ describe("Round names per Bracket", () => {
       [qualifying!.id, "Qualifying", { "winners:1": "Qualifier Opener" }],
       [finals!.id, "Finals", { "winners:1": "Finals Opener" }],
     ]);
+    // A Bracket that hands over at its Top 8 plays only Round 1 of 16, so only that can be named.
+    expect(setup.brackets[0]!.rounds.map((r) => r.key)).toEqual(["winners:1"]);
     // Only the last Bracket plays to Grand Finals.
     expect(setup.brackets[0]!.rounds.some((r) => r.side === "Grand Finals")).toBe(false);
     expect(setup.brackets[1]!.rounds.some((r) => r.side === "Grand Finals")).toBe(true);
