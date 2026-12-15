@@ -1,5 +1,6 @@
 import { getDb } from "@/server/db";
 import { matchQueue } from "@/server/match-queue";
+import { nextStage } from "@/server/report-unstarted";
 import { requireStaffArea } from "@/server/staff-area";
 import { LiveTournament } from "@/components/live/live-tournament";
 import { tournamentSlugsOf, type TournamentRouteParams } from "../../route-params";
@@ -13,11 +14,18 @@ export default async function ManageQueuePage({ params }: { params: Promise<Tour
   const route = await tournamentSlugsOf(params);
   const { tournamentId, slug, status, user } = await requireStaffArea(route.slug, route.eventSlug);
   const rows = await matchQueue(getDb(), user.id, { tournamentId });
+  const next = await nextStage(getDb(), user.id, { tournamentId });
   return (
     <LiveTournament
       page={{ tournamentId, status, matches: rows.map(({ matchId, version }) => ({ matchId, version })) }}
     >
-      <QueueWithPanel rows={rows} tournamentId={tournamentId} slug={slug} renderedAt={new Date().getTime()} />
+      <QueueWithPanel
+        rows={rows}
+        next={next}
+        tournamentId={tournamentId}
+        slug={slug}
+        renderedAt={new Date().getTime()}
+      />
     </LiveTournament>
   );
 }

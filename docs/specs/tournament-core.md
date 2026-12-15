@@ -127,14 +127,14 @@ Each operation runs in a single Postgres transaction and publishes its events af
 
 ### 3.2 Running the Tournament
 
-| Operation                             | Who       | Rules                                                                                                         |
-| ------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
-| **Start Stage**                       | Admin     | See 4.2. For Stage 1, this also starts the Tournament and locks every Participant, Seed and Stage definition. |
-| **Call Match** / **Uncall Match**     | Organizer | Moves a Ready Match to In Progress, or back.                                                                  |
-| **Report result**                     | Organizer | See 4.3.                                                                                                      |
-| **Correct result**                    | Organizer | See 4.4. If the winner changes, the Organizer first sees every later result that will be cleared.             |
-| **DQ in a Match**                     | Organizer | See 4.5. Undoing it is a correction (4.4).                                                                    |
-| **DQ from the Tournament** / **Undo** | Organizer | See 4.5.                                                                                                      |
+| Operation                             | Who       | Rules                                                                                                                                                                                |
+| ------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Start Stage**                       | Admin     | See 4.2. For Stage 1, this also starts the Tournament and locks every Participant, Seed and Stage definition. An Organizer can also start a Stage by recording a result in it (4.2). |
+| **Call Match** / **Uncall Match**     | Organizer | Moves a Ready Match to In Progress, or back.                                                                                                                                         |
+| **Report result**                     | Organizer | See 4.3.                                                                                                                                                                             |
+| **Correct result**                    | Organizer | See 4.4. If the winner changes, the Organizer first sees every later result that will be cleared.                                                                                    |
+| **DQ in a Match**                     | Organizer | See 4.5. Undoing it is a correction (4.4).                                                                                                                                           |
+| **DQ from the Tournament** / **Undo** | Organizer | See 4.5.                                                                                                                                                                             |
 
 ### 3.3 Reads
 
@@ -183,6 +183,7 @@ These checks run whenever Stages, Participants or Format change while the Tourna
   - In later Stages, the Participants come from their Qualifier slots in the Bracket. There's no re-seeding.
 - **Stage 1 also:** starts the Tournament and locks its Participants, Seeds and Stage definitions.
 - **Once started,** no Participant can be added to the Stage or removed from it.
+- **By recording a result** (Admin or Organizer): in a Stage that's ready (the requirements above hold, and no Stage warning needs accepting: those are left to an Admin using Start), a Match that would be Ready at the start can be reported, with a Score or a DQ. The User confirms first, naming the winner and what starting does (for Stage 1: locks Participants and Seeds, publishes the Tournament and its Event, closes registration and check-in, and how many haven't checked in if check-in is open). The Stage starts and the result is recorded in one transaction. It's rejected, saving nothing, if the Stage has started since or its setup changed (the Match's Participants or First To), and it's online only: it's never queued offline.
 
 ### 4.3 Reporting a result
 

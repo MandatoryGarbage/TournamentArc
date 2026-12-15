@@ -31,6 +31,9 @@ export interface RoundRobinMatch extends RoundRobinMatchState {
   version: number;
 }
 
+/** Whether the Match exists on the server, which is what a tap on it needs. */
+export const isStored = (match: RoundRobinMatch): boolean => match.matchId !== null;
+
 /** Everything a round robin Stage's views draw from. */
 export interface RoundRobinData {
   /** Pools (stored Seeds), First To, Tie-breakers, Qualifiers per Pool and the Participants DQ'd from the Tournament. */

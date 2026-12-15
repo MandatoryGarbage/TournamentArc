@@ -108,6 +108,72 @@ export const undoDqFromTournamentInput = z.object({
 });
 export type UndoDqFromTournamentInput = z.input<typeof undoDqFromTournamentInput>;
 
+/**
+ * A result for a Match in a Stage that hasn't started (issue #274): it starts the Stage and records
+ * the result. There's no stored Match yet, so `match` says which one the User saw, where it is and who
+ * is in it. Rejected if the Stage has started since, or no longer has that Match with those
+ * Participants and First To.
+ */
+export const reportUnstartedResultInput = z.object({
+  tournamentId: id,
+  stageId: id,
+  match: z.object({
+    poolId: id,
+    side: z.enum(["WINNERS", "LOSERS", "GRAND_FINALS", "ROUND_ROBIN"]),
+    round: z.number().int().positive(),
+    position: z.number().int().positive(),
+    participantAId: id,
+    participantBId: id,
+    firstTo: z.number().int().positive(),
+  }),
+  result: correctedResult,
+});
+export type ReportUnstartedResultInput = z.input<typeof reportUnstartedResultInput>;
+
+/** A Match that would be Ready once its Stage started. No Match is stored until then. */
+export interface UnstartedMatch {
+  poolId: string;
+  /** 1…number of Pools in the Stage. */
+  poolNumber: number;
+  poolLabel: string | null;
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
+  round: number;
+  roundName: string;
+  /** The Match's place within its Round. */
+  position: number;
+  firstTo: number;
+  participantA: MatchQueueParticipant;
+  participantB: MatchQueueParticipant;
+}
+
+/**
+ * The next Stage still in Draft, and whether recording a result can start it: with its Matches that
+ * would be Ready, or why not.
+ */
+export type NextStage = {
+  stageId: string;
+  stageName: string;
+  /** From 1, in play order. */
+  stageNumber: number;
+} & (
+  | {
+      status: "ready";
+      matches: UnstartedMatch[];
+      /** The Event it's in, which starting Stage 1 publishes too. */
+      eventName: string | null;
+      /** Stage 1 with check-in open: how many Participants haven't checked in. Otherwise 0. */
+      notCheckedIn: number;
+      /** The Bracket is built from the round robin Pools' Qualifiers when this Stage starts. */
+      fromPools: boolean;
+    }
+  | {
+      status: "notReady";
+      reason: string;
+      /** It's only waiting for the Stage before it to complete. */
+      waiting: boolean;
+    }
+);
+
 /** The Match queue (UI spec §6.1): a read, so it takes no version. `poolId` narrows it to one Pool. */
 export const matchQueueInput = z.object({ tournamentId: id, poolId: id.optional() });
 export type MatchQueueInput = z.input<typeof matchQueueInput>;

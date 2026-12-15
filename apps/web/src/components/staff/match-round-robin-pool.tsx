@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useOpenMatchOnCorrection, useRoundRobinOverlay } from "@/components/offline/use-overlays";
 import { RoundRobinPool } from "@/components/round-robin/round-robin-pool";
-import type { RoundRobinData, RoundRobinMatch } from "@/components/round-robin/model";
+import { isStored, type RoundRobinData, type RoundRobinMatch } from "@/components/round-robin/model";
+import { UnstartedMatchPanel } from "@/components/unstarted/unstarted-match-panel";
+import { type ReadyStage, unstartedKey } from "@/components/unstarted/unstarted-report";
 import { MatchAndParticipantPanels } from "./match-and-participant-panels";
 import { useStaffRole } from "./match-bracket";
 
@@ -23,6 +25,7 @@ export function MatchRoundRobinPool({
   pool,
   label,
   className,
+  unstarted,
 }: {
   tournamentId: string;
   slug: string;
@@ -32,9 +35,11 @@ export function MatchRoundRobinPool({
   pool: number;
   label: string;
   className?: string;
+  /** This Pool's Stage hasn't started, but recording one of these Matches' results would start it. */
+  unstarted?: ReadyStage;
 }) {
   const role = useStaffRole(tournamentId, staff === undefined);
-  const interactive = (staff ?? role != null) && data.matches.length > 0;
+  const interactive = (staff ?? role != null) && (data.matches.length > 0 || unstarted !== undefined);
   const overlay = useRoundRobinOverlay(data.matches);
   const [matchId, setMatchId] = useState<string | null>(null);
 
@@ -44,8 +49,15 @@ export function MatchRoundRobinPool({
     if (interactive && match && match.position.pool === pool) setMatchId(id);
   });
 
+  const [picked, setPicked] = useState<string | null>(null);
+  const unstartedAt = ({ position }: RoundRobinMatch) =>
+    unstarted?.matches.find(
+      (m) => m.poolNumber === position.pool && m.round === position.round && m.position === position.position,
+    );
   const select = (match: RoundRobinMatch) => {
-    if (match.matchId !== null) setMatchId(match.matchId);
+    if (match.matchId !== null) return setMatchId(match.matchId);
+    const found = unstartedAt(match);
+    if (found) setPicked(unstartedKey(found));
   };
 
   return (
@@ -57,8 +69,17 @@ export function MatchRoundRobinPool({
         display={overlay.matches}
         provisional={overlay.provisional.size > 0 ? overlay.provisional : undefined}
         onMatchSelect={interactive ? select : undefined}
+        canSelect={unstarted && ((match) => isStored(match) || unstartedAt(match) !== undefined)}
         className={className}
       />
+      {interactive && unstarted && (
+        <UnstartedMatchPanel
+          tournamentId={tournamentId}
+          stage={unstarted}
+          match={unstarted.matches.find((m) => unstartedKey(m) === picked) ?? null}
+          onClose={() => setPicked(null)}
+        />
+      )}
       {interactive && (
         <MatchAndParticipantPanels
           tournamentId={tournamentId}

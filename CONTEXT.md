@@ -41,7 +41,7 @@ The Bracket as it would resolve if the higher Seed won every Match, laid out fro
 _Avoid_: Draft bracket, tentative bracket
 
 **Stage**:
-One phase of a Tournament, with its own Format: a span of Rounds of the Bracket ending at a Cut, or a Round robin Stage made of Round robin Pools. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit Admin action that locks its Participants) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete. A new Tournament starts with one Stage named "Bracket" (one Pool, no Cut, so it runs the whole Bracket), with First To taken from its Title's default. An Admin can rename, edit or delete it and add Stages around it. If the Admin changes the Title in Draft, its First To follows the new Title's default, unless the Admin has already changed it by hand.
+One phase of a Tournament, with its own Format: a span of Rounds of the Bracket ending at a Cut, or a Round robin Stage made of Round robin Pools. "Pools", "Top 48" and "Top 8" are names an Admin gives a Stage, not separate concepts. A Stage goes from **Draft** (in the first Stage, Seeds can be changed freely) to **Started** (an explicit action that locks its Participants: an Admin presses Start, or an Admin or Organizer records the result of a Match that would be Ready, which asks first and starts the Stage with that result) to **Completed**. The next Stage can only start once every Pool in the previous Stage is complete. A new Tournament starts with one Stage named "Bracket" (one Pool, no Cut, so it runs the whole Bracket), with First To taken from its Title's default. An Admin can rename, edit or delete it and add Stages around it. If the Admin changes the Title in Draft, its First To follows the new Title's default, unless the Admin has already changed it by hand.
 _Avoid_: Phase, round, bracket
 
 **Pool**:
@@ -169,7 +169,7 @@ Someone with a TournamentArc account. Anyone with a Discord account can become o
 _Avoid_: Account, member, player
 
 **Admin**:
-A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds and Cuts, and starting each Stage. This is the person the scene calls "the TO". A Tournament can have several Admins, and an Admin can do everything an Organizer can.
+A User who controls a Tournament's structure: its Format, Stages, Pools, Seeds and Cuts, and starting each Stage with Start. This is the person the scene calls "the TO". A Tournament can have several Admins, and an Admin can do everything an Organizer can.
 _Avoid_: Owner, host, TO
 
 **Site admin**:
@@ -181,7 +181,7 @@ A site admin removing a Tournament, Event or Image, in any state, that breaks th
 _Avoid_: Ban, moderate, delete (an Admin deletes their own Tournament)
 
 **Organizer**:
-A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.
+A User who runs Matches during a Tournament: calling Matches, reporting and correcting results, and DQing Participants. Recording a result in a Stage that is ready to start also starts it, after a confirmation; an Organizer has no other way to start a Stage. This is the person the scene calls the bracket runner or pool runner. A Tournament can have several Organizers, all reporting at the same time.
 _Avoid_: Staff, reporter, bracket runner, TO
 
 **Staff Invite**:

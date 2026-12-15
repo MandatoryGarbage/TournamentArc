@@ -5,7 +5,7 @@ import { ProvisionalPool } from "@/components/offline/provisional-pool";
 import { StageBoundaryNotice } from "@/components/offline/stage-boundary-notice";
 import { MatchBracket } from "@/components/staff/match-bracket";
 import { MatchRoundRobinPool } from "@/components/staff/match-round-robin-pool";
-import { hasRoundRobin } from "@tournamentarc/shared";
+import { hasRoundRobin, type NextStage } from "@tournamentarc/shared";
 import { poolName } from "../../pool-grid";
 import { isRoundRobinStage, RoundRobinStageContent } from "../../round-robin-pool-grid";
 import { statusNames } from "../../tournament-view";
@@ -27,10 +27,13 @@ export function canStartStage(page: Pick<TournamentPage, "stages">, stageNumber:
 export function StaffBracket({
   page,
   role,
+  next = null,
   start = startStageAction,
 }: {
   page: TournamentPage;
   role: Role;
+  /** The next Stage still in Draft: recording a result in one of its Matches starts it. */
+  next?: NextStage | null;
   start?: React.ComponentProps<typeof StartStageButton>["action"];
 }) {
   if (!page.bracket && !hasRoundRobin(page.format)) {
@@ -46,6 +49,8 @@ export function StaffBracket({
   }
   const bracket = page.bracket;
   const roundRobin = page.roundRobin;
+  const unstartedOf = (stageId: string) =>
+    next?.status === "ready" && next.stageId === stageId ? next : undefined;
   return (
     // `data-staff-bracket` widens the staff area (manage/layout.tsx).
     <div data-staff-bracket className="flex flex-col gap-8">
@@ -71,6 +76,13 @@ export function StaffBracket({
               />
             )}
           </div>
+          {next?.stageId === stage.stageId && (
+            <p className="text-sm wrap-anywhere">
+              {next.status === "ready"
+                ? `${stage.name} hasn't started. Tap a Match to record its result, which starts it.`
+                : `No result can be recorded yet. ${next.reason}`}
+            </p>
+          )}
           {isRoundRobinStage(page, stage) && !roundRobin && (
             <RoundRobinStageContent page={page} stage={stage} />
           )}
@@ -91,6 +103,7 @@ export function StaffBracket({
                 ? roundRobin && (
                     <MatchRoundRobinPool
                       staff
+                      unstarted={unstartedOf(stage.stageId)}
                       tournamentId={page.tournamentId}
                       slug={page.slug}
                       data={roundRobin}
@@ -102,6 +115,7 @@ export function StaffBracket({
                     <MatchBracket
                       {...bracket}
                       staff
+                      unstarted={unstartedOf(stage.stageId)}
                       tournamentId={page.tournamentId}
                       slug={page.slug}
                       pageMatches={page.matches}
