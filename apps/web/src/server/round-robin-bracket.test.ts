@@ -1,10 +1,19 @@
 import { standardSeedOrder } from "@tournamentarc/bracket-engine";
 import type { Match } from "@tournamentarc/db";
+import type { LiveMatch } from "@tournamentarc/shared";
+import { positionKey, queuedPosition } from "@/lib/offline/engine-state";
+import { projectQueue } from "@/lib/offline/project";
+import { replayQueue } from "@/lib/offline/replay";
+import { bWins, queueReport } from "@/lib/offline/testing";
+import type { QueuedReport } from "@/lib/offline/types";
 import { describe, expect, it } from "vitest";
 import { loadBracket } from "./bracket-state";
+import { bracketSnapshot } from "./bracket-snapshot";
 import { correctionPreview, correctResult } from "./corrections";
 import { correctionPreviewView } from "./correction-view";
 import { dqFromTournament, undoDqFromTournament, undoDqFromTournamentPreview } from "./dq-from-tournament";
+import { toLiveMatch } from "./live-updates";
+import { readMatch } from "./match-read";
 import { matchQueue } from "./match-queue";
 import { callMatch, reportResult } from "./matches";
 import { placementsForTournament } from "./placements";
@@ -519,3 +528,59 @@ async function expectStagesBlocked(operation: Promise<unknown>) {
   const error = await rejectionOf(operation);
   expect((error as { name: string }).name).toBe("StagesBlockedError");
 }
+
+describe("offline reporting with a vacant Bracket Seed", () => {
+  it("projects Queued reports as the server writes them, and sends them on reconnect", async () => {
+    // 6 Participants in 2 Pools of 3, top 2 of each into Double Elimination, with one place vacant.
+    const t = await setUp({ count: 6, pools: 2, qualifiers: 2 });
+    await t.start(0);
+    for (const n of [3, 6]) {
+      await dqFromTournament(db, t.organizer.id, {
+        tournamentId: t.tournamentId,
+        participantId: t.participants[n - 1]!.id,
+      });
+    }
+    for (const [a, b] of [
+      [1, 4],
+      [1, 5],
+      [4, 5],
+    ] as const)
+      await t.win(a, b);
+    await t.start(1);
+    const { tournamentId, organizer } = t;
+    const snapshot = (await bracketSnapshot(db, organizer.id, { tournamentId }))!;
+    expect(snapshot.vacant).toEqual([4]);
+
+    // Offline: report every Match the projection makes Ready, the lower row of each winning.
+    let queue: QueuedReport[] = [];
+    for (;;) {
+      const next = projectQueue(snapshot, queue).matches.find((m) => m.status === "READY");
+      if (!next) break;
+      queue = queueReport(snapshot, queue, queuedPosition(next), bWins);
+    }
+    const projected = projectQueue(snapshot, queue);
+    expect(projected.queue.map((r) => r.status)).toEqual(queue.map(() => "queued"));
+
+    const replay = await replayQueue({
+      snapshot,
+      queue,
+      send: async ({ matchId, version, result }) => {
+        if (result.outcome !== "PLAYED") throw new Error("expected a Score");
+        const { scoreA, scoreB } = result;
+        const input = { tournamentId, matchId, version, scoreA, scoreB };
+        const written = await reportResult(db, organizer.id, input);
+        return { ok: true, value: { matches: written.matches.map(toLiveMatch) } };
+      },
+      loadMatch: (matchId) => readMatch(db, organizer.id, { tournamentId, matchId }),
+    });
+
+    expect(replay.queue.map((r) => r.status)).toEqual(queue.map(() => "sent"));
+    const shown = (matches: LiveMatch[]) =>
+      matches
+        .map((m) => [positionKey(queuedPosition(m)), m.participantAId, m.participantBId, m.winnerId])
+        .sort();
+    const stored = (await t.bracketRows()).map(toLiveMatch);
+    expect(shown(projected.matches.filter((m) => m.side !== "ROUND_ROBIN"))).toEqual(shown(stored));
+    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournamentId } })).status).toBe("COMPLETED");
+  });
+});

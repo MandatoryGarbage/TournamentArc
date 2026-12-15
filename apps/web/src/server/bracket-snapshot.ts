@@ -53,10 +53,6 @@ export async function bracketSnapshot(
       );
     }
 
-    // A Bracket with a vacant Bracket Seed has Matches against a Bye that no row holds, so the browser can't run
-    // the engine on the rows alone: those Tournaments report online only, as before the snapshot loads.
-    if (bracket.phantom.size > 0) return null;
-
     const stored = await tx.stage.findMany({
       where: { tournamentId },
       orderBy: { position: "asc" },
@@ -89,6 +85,7 @@ export async function bracketSnapshot(
       seeds: Object.fromEntries(
         bracket.participants.filter((p) => p.seeded).map((p) => [p.participantId, p.seed]),
       ),
+      vacant: [...bracket.phantom],
       stages: bracket.stages.map((s, i) => ({
         id: s.id,
         number: i + 1,
@@ -133,6 +130,7 @@ async function roundRobinSnapshot(
     // In schedule order: Pool, then Round, then position.
     matches: loaded.matches.map((m) => toLiveMatch(loaded.rows.get(roundRobinKey(m.position))!)),
     seeds: Object.fromEntries(participants.filter((p) => p.seeded).map((p) => [p.participantId, p.seed])),
+    vacant: [],
     stages: stages.map((s, i) => ({
       id: s.id,
       number: i + 1,

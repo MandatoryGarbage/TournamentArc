@@ -5,10 +5,12 @@ import { snakePools } from "./round-robin";
 import {
   bracketDqFromTournament,
   bracketSeeding,
+  isVacantMatch,
   projectRoundRobinBracket,
   roundRobinBracketPlacements,
   roundRobinBracketSeeding,
   roundRobinQualifiers,
+  withVacantMatches,
 } from "./round-robin-bracket";
 import {
   applyRoundRobinDqFromTournament,
@@ -732,5 +734,38 @@ describe("a Participant DQ'd from the Tournament in a qualifying place", () => {
       expect(involved).not.toContain(6);
       expect(involved).not.toContain(undefined);
     }
+  });
+});
+
+describe("withVacantMatches", () => {
+  // Double Elimination for 8 with Bracket Seeds 5 and 8 vacant: WB Round 1 is 1 v 8 and 4 v 5, so both
+  // their losers are nobody and they meet in the Losers Bracket too.
+  const vacant = new Set([5, 8]);
+  const t = { ...bracketOf("doubleElimination", 8), dqFromTournament: [5, 8] };
+  const full = () => {
+    const result = startStage(t, [], 1);
+    if (result.status !== "ok") throw new Error(result.message);
+    return result.matches;
+  };
+  const byPosition = (matches: readonly MatchState[]) =>
+    new Map(matches.map((m) => [`${m.position.side}:${m.position.round}:${m.position.position}`, m]));
+
+  it("rebuilds the Matches against a vacant Bracket Seed, which nobody stores", () => {
+    const stored = full().filter((m) => !isVacantMatch(m, vacant));
+    expect(stored.length).toBeLessThan(full().length);
+
+    const rebuilt = withVacantMatches(t, stored, new Set([1]), vacant);
+
+    expect(byPosition(rebuilt)).toEqual(byPosition(full()));
+    expect(rebuilt.slice(0, stored.length)).toEqual(stored);
+  });
+
+  it("rebuilds only the Stages that have started", () => {
+    expect(withVacantMatches(t, [], new Set(), vacant)).toEqual([]);
+  });
+
+  it("gives back the stored Matches when no Bracket Seed is vacant", () => {
+    const stored = full().slice(0, 3);
+    expect(withVacantMatches(t, stored, new Set([1]), new Set())).toEqual(stored);
   });
 });

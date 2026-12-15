@@ -1,8 +1,10 @@
 import {
+  isVacantMatch,
   reportResult,
   reportRoundRobinResult,
   roundRobinProgress,
   tournamentProgress,
+  withVacantMatches,
   type MatchSource,
   type MatchState,
   type ReportedResult,
@@ -95,19 +97,32 @@ function layoutMatches(snapshot: BracketSnapshot): Map<string, TournamentMatch> 
 }
 
 /**
+ * The Bracket's Match states as the engine needs them: every stored Match and, with a vacant Bracket
+ * Seed, the Matches against it that no row holds, rebuilt as the server does on load.
+ */
+function bracketStates(snapshot: BracketSnapshot, index: SeedIndex): MatchState[] {
+  // Pools before the Bracket: a live update can add a Pool Match (a correction after the Bracket started), which isn't in it.
+  const stored = snapshot.matches.filter((m) => m.side !== "ROUND_ROBIN").map((m) => toMatchState(m, index));
+  const started = new Set(snapshot.stages.filter((s) => s.status !== "DRAFT").map((s) => s.number));
+  return withVacantMatches(snapshot.running!, stored, started, new Set(snapshot.vacant));
+}
+
+/**
  * Which Queued reports each report waits on. A report depends on another when its Match gets a
  * Participant (as winner or loser) from the other's Match, directly or through a Match nobody
  * reported (a DQ from the Tournament can complete one). This follows the layout rather than
  * diffing projections, so it's the same for a report the projection holds back: a Conflict still
  * has dependents, whatever the snapshot says about its Match now. A Match nobody reported that the
- * snapshot has Completed ends the chain: its result is the server's.
+ * snapshot has Completed ends the chain: its result is the server's. A Match against a vacant
+ * Bracket Seed that's still waiting passes the chain through.
  */
 export function reportDependencies(
   snapshot: BracketSnapshot,
   queue: readonly QueuedReport[],
 ): Map<string, string[]> {
   const layout = layoutMatches(snapshot);
-  const rows = new Map(snapshot.matches.map((m) => [positionKey(queuedPosition(m)), m]));
+  const states = snapshot.running ? bracketStates(snapshot, seedIndex(snapshot.seeds)) : [];
+  const statusAt = new Map(states.map((s) => [positionKey(s.position), s.status]));
   const active = queue.filter((r) => r.status !== "sent").sort(bySeq);
   const reportsAt = new Map<string, QueuedReport[]>();
   for (const r of active) {
@@ -130,10 +145,10 @@ export function reportDependencies(
         const k = positionKey(source.of);
         if (seen.has(k)) continue;
         seen.add(k);
-        const row = rows.get(k);
+        const status = statusAt.get(k);
         const reports = reportsAt.get(k);
         if (reports) reports.forEach((q) => q.seq < r.seq && found.add(q.id));
-        else if (row && row.status !== "COMPLETED") {
+        else if (status && status !== "completed") {
           const upstream = layout.get(k);
           if (upstream) visit(upstream);
         }
@@ -198,8 +213,7 @@ function bracketModel(snapshot: BracketSnapshot, index: SeedIndex): Model {
   const running = snapshot.running!;
   const layout = layoutMatches(snapshot);
   return {
-    // Pools before the Bracket: a live update can add a Pool Match (a correction after the Bracket started), which isn't in it.
-    base: snapshot.matches.filter((m) => m.side !== "ROUND_ROBIN").map((m) => toMatchState(m, index)),
+    base: bracketStates(snapshot, index),
     keyOf: (state) => positionKey((state as MatchState).position),
     report(states, r, reported) {
       const progression = reportResult(
@@ -362,18 +376,22 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
   // Projected rows: unchanged Matches are the snapshot's own objects.
   const rows = new Map(snapshot.matches.map((m) => [positionKey(queuedPosition(m)), m]));
   const provisional = new Set<string>();
-  const matches = states.map((state): LiveMatch => {
-    const k = model.keyOf(state);
-    const row = rows.get(k);
-    if (row) {
-      if (sameState(baseByKey.get(k)!, state)) return row;
-      provisional.add(row.id);
-      return withState(row, state, index);
-    }
-    const created = model.create(state);
-    provisional.add(created.id);
-    return created;
-  });
+  // A Match against a vacant Bracket Seed is a Bye: never a row, and its Seed is nobody.
+  const vacant: ReadonlySet<number> = new Set(snapshot.vacant);
+  const matches = states
+    .filter((state) => !isVacantMatch(state, vacant))
+    .map((state): LiveMatch => {
+      const k = model.keyOf(state);
+      const row = rows.get(k);
+      if (row) {
+        if (sameState(baseByKey.get(k)!, state)) return row;
+        provisional.add(row.id);
+        return withState(row, state, index);
+      }
+      const created = model.create(state);
+      provisional.add(created.id);
+      return created;
+    });
 
   const pools = model.pools(baseStates, states);
   const stageBoundaryReached = model.stageBoundaryReached(states);
