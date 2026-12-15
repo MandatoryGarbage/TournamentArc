@@ -144,8 +144,8 @@ describe("Entry Seeds at a hand-over, from results", () => {
       1, 2, 4, 5, 6, 7, 8,
     ]);
     expect(placements.find((p) => p.seed === 3)).toEqual({ seed: 3, placement: null, byDq: true });
-    // The 7 who lost in Round 1 and played share 9th; Seed 14, DQ'd before playing, has none.
-    expect(placements.filter((p) => p.placement === 9)).toHaveLength(7);
+    // The 7 who lost in Round 1 and played share 10th (the empty seat keeps 9th); Seed 14, DQ'd before playing, has none.
+    expect(placements.filter((p) => p.placement === 10)).toHaveLength(7);
     expect(placements.find((p) => p.seed === 14)).toEqual({ seed: 14, placement: null, byDq: true });
   });
 
@@ -428,17 +428,17 @@ describe("placements across a sequence", () => {
     expect(new Set(placements.map((p) => p.placement))).toEqual(new Set([17]));
   });
 
-  it("places a Participant DQ'd after playing, before the next Stage started, just below those who qualified", () => {
+  it("places a Participant DQ'd after playing, before the next Stage started, just below the full Cut", () => {
     // 16 into Single Elimination Round 1 to Top 8, then a Pool of 8. Seed 3 won Round 1 and is then DQ'd
     // from the Tournament before the Pool starts: they don't qualify, their Entry Seed stays empty, and
-    // they place directly below the 7 who do, above the 8 who went out in Round 1 (9th).
+    // they place 9th (1 + the Cut, which doesn't shrink; 8th stays unused), and the 8 who went out in Round 1 start at 10th.
     const played = playSegment(newRun(16, [se(8), robin(1, null)]), 0);
     const run = { ...played, dqFromTournament: [3] };
     const next = resolveSequence(run)[1]!;
     expect(next.entering!.order).toEqual([1, 2, null, 4, 5, 6, 7, 8]);
     const list = sequencePlacements(run);
-    expect(list.find((p) => p.seed === 3)).toEqual({ seed: 3, placement: 8, byDq: true });
-    expect(list.filter((p) => p.placement === 9)).toHaveLength(8);
+    expect(list.find((p) => p.seed === 3)).toEqual({ seed: 3, placement: 9, byDq: true });
+    expect(list.filter((p) => p.placement === 10)).toHaveLength(8);
   });
 
   it("keeps the Entry Seeds once the next Stage has started: a Participant DQ'd after that still enters it", () => {

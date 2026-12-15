@@ -29,14 +29,18 @@ Settled with the user on 2026-12-15:
 
 Worked out from those (for review in the PR that adds this spec):
 
-| #   | Question                                     | Decision                                                                                                                                                                                                                                   |
-| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 5   | Qualifiers from round robin into round robin | As into a Bracket: by Finish, then Seed, snaked into the next Stage's Pools, with Participants from the same Pool spread into different Pools where possible.                                                                              |
-| 6   | What "Seed" means after a hand-over          | The **Entry Seed** the Participant got entering that Stage. It's what that Stage's Tie-breaker Seed, its projection and its pages use. It generalizes the round robin spec's Bracket Seed.                                                 |
-| 7   | Single Elimination into Double Elimination   | Allowed (added by the user on 2026-12-15): a change of elimination Format is a hand-over that starts a new Bracket, and every Qualifier starts in the Winners Bracket. Double Elimination into Single Elimination is allowed the same way. |
-| 8   | The last Stage                               | Has exactly 1 Pool and no Cut, whatever its Format. A round robin last Stage is one Pool of 3 to 8.                                                                                                                                        |
-| 9   | Placements                                   | Worked from the last Stage back. Everyone who reaches a later Stage places above everyone who left an earlier one. Within a Stage, each Format's own rule applies (core §4.6, round robin §5).                                             |
-| 10  | Corrections across a hand-over               | Once the next Stage has started, refused if they'd change who leaves at the hand-over or their Entry Seed. Within a Bracket, as today.                                                                                                     |
+| #   | Question                                               | Decision                                                                                                                                                                                                                                     |
+| --- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5   | Qualifiers from round robin into round robin           | As into a Bracket: by Finish, then Seed, snaked into the next Stage's Pools, with Participants from the same Pool spread into different Pools where possible.                                                                                |
+| 6   | What "Seed" means after a hand-over                    | The **Entry Seed** the Participant got entering that Stage. It's what that Stage's Tie-breaker Seed, its projection and its pages use. It generalizes the round robin spec's Bracket Seed.                                                   |
+| 7   | Single Elimination into Double Elimination             | Allowed (added by the user on 2026-12-15): a change of elimination Format is a hand-over that starts a new Bracket, and every Qualifier starts in the Winners Bracket. Double Elimination into Single Elimination is allowed the same way.   |
+| 8   | The last Stage                                         | Has exactly 1 Pool and no Cut, whatever its Format. A round robin last Stage is one Pool of 3 to 8.                                                                                                                                          |
+| 9   | Placements                                             | Worked from the last Stage back. Everyone who reaches a later Stage places above everyone who left an earlier one. Within a Stage, each Format's own rule applies (core §4.6, round robin §5).                                               |
+| 10  | Corrections across a hand-over                         | Once the next Stage has started, refused if they'd change who leaves at the hand-over or their Entry Seed. Within a Bracket, as today.                                                                                                       |
+| 11  | A Participant DQ'd after surviving a Bracket's Cut     | Decided by the user on 2026-12-15. If they are DQ'd from the Tournament before the next Stage starts, their Entry Seed stays empty and they place 1 + the Cut, like round robin decision 19. The Cut doesn't shrink, so a place goes unused. |
+| 12  | Winners Bracket losers waiting to drop at a W + 2W Cut | They count as Losers side Qualifiers for Entry Seeds.                                                                                                                                                                                        |
+| 13  | First To overrides in a later Bracket                  | Top N means the Top N of that Bracket.                                                                                                                                                                                                       |
+| 14  | A Pool that loses a place to a vacant Entry Seed       | It plays with fewer Participants, even below 3. Vacancies are only known from results, so the setup checks don't see them.                                                                                                                   |
 
 ## 2. The model
 
@@ -119,7 +123,7 @@ Worked from the last Stage back:
 - Each earlier Stage's non-Qualifiers place below everyone who qualified from it, by that Stage's rule: shared by Finish across Pools for round robin (round robin §5), shared by the Round they were knocked out in for a Bracket (core §4.6).
 - So the Placement number is always 1 + the number of Participants who finished above them, counting everyone who reached a later Stage as above.
 - When the shared Placements appear follows round robin decisions 16 and 17: a round robin Stage's non-Qualifier Placements appear once all its Pools complete. A round robin last Stage has no Placements until it completes.
-- The DQ rules are unchanged: never played a Match, no Placement.
+- The DQ rules are unchanged: never played a Match, no Placement. A Participant who survives a Bracket's Cut and is DQ'd before the next Stage starts places 1 + the Cut, and everyone knocked out in that Bracket starts at 1 + the Cut + the number of such Participants.
 
 ## 7. Projection
 

@@ -25,7 +25,8 @@ import { stageCut } from "./stage-sequence";
  *   Bracket, shared as in core §4.6, as soon as they are out.
  * - A Participant DQ'd from the Tournament who never played a Match gets no Placement. One who
  *   would have qualified from a Bracket but is DQ'd (spec §2.2) didn't reach the next Stage: they
- *   tie directly below the Participants who did, above everyone knocked out of that Bracket.
+ *   tie at 1 + the Cut, just below the full Cut (as round robin decision 19), above everyone knocked
+ *   out of that Bracket, who start at 1 + the Cut + the number of such Participants.
  */
 export function sequencePlacements(run: SequenceRun): ParticipantPlacement[] {
   const resolved = resolveSequence(run);
@@ -65,13 +66,11 @@ export function sequencePlacements(run: SequenceRun): ParticipantPlacement[] {
         for (const m of matches) {
           if (m.result?.outcome === "played") played.add(m.participantA!).add(m.participantB!);
         }
-        for (const seed of vacated) {
-          if (!segment.toSeed.has(seed)) continue;
-          own.push({
-            seed,
-            placement: played.has(seed) ? 1 + cut - vacated.length : null,
-            byDq: true,
-          });
+        const real = vacated.filter((seed) => segment.toSeed.has(seed));
+        // They take 1 + Cut, and everyone knocked out starts below them (the Cut doesn't shrink).
+        for (const p of own) if (p.placement !== null) p.placement += real.length;
+        for (const seed of real) {
+          own.push({ seed, placement: played.has(seed) ? 1 + cut : null, byDq: true });
         }
       }
     }
