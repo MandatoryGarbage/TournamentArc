@@ -10,6 +10,7 @@ import {
   type PoolModel,
   type RoundRobinMatch,
   type RoundRobinParticipant,
+  isStored,
 } from "./model";
 import { DqTag } from "./standings";
 
@@ -86,6 +87,7 @@ export function MatchGrid({
   projected = false,
   provisional,
   onMatchSelect,
+  canSelect = isStored,
 }: {
   pool: PoolModel;
   participants: ReadonlyMap<number, RoundRobinParticipant>;
@@ -97,6 +99,7 @@ export function MatchGrid({
   provisional?: ReadonlySet<string>;
   /** Without it the grid is read-only. A Match that doesn't exist yet (Draft) can't be selected. */
   onMatchSelect?: (match: RoundRobinMatch) => void;
+  canSelect?: (match: RoundRobinMatch) => boolean;
 }) {
   const flashing = useFlashing();
   return (
@@ -170,9 +173,7 @@ export function MatchGrid({
                       text={text}
                       provisional={isProvisional}
                       flash={flashing.has(flashKey(match.position))}
-                      onSelect={
-                        onMatchSelect && match.matchId !== null ? () => onMatchSelect(match) : undefined
-                      }
+                      onSelect={onMatchSelect && canSelect(match) ? () => onMatchSelect(match) : undefined}
                     />
                   );
                 })}

@@ -78,6 +78,8 @@ export interface BracketProps extends BracketData {
    * never calls this.
    */
   onMatchSelect?: (position: MatchPosition) => void;
+  /** Narrows which Matches `onMatchSelect` makes tappable. Left out, all of them are. */
+  canSelect?: (position: MatchPosition) => boolean;
   /** The accessible name of the whole drawing, for example "Pool 3". "Bracket" unless given. */
   label?: string;
   className?: string;

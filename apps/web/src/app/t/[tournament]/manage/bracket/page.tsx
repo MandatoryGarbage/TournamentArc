@@ -1,6 +1,7 @@
 import { LiveTournament } from "@/components/live/live-tournament";
 import { livePageData } from "@/lib/live/page-data";
 import { getDb } from "@/server/db";
+import { nextStage } from "@/server/report-unstarted";
 import { requireStaffArea } from "@/server/staff-area";
 import { tournamentPage } from "@/server/tournament-page";
 import { tournamentSlugsOf, type TournamentRouteParams } from "../../route-params";
@@ -14,9 +15,10 @@ export default async function ManageBracketPage({ params }: { params: Promise<To
   const route = await tournamentSlugsOf(params);
   const { slug, eventSlug, role, user } = await requireStaffArea(route.slug, route.eventSlug);
   const page = await tournamentPage(getDb(), user.id, { slug, eventSlug });
+  const next = await nextStage(getDb(), user.id, { tournamentId: page.tournamentId });
   return (
     <LiveTournament page={livePageData(page)}>
-      <StaffBracket page={page} role={role} />
+      <StaffBracket page={page} role={role} next={next} />
     </LiveTournament>
   );
 }

@@ -4,6 +4,8 @@ import type { Role } from "@tournamentarc/db";
 import { useEffect, useMemo, useState } from "react";
 import { Bracket, type BracketProps } from "@/components/bracket";
 import { positionKey, sectionMatches } from "@/components/bracket/section";
+import { UnstartedMatchPanel } from "@/components/unstarted/unstarted-match-panel";
+import { type ReadyStage, unstartedKey } from "@/components/unstarted/unstarted-report";
 import { useBracketOverlay, useMatchRefs, useOpenMatchOnCorrection } from "@/components/offline/use-overlays";
 import { MatchAndParticipantPanels } from "./match-and-participant-panels";
 import type { PageMatch } from "@/server/tournament-page";
@@ -26,13 +28,18 @@ export function useStaffRole(tournamentId: string, enabled = true): Role | null 
   return enabled && found?.tournamentId === tournamentId ? found.role : undefined;
 }
 
-export interface MatchBracketProps extends Omit<BracketProps, "onMatchSelect"> {
+/** An unstarted Match's place, as the Bracket names it. */
+const engineSides = { WINNERS: "winners", LOSERS: "losers", GRAND_FINALS: "grandFinals" } as const;
+
+export interface MatchBracketProps extends Omit<BracketProps, "onMatchSelect" | "canSelect"> {
   tournamentId: string;
   slug: string;
   /** The stored Matches, to turn a tapped position into a Match id. */
   pageMatches: Pick<PageMatch, "matchId" | "position" | "version">[];
   /** Staff screens know already. Public pages leave it out and learn it after load. */
   staff?: boolean;
+  /** The drawn Stage hasn't started, but recording one of these Matches' results would start it. */
+  unstarted?: ReadyStage;
 }
 
 /**
@@ -45,10 +52,11 @@ export function MatchBracket({
   slug,
   pageMatches: stored,
   staff,
+  unstarted,
   ...bracket
 }: MatchBracketProps) {
   const role = useStaffRole(tournamentId, staff === undefined);
-  const interactive = (staff ?? role != null) && stored.length > 0;
+  const interactive = (staff ?? role != null) && (stored.length > 0 || unstarted !== undefined);
   // Inside `manage`, Queued reports are applied to the Matches (ui-core §6.9): their results and
   // the Matches they fill are drawn as Provisional. Qualifier slots and Placements never follow them.
   const overlay = useBracketOverlay(bracket.matches);
@@ -70,10 +78,30 @@ export function MatchBracket({
     if (interactive && ref && drawn.has(positionKey(ref.position))) setMatchId(id);
   });
 
+  const [picked, setPicked] = useState<string | null>(null);
+  const waiting = useMemo(
+    () =>
+      new Map(
+        (unstarted?.matches ?? []).flatMap((m) =>
+          m.side === "ROUND_ROBIN"
+            ? []
+            : [
+                [
+                  positionKey({ side: engineSides[m.side], round: m.round, position: m.position }),
+                  m,
+                ] as const,
+              ],
+        ),
+      ),
+    [unstarted],
+  );
+
   const select = (position: Parameters<NonNullable<BracketProps["onMatchSelect"]>>[0]) => {
     const key = positionKey(position);
     const match = refs.find((m) => positionKey(m.position) === key);
-    if (match) setMatchId(match.matchId);
+    if (match) return setMatchId(match.matchId);
+    const found = waiting.get(key);
+    if (found) setPicked(unstartedKey(found));
   };
 
   return (
@@ -83,7 +111,22 @@ export function MatchBracket({
         matches={overlay.matches}
         provisional={overlay.provisional.size > 0 ? overlay.provisional : undefined}
         onMatchSelect={interactive ? select : undefined}
+        canSelect={
+          unstarted &&
+          ((position) => {
+            const key = positionKey(position);
+            return waiting.has(key) || refs.some((m) => positionKey(m.position) === key);
+          })
+        }
       />
+      {interactive && unstarted && (
+        <UnstartedMatchPanel
+          tournamentId={tournamentId}
+          stage={unstarted}
+          match={unstarted.matches.find((m) => unstartedKey(m) === picked) ?? null}
+          onClose={() => setPicked(null)}
+        />
+      )}
       {interactive && (
         <MatchAndParticipantPanels
           tournamentId={tournamentId}

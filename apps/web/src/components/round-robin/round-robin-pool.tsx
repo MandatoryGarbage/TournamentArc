@@ -29,6 +29,7 @@ export function RoundRobinPool({
   display,
   provisional,
   onMatchSelect,
+  canSelect,
   className,
 }: {
   data: RoundRobinData;
@@ -39,6 +40,8 @@ export function RoundRobinPool({
   display?: readonly RoundRobinMatch[];
   provisional?: ReadonlySet<string>;
   onMatchSelect?: (match: RoundRobinMatch) => void;
+  /** Which Matches are tappable. Left out, the stored ones are. */
+  canSelect?: (match: RoundRobinMatch) => boolean;
   className?: string;
 }) {
   // Off on every load, and never remembered, like the Bracket's (ui-core §7.3).
@@ -93,6 +96,7 @@ export function RoundRobinPool({
             projected={showProjected}
             provisional={provisional}
             onMatchSelect={onMatchSelect}
+            canSelect={canSelect}
           />
         ) : (
           <MatchGrid
@@ -102,6 +106,7 @@ export function RoundRobinPool({
             projected={showProjected}
             provisional={provisional}
             onMatchSelect={onMatchSelect}
+            canSelect={canSelect}
           />
         )}
       </div>

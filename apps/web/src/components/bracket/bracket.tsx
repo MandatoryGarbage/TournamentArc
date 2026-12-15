@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { BracketTree } from "./bracket-tree";
+import { CanSelectContext } from "./match-box";
 import { RoundByRound } from "./round-by-round";
 import type { BracketProps } from "./types";
 import { setBracketViewChoice, useBracketViewChoice, type BracketViewChoice } from "./view-choice";
@@ -23,6 +24,7 @@ import { bracketView } from "./view";
 export function Bracket({
   section = { kind: "bracket" },
   onMatchSelect,
+  canSelect,
   label = "Bracket",
   className,
   ...data
@@ -100,11 +102,13 @@ export function Bracket({
 
   return (
     <section aria-label={label} className={cn("flex flex-col gap-2", className)}>
-      {choice === "rounds" ? (
-        <RoundByRound view={view} onMatchSelect={onMatchSelect} controls={toggle} />
-      ) : (
-        <BracketTree view={view} onMatchSelect={onMatchSelect} controls={toggle} />
-      )}
+      <CanSelectContext value={canSelect}>
+        {choice === "rounds" ? (
+          <RoundByRound view={view} onMatchSelect={onMatchSelect} controls={toggle} />
+        ) : (
+          <BracketTree view={view} onMatchSelect={onMatchSelect} controls={toggle} />
+        )}
+      </CanSelectContext>
     </section>
   );
 }

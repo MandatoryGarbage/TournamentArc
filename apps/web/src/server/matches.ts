@@ -235,7 +235,7 @@ export function participantSeed(
  * Reports a result for the Match at `row`, already checked against the version the acting User
  * saw, as Report result describes. `reported` gives the result in the engine's terms.
  */
-async function applyReport(
+export async function applyReport(
   tx: Tx,
   actingUserId: string,
   row: Match,

@@ -402,6 +402,20 @@ export interface SaveOptions {
   removed?: Match[];
 }
 
+/** The Pool a Match at `position` is stored in, as the layout places it. */
+export function poolIdOf(bracket: LoadedBracket, position: MatchPosition): string {
+  const key = positionKey(position);
+  const reset = bracket.running.layout.grandFinalsReset;
+  const layout =
+    reset && positionKey(reset.position) === key
+      ? reset
+      : bracket.running.layout.matches.find((m) => positionKey(m.position) === key);
+  if (!layout) throw new Error(`${key} isn't in the Bracket layout`);
+  const poolId = bracket.stages[layout.stage - 1]?.poolIds[layout.pool - 1];
+  if (!poolId) throw new Error(`Stage ${layout.stage} has no stored Pool ${layout.pool}`);
+  return poolId;
+}
+
 /**
  * Writes the engine's changes back: inserts every Match it created, in the Pool the layout puts it
  * in, and updates every Match it changed, checking and incrementing its version (ADR-0001).
@@ -419,9 +433,6 @@ export async function saveProgression(
 ): Promise<Match[]> {
   const now = new Date();
   const states = new Map(progression.matches.map((m) => [positionKey(m.position), m]));
-  const layoutMatches = new Map(bracket.running.layout.matches.map((m) => [positionKey(m.position), m]));
-  const reset = bracket.running.layout.grandFinalsReset;
-  if (reset) layoutMatches.set(positionKey(reset.position), reset);
   const reportedKey = options.reportedBy && positionKey(options.reportedBy.position);
 
   /** Who reported the result and when, given the columns being written and the row before (if any). */
@@ -450,10 +461,7 @@ export async function saveProgression(
 
   const created: Prisma.MatchCreateManyInput[] = real.map((position) => {
     const state = stateAt(position);
-    const layout = layoutMatches.get(positionKey(position));
-    if (!layout) throw new Error(`${positionKey(position)} isn't in the Bracket layout`);
-    const poolId = bracket.stages[layout.stage - 1]?.poolIds[layout.pool - 1];
-    if (!poolId) throw new Error(`Stage ${layout.stage} has no stored Pool ${layout.pool}`);
+    const poolId = poolIdOf(bracket, position);
     const columns = toMatchColumns(state, bracket.seeds);
     return { tournamentId: bracket.tournamentId, poolId, ...columns, ...reporting(state, columns, null) };
   });

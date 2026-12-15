@@ -10,6 +10,7 @@ import {
   type PoolModel,
   type RoundRobinMatch,
   type RoundRobinParticipant,
+  isStored,
 } from "./model";
 import { DqTag } from "./standings";
 
@@ -27,6 +28,7 @@ export function ByRound({
   projected = false,
   provisional,
   onMatchSelect,
+  canSelect = isStored,
 }: {
   pool: PoolModel;
   participants: ReadonlyMap<number, RoundRobinParticipant>;
@@ -34,6 +36,7 @@ export function ByRound({
   projected?: boolean;
   provisional?: ReadonlySet<string>;
   onMatchSelect?: (match: RoundRobinMatch) => void;
+  canSelect?: (match: RoundRobinMatch) => boolean;
 }) {
   const flashing = useFlashing();
   const name = (seed: number) => participants.get(seed)?.entryName ?? `Seed ${seed}`;
@@ -47,7 +50,7 @@ export function ByRound({
               const key = matchKey(match.position);
               const winner = projected ? pool.projectedWinners.get(key) : undefined;
               const isProvisional = provisional?.has(key) ?? false;
-              const select = onMatchSelect && match.matchId !== null ? () => onMatchSelect(match) : undefined;
+              const select = onMatchSelect && canSelect(match) ? () => onMatchSelect(match) : undefined;
               return (
                 <li key={key}>
                   <MatchLine

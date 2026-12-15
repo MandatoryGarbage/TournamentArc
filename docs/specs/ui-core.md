@@ -145,6 +145,7 @@ As the Admin edits, the editor shows:
 - **Projected Bracket** draws the Bracket from the current Participants, Seeds and Stages using the same Bracket component as the public pages (§7), including Pools and Byes. With **Show projected results** on (§7.3), it fills every later slot through Grand Finals and shows the projected Tournament winner.
 - **Start Stage 1** sits at the bottom of the checklist. It's disabled while anything blocks. If there are warnings, the confirmation lists them for the Admin to accept (`acceptWarnings`). It also says that starting locks the Participants, Seeds and Stages.
 - **Later Stages:** each Stage's Start button is on the staff area's Bracket view for that Stage. It becomes available live as soon as the previous Stage completes. Organizers see the Stage's status but don't get the button.
+- **Recording a result starts a Stage** that hasn't started (core §4.2): its Matches that would be Ready are listed in the Match queue and tappable in the staff Bracket section and round robin Pool, for Admins and Organizers. Reporting one asks first, then starts the Stage and records the result. A Stage that can't start this way says why instead.
 
 ## 6. Running a Stage (Organizer)
 

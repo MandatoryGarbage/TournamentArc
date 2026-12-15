@@ -10,15 +10,14 @@ import { toEngineTieBreakers } from "./tournament-format";
 // every Pool is created at once, all Ready. Running them is #269.
 
 /**
- * Creates every Match of the round robin Stage `stageId`, all Ready, and returns them in schedule
- * order (Pool, then Round, then position). The caller has locked the Tournament, checked the Stage is
- * in Draft and updates it and the Tournament.
+ * Every Match of the round robin Stage `stageId`, all Ready, as they'd be stored: nothing is written
+ * (createRoundRobinMatches does that). The caller has checked the Stage is in Draft.
  *
  * Every Participant needs a Seed first (PARTICIPANTS_UNSEEDED). The round robin checks (spec §3.3) have
  * to pass for the actual Participants: blocked problems are StagesBlockedError, and warnings are
  * StageWarningsNotAcceptedError unless `acceptWarnings`. Returns the warnings accepted.
  */
-export async function createRoundRobinMatches(
+export async function planRoundRobinMatches(
   tx: Tx,
   tournamentId: string,
   stageId: string,
@@ -29,7 +28,7 @@ export async function createRoundRobinMatches(
     stored: StoredStages;
   },
   acceptWarnings: boolean,
-): Promise<{ matches: Match[]; acceptedWarnings: StageProblem[] }> {
+): Promise<{ data: Prisma.MatchCreateManyInput[]; acceptedWarnings: StageProblem[] }> {
   const unseeded = load.participants.filter((p) => !p.seeded);
   if (unseeded.length > 0) {
     throw new RuleViolationError(
@@ -79,11 +78,23 @@ export async function createRoundRobinMatches(
       firstTo: m.firstTo,
     };
   });
+  return { data, acceptedWarnings: [...load.warnings] };
+}
+
+/**
+ * Stores the Matches planRoundRobinMatches gave, and returns them in schedule order (Pool, then
+ * Round, then position). The caller has locked the Tournament and updates the Stage and Tournament.
+ */
+export async function createRoundRobinMatches(
+  tx: Tx,
+  stageId: string,
+  data: Prisma.MatchCreateManyInput[],
+): Promise<Match[]> {
   const rows = await tx.match.createManyAndReturn({ data });
-  const poolNumber = new Map(stage.pools.map((p) => [p.id, p.number]));
-  rows.sort(
+  const pools = await tx.pool.findMany({ where: { stageId }, select: { id: true, number: true } });
+  const poolNumber = new Map(pools.map((p) => [p.id, p.number]));
+  return rows.sort(
     (a, b) =>
       poolNumber.get(a.poolId)! - poolNumber.get(b.poolId)! || a.round - b.round || a.position - b.position,
   );
-  return { matches: rows, acceptedWarnings: [...load.warnings] };
 }
