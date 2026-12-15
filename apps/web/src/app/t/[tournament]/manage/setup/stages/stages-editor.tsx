@@ -109,18 +109,18 @@ function Editor({
 
   const live = useMemo(() => liveCheck(format, participants, draft), [format, participants, draft]);
   // The server numbers Stages as the Tournament does: the round robin Stage is 1, and its problems are its editor's.
-  const shift = (list: StageProblem[]) =>
-    list.flatMap((p) =>
-      p.stage === undefined
-        ? [p]
-        : p.stage - stageOffset >= 1
-          ? [{ ...p, stage: p.stage - stageOffset }]
-          : [],
-    );
-  const rejected =
-    state.status === "failed" && state.error.kind === "StagesBlockedError"
-      ? { problems: shift(state.error.problems), warnings: shift(state.error.warnings) }
-      : null;
+  const rejected = useMemo(() => {
+    if (state.status !== "failed" || state.error.kind !== "StagesBlockedError") return null;
+    const shift = (list: StageProblem[]) =>
+      list.flatMap((p) =>
+        p.stage === undefined
+          ? [p]
+          : p.stage - stageOffset >= 1
+            ? [{ ...p, stage: p.stage - stageOffset }]
+            : [],
+      );
+    return { problems: shift(state.error.problems), warnings: shift(state.error.warnings) };
+  }, [state, stageOffset]);
   const problems = useMemo(
     () =>
       groupProblems(
