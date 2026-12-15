@@ -60,7 +60,6 @@ const setupWith = (participants: number, over: Partial<SetupPage> = {}): SetupPa
     hasEnoughParticipants: true,
     stagesValid: true,
     seedsComplete: true,
-    startBlock: null,
     ready: true,
   },
   ...over,

@@ -19,7 +19,6 @@ const checklist: ReadinessChecklist = {
   hasEnoughParticipants: true,
   stagesValid: true,
   seedsComplete: true,
-  startBlock: null,
   ready: true,
 };
 
@@ -56,19 +55,6 @@ const setup: SetupPage = {
 const saved = () => vi.fn(async () => ({ ok: true as const, value: { slug: "weekly-12" } }));
 
 describe("ReadinessChecklistView", () => {
-  it("says why Stage 1 can't start when only the Bracket after a round robin Stage is missing", () => {
-    renderWithTheme(
-      <ReadinessChecklistView
-        checklist={{
-          ...checklist,
-          ready: false,
-          startBlock: "The Bracket can't be built from Qualifiers yet.",
-        }}
-      />,
-    );
-    expect(screen.getByTestId("start-block")).toHaveTextContent("can't be built from Qualifiers yet");
-  });
-
   it("shows a ready Tournament as all clear", () => {
     renderWithTheme(<ReadinessChecklistView checklist={checklist} />);
     const items = within(screen.getByRole("list", { name: "Readiness checklist" })).getAllByRole("listitem");
@@ -89,7 +75,6 @@ describe("ReadinessChecklistView", () => {
           seededCount: 20,
           seedsComplete: false,
           stagesValid: false,
-          startBlock: null,
           ready: false,
           blocked: [{ code: "cutTooLarge", stage: 1, message: "Stage 1's Cut is too large" }],
           warnings: [{ code: "poolUnderTwiceQualifiers", stage: 1, pool: 2, message: "Pool 2 is small" }],

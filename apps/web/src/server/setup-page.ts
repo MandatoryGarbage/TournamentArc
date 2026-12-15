@@ -89,11 +89,6 @@ export interface ReadinessChecklist {
   stagesValid: boolean;
   /** Every Participant has a Seed, and there's at least one. */
   seedsComplete: boolean;
-  /**
-   * Why Stage 1 can't be started even though the checks pass, or `null`. A round robin Stage with a Bracket
-   * after it can't start until the Bracket can be built from its Qualifiers (#272).
-   */
-  startBlock: string | null;
   /** Everything blocking is clear: Start Stage 1 may be offered. Warnings don't count. */
   ready: boolean;
 }
@@ -228,9 +223,6 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     const size = bracketSize(Math.max(2, bracketParticipantCount(stages, participantCount)));
     const seededCount = participants.filter((p) => p.seed !== null).length;
     const check = stored.definitions.length === 0 ? null : checkStored(stored);
-    // Nothing keeps a Tournament that passes the checks from starting any more (a Bracket after Pools is built
-    // from the Qualifiers when its first Stage starts), so there is no reason to give.
-    const startBlock: string | null = null;
     const blocked: StageProblem[] = check
       ? check.blocked
       : [{ code: "noStages", message: "Define at least one Stage" }];
@@ -310,8 +302,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         hasEnoughParticipants,
         stagesValid,
         seedsComplete,
-        startBlock,
-        ready: hasEnoughParticipants && stagesValid && seedsComplete && startBlock === null,
+        ready: hasEnoughParticipants && stagesValid && seedsComplete,
       },
     };
   });

@@ -37,7 +37,6 @@ const setup: SetupPage = {
     hasEnoughParticipants: false,
     stagesValid: false,
     seedsComplete: false,
-    startBlock: null,
     ready: false,
   },
 };
