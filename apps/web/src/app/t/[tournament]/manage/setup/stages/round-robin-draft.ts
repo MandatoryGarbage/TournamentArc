@@ -1,5 +1,5 @@
 import {
-  checkRoundRobinStages,
+  checkStageSequence,
   matchCount,
   poolSizes,
   roundCount,
@@ -90,7 +90,7 @@ export function liveRoundRobinCheck(
   const qualifiers = hasBracket ? whole(draft.qualifiersPerPool) : null;
   if (pools === null || firstTo === null || (hasBracket && qualifiers === null)) return null;
   const format = bracketFormat === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
-  return checkRoundRobinStages({
+  return checkStageSequence({
     seeds: Array.from({ length: participants }, (_, i) => i + 1),
     stages: [
       {

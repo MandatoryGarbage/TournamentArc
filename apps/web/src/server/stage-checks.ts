@@ -1,6 +1,6 @@
 import {
   bracketSize,
-  checkRoundRobinStages,
+  checkStageSequence,
   checkStages,
   type EliminationStageDefinition,
   type Format as EngineFormat,
@@ -198,7 +198,7 @@ export async function runStageChecks(
  */
 export function checkStored(stored: StoredStages, stages?: readonly AnyStageDefinition[]): StageCheck {
   const { seeds } = stored.input;
-  if (stored.roundRobin) return checkRoundRobinStages({ seeds, stages: stages ?? stored.definitions });
+  if (stored.roundRobin) return checkStageSequence({ seeds, stages: stages ?? stored.definitions });
   return checkStages({
     seeds,
     stages: (stages ?? stored.input.stages) as readonly StageDefinition[],
@@ -280,7 +280,7 @@ export function checkRoundRobinStructure(stages: readonly AnyStageDefinition[]):
   const qualifiers = first?.format === "roundRobin" ? (first.qualifiersPerPool ?? 1) : 1;
   const perPool = Math.max(4, Number.isInteger(qualifiers) ? 2 * qualifiers : 4);
   const seeds = Array.from({ length: Math.min(pools, 1000) * perPool }, (_, i) => i + 1);
-  const { blocked, warnings } = checkRoundRobinStages({ seeds, stages });
+  const { blocked, warnings } = checkStageSequence({ seeds, stages });
   return {
     blocked: blocked.filter((p) => !PARTICIPANT_DEPENDENT.has(p.code)),
     warnings: warnings.filter((p) => !PARTICIPANT_DEPENDENT.has(p.code)),

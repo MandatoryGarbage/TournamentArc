@@ -77,7 +77,10 @@ export interface TournamentProgress {
     /** From 1. */
     stage: number;
     status: StageStatus;
-    /** A Pool is complete once its Qualifiers (in the last Stage, the Tournament winner) are known. */
+    /**
+     * A Pool is complete once its Qualifiers (in the last Stage, the Tournament winner) are known.
+     * A Bracket that hands over at a Cut (see `TournamentInput.continues`) has Qualifiers in its last Stage too.
+     */
     pools: { pool: number; complete: boolean }[];
   }[];
   /** Whether the Tournament winner is known. */
@@ -201,8 +204,10 @@ export function applyDqFromTournament(t: RunningTournament, matches: readonly Ma
  */
 export function tournamentProgress(t: RunningTournament, matches: readonly MatchState[]): TournamentProgress {
   const byKey = new Map(matches.map((m) => [key(m.position), m]));
-  const winnerKnown = tournamentWinnerKnown(t, byKey);
   const lastStage = t.layout.stages.length;
+  // A Bracket that hands over at a Cut (its last Stage has Qualifiers) has no winner of its own.
+  const endsAtCut = t.layout.stages[lastStage - 1]!.qualifiers !== null;
+  const winnerKnown = !endsAtCut && tournamentWinnerKnown(t, byKey);
   const stages = t.layout.stages.map((s) => {
     const own = t.layout.matches.filter((m) => m.stage === s.stage);
     const started = own.some((m) => byKey.has(key(m.position)));
@@ -213,7 +218,7 @@ export function tournamentProgress(t: RunningTournament, matches: readonly Match
       complete:
         started &&
         own.every((m) => m.pool !== pool || byKey.get(key(m.position))?.status === "completed") &&
-        (s.stage !== lastStage || winnerKnown),
+        (s.stage !== lastStage || endsAtCut || winnerKnown),
     }));
     const status: StageStatus = !started ? "draft" : pools.every((p) => p.complete) ? "completed" : "started";
     return { stage: s.stage, status, pools };

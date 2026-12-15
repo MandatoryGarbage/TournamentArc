@@ -56,6 +56,51 @@ interface Outcome {
  * Participant B) is projected to win Grand Finals; they then win the Reset too.
  */
 export function projectRemaining(t: RunningTournament, matches: readonly MatchState[]): Projection {
+  if (endsAtCut(t)) {
+    throw new Error("This Bracket hands over at a Cut and has no winner of its own: use projectBracket");
+  }
+  return projectFrom(t, matches).projection();
+}
+
+/** Whether the Bracket stops at a Cut and hands over, instead of playing to its end. */
+function endsAtCut(t: RunningTournament): boolean {
+  return t.layout.stages[t.layout.stages.length - 1]!.qualifiers !== null;
+}
+
+/** How a Match of the Bracket ends, from the results so far and the projection for the rest. */
+export interface BracketOutcome {
+  participantA: number;
+  participantB: number;
+  winner: number;
+  /** Whether the winner (and so the loser) is projected rather than known. */
+  projected: boolean;
+}
+
+/**
+ * Projects every Match of any Bracket, one that hands over at a Cut (see `TournamentInput.continues`)
+ * included: the Matches without a result (as in `projectRemaining`, but without Grand Finals Reset),
+ * and how every Match of the layout ends, by position key (`side:round:position`). A Bracket that
+ * plays to its end has more in `projectRemaining`.
+ */
+export function projectBracket(
+  t: RunningTournament,
+  matches: readonly MatchState[],
+): { matches: ProjectedMatch[]; outcomes: Map<string, BracketOutcome> } {
+  const run = projectFrom(t, matches);
+  const outcomes = new Map<string, BracketOutcome>();
+  for (const m of t.layout.matches) {
+    const o = run.outcomeOf(m.position);
+    outcomes.set(key(m.position), {
+      participantA: o.a,
+      participantB: o.b,
+      winner: o.winner,
+      projected: o.projected,
+    });
+  }
+  return { matches: run.sorted(), outcomes };
+}
+
+function projectFrom(t: RunningTournament, matches: readonly MatchState[]) {
   const { layout } = t;
   const states = new Map(matches.map((m) => [key(m.position), m]));
   const layoutMatches = new Map<string, TournamentMatch>(layout.matches.map((m) => [key(m.position), m]));
@@ -114,46 +159,51 @@ export function projectRemaining(t: RunningTournament, matches: readonly MatchSt
 
   for (const m of layout.matches) outcomeOf(m.position);
 
-  const { bracket, grandFinalsReset } = layout;
-  let final: Outcome;
-  if (bracket.format === "singleElimination") {
-    final = outcomeOf({ side: "winners", round: bracket.rounds, position: 1 });
-  } else {
-    final = outcomeOf({ side: "grandFinals", round: 1, position: 1 });
-    const reset = grandFinalsReset!;
-    const resetState = states.get(key(reset.position));
-    if (resetState?.result) {
-      final = { a: final.b, b: final.a, winner: resetState.result.winner, projected: false };
-    } else if (resetState && resetState.participantA !== null && resetState.participantB !== null) {
-      // Created, so Grand Finals is decided and both Participants are known.
-      const winner = pick(resetState.participantA, resetState.participantB);
-      projected.push({
-        position: reset.position,
-        participantA: resetState.participantA,
-        participantB: resetState.participantB,
-        projectedA: false,
-        projectedB: false,
-        winner,
-      });
-      final = { a: resetState.participantA, b: resetState.participantB, winner, projected: true };
-    } else if (final.projected && t.reset && final.winner === final.b) {
-      // The Grand Finals loser came from the Winners Bracket and is Participant A of the Reset.
-      const winner = pick(final.a, final.b);
-      projected.push({
-        position: reset.position,
-        participantA: final.a,
-        participantB: final.b,
-        projectedA: true,
-        projectedB: true,
-        winner,
-      });
-      final = { a: final.a, b: final.b, winner, projected: true };
-    }
-  }
-
   // Layout order, then the Reset: the recursion can reach a Match before its turn.
   const order = new Map(layout.matches.map((m, i) => [key(m.position), i]));
   const rank = (p: MatchPosition) => order.get(key(p)) ?? layout.matches.length;
-  projected.sort((x, y) => rank(x.position) - rank(y.position));
-  return { matches: projected, winner: final.winner, winnerProjected: final.projected };
+  const sorted = () => [...projected].sort((x, y) => rank(x.position) - rank(y.position));
+
+  const projection = (): Projection => {
+    const { bracket, grandFinalsReset } = layout;
+    let final: Outcome;
+    if (bracket.format === "singleElimination") {
+      final = outcomeOf({ side: "winners", round: bracket.rounds, position: 1 });
+    } else {
+      final = outcomeOf({ side: "grandFinals", round: 1, position: 1 });
+      const reset = grandFinalsReset!;
+      const resetState = states.get(key(reset.position));
+      if (resetState?.result) {
+        final = { a: final.b, b: final.a, winner: resetState.result.winner, projected: false };
+      } else if (resetState && resetState.participantA !== null && resetState.participantB !== null) {
+        // Created, so Grand Finals is decided and both Participants are known.
+        const winner = pick(resetState.participantA, resetState.participantB);
+        projected.push({
+          position: reset.position,
+          participantA: resetState.participantA,
+          participantB: resetState.participantB,
+          projectedA: false,
+          projectedB: false,
+          winner,
+        });
+        final = { a: resetState.participantA, b: resetState.participantB, winner, projected: true };
+      } else if (final.projected && t.reset && final.winner === final.b) {
+        // The Grand Finals loser came from the Winners Bracket and is Participant A of the Reset.
+        const winner = pick(final.a, final.b);
+        projected.push({
+          position: reset.position,
+          participantA: final.a,
+          participantB: final.b,
+          projectedA: true,
+          projectedB: true,
+          winner,
+        });
+        final = { a: final.a, b: final.b, winner, projected: true };
+      }
+    }
+
+    return { matches: sorted(), winner: final.winner, winnerProjected: final.projected };
+  };
+
+  return { projection, sorted, outcomeOf };
 }
