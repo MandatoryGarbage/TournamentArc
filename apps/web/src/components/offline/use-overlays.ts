@@ -7,11 +7,14 @@ import {
   overlayBracketMatches,
   overlayMatchRefs,
   overlayQueueRows,
+  overlayRoundRobinMatches,
   poolCompletion,
   type BracketMatchRef,
   type BracketOverlay,
   type QueueRowData,
+  type RoundRobinOverlay,
 } from "@/lib/offline/overlay";
+import type { RoundRobinMatch } from "@/components/round-robin/model";
 import { useOfflineReporting } from "./offline-reporting";
 
 // Thin hooks over lib/offline/overlay.ts. Each is the identity outside the `manage` layout, while
@@ -34,6 +37,18 @@ export function useBracketOverlay(matches: readonly MatchState[]): BracketOverla
   const projection = offline?.projection ?? null;
   return useMemo(
     () => (offline ? overlayBracketMatches(matches, snapshot, projection) : { matches, provisional: none }),
+    [offline, matches, snapshot, projection],
+  );
+}
+
+/** The staff screen's round robin Matches with Queued reports applied, and which of them are Provisional. */
+export function useRoundRobinOverlay(matches: readonly RoundRobinMatch[]): RoundRobinOverlay {
+  const offline = useOfflineReporting();
+  const snapshot = offline?.snapshot ?? null;
+  const projection = offline?.projection ?? null;
+  return useMemo(
+    () =>
+      offline ? overlayRoundRobinMatches(matches, snapshot, projection) : { matches, provisional: none },
     [offline, matches, snapshot, projection],
   );
 }

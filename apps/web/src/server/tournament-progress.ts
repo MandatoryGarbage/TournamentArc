@@ -13,7 +13,13 @@ export const progressSelect = {
   nameRoundsFrom: true,
   roundNames: true,
   status: true,
-  _count: { select: { participants: true } },
+  _count: {
+    select: {
+      participants: true,
+      // The round robin Matches played, for "7 of 21 played" (the rest are among `matches`: none is ever Pending).
+      matches: { where: { side: "ROUND_ROBIN", status: "COMPLETED" } },
+    },
+  },
   stages: {
     select: { position: true, name: true, startedAt: true, format: true },
     orderBy: { position: "asc" },
@@ -41,6 +47,20 @@ const engineSide: Record<BracketMatchSide, BracketSide> = {
 const sideRank: Record<BracketMatchSide, number> = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 };
 
 /**
+ * Where a running round robin Stage is (user decision 2026-12-14, round-robin spec §1 row 20): "Pools · 7
+ * of 21 played · 2 on now", or just "Pools · 7 of 21 played" while nothing is on now, as a Bracket
+ * Round is shown without "on now". Every Match exists from the start and none is ever Pending, so the
+ * Matches left to play (`matches`) and the ones played (`_count.matches`) make up the total.
+ */
+function roundRobinProgress(row: ProgressRow, matches: ProgressRow["matches"]): string {
+  const played = row._count.matches;
+  const onNow = matches.filter((m) => m.status === "IN_PROGRESS").length;
+  const stage = row.stages.find((s) => s.position === matches[0]!.pool.stage.position);
+  const where = `${stage?.name ?? "Round robin"} · ${played} of ${played + matches.length} played`;
+  return onNow > 0 ? `${where} · ${onNow} on now` : where;
+}
+
+/**
  * The Round a Started Tournament is in, and how many Matches are on now: "Top 8 · 3 on now",
  * or just the Round while nothing is on now. A Tournament with several Stages starts it with the
  * Stage's name ("Top Cut · Semis"). `null` unless the Tournament is Started, or when
@@ -52,8 +72,10 @@ const sideRank: Record<BracketMatchSide, number> = { WINNERS: 0, LOSERS: 1, GRAN
  */
 export function progressOf(row: ProgressRow): string | null {
   if (row.status !== "STARTED") return null;
-  // Round robin Matches have no Bracket Round to name: nothing is shown for them yet.
+  const roundRobin = row.matches.filter((m) => m.side === "ROUND_ROBIN");
   const bracket = row.matches.flatMap((m) => (m.side === "ROUND_ROBIN" ? [] : [{ ...m, side: m.side }]));
+  // Round robin Matches have no Bracket Round to name: the Stage's name and how many are played.
+  if (bracket.length === 0 && roundRobin.length > 0) return roundRobinProgress(row, roundRobin);
   const onNow = bracket.filter((m) => m.status === "IN_PROGRESS");
   const candidates = onNow.length > 0 ? onNow : bracket;
   if (candidates.length === 0) return null;

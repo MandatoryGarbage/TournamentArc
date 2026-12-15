@@ -201,6 +201,18 @@ describe("a live page", () => {
     expect(screen.getByTestId("flashing")).toHaveTextContent("");
   });
 
+  it("flashes a round robin Match by its own key", () => {
+    const rr = (version: number): LivePageData => ({
+      tournamentId: "t1",
+      status: "STARTED",
+      matches: [{ matchId: "m1", version, flashKey: "rr:1:2:1" }],
+    });
+    const { socket, update } = setup(rr(1));
+    act(() => socket.connect());
+    update(rr(2));
+    expect(screen.getByTestId("flashing")).toHaveTextContent("rr:1:2:1");
+  });
+
   it("flashes a Match a correction cleared", () => {
     const cleared: LivePageData = {
       ...pageData(2),

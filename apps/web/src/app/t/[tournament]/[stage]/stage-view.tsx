@@ -2,11 +2,13 @@ import Link from "next/link";
 import { EventLogo } from "@/components/event-images";
 import { LiveIndicator } from "@/components/live/live-indicator";
 import { MatchBracket } from "@/components/staff/match-bracket";
+import { MatchRoundRobinPool } from "@/components/staff/match-round-robin-pool";
 import { Badge } from "@/components/ui/badge";
 import type { StagePage } from "@/server/stage-page";
 import { eventHref } from "@/lib/manage/event-sections";
 import { poolHref, stageHref, tournamentHref } from "@/lib/tournament-paths";
 import { PoolGrid, poolName } from "../pool-grid";
+import { isRoundRobinStage, RoundRobinStageContent } from "../round-robin-pool-grid";
 import { statusNames } from "../tournament-view";
 
 // The Stage page and the Pool page (ui-core spec §7.2) from the Stage page read. Plain data in, so
@@ -61,6 +63,19 @@ function Heading({ view }: { view: StagePage }) {
 
 function Drawing({ view, label }: { view: StagePage; label: string }) {
   const { page, stage, pool } = view;
+  if (isRoundRobinStage(page, stage)) {
+    // A round robin Pool is its Standings and Matches, not a Bracket.
+    if (!page.roundRobin) return <RoundRobinStageContent page={page} stage={stage} />;
+    return (
+      <MatchRoundRobinPool
+        tournamentId={page.tournamentId}
+        slug={page.slug}
+        data={page.roundRobin}
+        pool={pool?.number ?? 1}
+        label={label}
+      />
+    );
+  }
   const section = pool?.section ?? stage.pools[0]?.section;
   if (!page.bracket || !section) {
     return (
@@ -91,7 +106,11 @@ export function StageView({ view }: { view: StagePage }) {
     <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6 sm:py-8">
       <Heading view={view} />
       {stage.pools.length > 1 ? (
-        <PoolGrid page={page} stage={stage} />
+        isRoundRobinStage(page, stage) ? (
+          <RoundRobinStageContent page={page} stage={stage} />
+        ) : (
+          <PoolGrid page={page} stage={stage} />
+        )
       ) : (
         <Drawing view={view} label={stage.name} />
       )}

@@ -120,7 +120,9 @@ export function LiveTournament({
   if (page.matches !== previous) {
     setPrevious(page.matches);
     const changed = changedMatches(previous, page.matches);
-    const positions = changed.flatMap((m) => (m.position ? [positionKey(m.position)] : []));
+    const positions = changed.flatMap((m) =>
+      m.flashKey ? [m.flashKey] : m.position ? [positionKey(m.position)] : [],
+    );
     if (positions.length > 0) setFlashing(new Set(positions));
   }
   useEffect(() => {

@@ -4,7 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import { ProvisionalPool } from "@/components/offline/provisional-pool";
 import { StageBoundaryNotice } from "@/components/offline/stage-boundary-notice";
 import { MatchBracket } from "@/components/staff/match-bracket";
+import { MatchRoundRobinPool } from "@/components/staff/match-round-robin-pool";
+import { hasRoundRobin } from "@tournamentarc/shared";
 import { poolName } from "../../pool-grid";
+import { isRoundRobinStage, RoundRobinStageContent } from "../../round-robin-pool-grid";
 import { statusNames } from "../../tournament-view";
 import type { TournamentPage } from "@/server/tournament-page";
 import { startStageAction } from "./actions";
@@ -30,7 +33,7 @@ export function StaffBracket({
   role: Role;
   start?: React.ComponentProps<typeof StartStageButton>["action"];
 }) {
-  if (!page.bracket) {
+  if (!page.bracket && !hasRoundRobin(page.format)) {
     return (
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <LiveIndicator className="self-start" />
@@ -42,6 +45,7 @@ export function StaffBracket({
     );
   }
   const bracket = page.bracket;
+  const roundRobin = page.roundRobin;
   return (
     // `data-staff-bracket` widens the staff area (manage/layout.tsx).
     <div data-staff-bracket className="flex flex-col gap-8">
@@ -65,19 +69,38 @@ export function StaffBracket({
               />
             )}
           </div>
+          {isRoundRobinStage(page, stage) && !roundRobin && (
+            <RoundRobinStageContent page={page} stage={stage} />
+          )}
+          {!isRoundRobinStage(page, stage) && !bracket && (
+            <p className="text-sm text-muted-foreground">The Bracket is laid out once the Pools complete.</p>
+          )}
           {stage.pools.map((pool) => (
             <div key={pool.poolId} className="flex flex-col gap-2">
               {stage.pools.length > 1 && <h3 className="font-medium">{poolName(pool)}</h3>}
               <ProvisionalPool poolId={pool.poolId} complete={pool.complete} />
-              <MatchBracket
-                {...bracket}
-                staff
-                tournamentId={page.tournamentId}
-                slug={page.slug}
-                pageMatches={page.matches}
-                section={pool.section}
-                label={stage.pools.length > 1 ? `${stage.name} ${poolName(pool)}` : stage.name}
-              />
+              {isRoundRobinStage(page, stage)
+                ? roundRobin && (
+                    <MatchRoundRobinPool
+                      staff
+                      tournamentId={page.tournamentId}
+                      slug={page.slug}
+                      data={roundRobin}
+                      pool={pool.number}
+                      label={stage.pools.length > 1 ? `${stage.name} ${poolName(pool)}` : stage.name}
+                    />
+                  )
+                : bracket && (
+                    <MatchBracket
+                      {...bracket}
+                      staff
+                      tournamentId={page.tournamentId}
+                      slug={page.slug}
+                      pageMatches={page.matches}
+                      section={pool.section}
+                      label={stage.pools.length > 1 ? `${stage.name} ${poolName(pool)}` : stage.name}
+                    />
+                  )}
             </div>
           ))}
         </section>
