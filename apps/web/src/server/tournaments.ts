@@ -27,7 +27,7 @@ import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./sl
 import { NO_START, startColumns } from "./schedule";
 import { checkFormatChange, runStageChecks } from "./stage-checks";
 import { defaultStages } from "./stages";
-import { bracketParticipantCount, tournamentFormat } from "./tournament-format";
+import { bracketParticipantCount, firstBracketStage, tournamentFormat } from "./tournament-format";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -76,7 +76,7 @@ export async function createTournament(
           slug: slug ?? (await suggestTournamentSlug(tx, name, undefined, eventId ?? null)),
           titleId,
           // Only written, in step with the Stages: nothing reads it (see tournament-format.ts).
-          format: bracketFormatOf(format) ?? "ROUND_ROBIN",
+          format: bracketFormatOf(format) ?? "SINGLE_ELIMINATION",
           grandFinalsReset,
           description: description || null,
           ...start,
@@ -141,12 +141,12 @@ export async function editTournamentSettings(
 
       const current = await tx.tournament.findUniqueOrThrow({
         where: { id: tournamentId },
-        select: { slug: true, published: true, eventId: true, titleId: true },
+        select: { slug: true, published: true, eventId: true, titleId: true, roundNames: true },
       });
       const currentStages = await tx.stage.findMany({
         where: { tournamentId },
         orderBy: { position: "asc" },
-        select: { format: true, cut: true },
+        select: { id: true, format: true, cut: true },
       });
       const format = tournamentFormat(currentStages);
       if (settings.slug !== undefined && settings.slug !== current.slug) {
@@ -174,11 +174,14 @@ export async function editTournamentSettings(
 
       const { format: _format, ...otherSettings } = settings;
       const data: Prisma.TournamentUpdateInput = { ...otherSettings };
-      if (settings.format) data.format = bracketFormatOf(settings.format) ?? "ROUND_ROBIN";
+      if (settings.format) data.format = bracketFormatOf(settings.format) ?? "SINGLE_ELIMINATION";
       if (description !== undefined) data.description = description || null;
       if (schedule !== undefined) {
         Object.assign(data, schedule === null ? NO_START : await startColumns(tx, current.eventId, schedule));
       }
+      // The custom Round names are the Bracket's, kept on its first Stage (spec §9). `Tournament.roundNames`
+      // is only written, in step with them, for the release before this one.
+      let bracketRoundNames: Prisma.InputJsonValue | typeof Prisma.DbNull | undefined;
       if (roundNames !== undefined && bracket === null) {
         // A round robin-only Tournament has no Bracket to name the Rounds of.
         data.roundNames = Prisma.DbNull;
@@ -186,7 +189,7 @@ export async function editTournamentSettings(
         // Tied to the Format and Bracket size they were written for: see activeRoundNames.
         const names = withoutBlankNames(roundNames);
         const participants = await tx.participant.count({ where: { tournamentId } });
-        data.roundNames =
+        data.roundNames = bracketRoundNames =
           Object.keys(names).length === 0
             ? Prisma.DbNull
             : {
@@ -197,12 +200,26 @@ export async function editTournamentSettings(
               };
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
+      const bracketStage = firstBracketStage(currentStages);
+      if (bracketRoundNames !== undefined && bracketStage && !rebuilding) {
+        await tx.stage.update({ where: { id: bracketStage.id }, data: { roundNames: bracketRoundNames } });
+      }
       // The Format lives on the Stages: `Tournament.format` is only kept in step with them (written above).
       if (rebuilding) {
         const defaultFirstTo = (newTitle ?? (await requireTitle(tx, current.titleId))).defaultFirstTo;
         await tx.stage.deleteMany({ where: { tournamentId } });
         for (const stage of defaultStages(settings.format!, defaultFirstTo)) {
           await tx.stage.create({ data: { ...stage, tournamentId, pools: { create: { number: 1 } } } });
+        }
+        // The names stay with the Bracket (and are ignored if its Format or size changed): carry them to its new Stage.
+        const kept =
+          bracketRoundNames ??
+          (current.roundNames === null ? undefined : (current.roundNames as Prisma.InputJsonValue));
+        const first = firstBracketStage(
+          await tx.stage.findMany({ where: { tournamentId }, orderBy: { position: "asc" } }),
+        );
+        if (first && kept !== undefined) {
+          await tx.stage.update({ where: { id: first.id }, data: { roundNames: kept } });
         }
         stageCheck = await runStageChecks(tx, tournamentId);
       } else if (settings.format && bracket) {

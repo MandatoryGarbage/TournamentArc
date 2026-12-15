@@ -47,7 +47,8 @@ describe("creating a Tournament in a round robin Format", () => {
   it("starts with one Pools Stage: 1 Pool, the Title's First To, the default Tie-breakers", async () => {
     const { tournament, title } = await setUpTournament({ format: "ROUND_ROBIN" });
 
-    expect(tournament.format).toBe("ROUND_ROBIN");
+    // The stored column is only written (spec stage-sequences §9): no Bracket is Single Elimination.
+    expect(tournament.format).toBe("SINGLE_ELIMINATION");
     expect(await stagesOf(tournament.id)).toEqual([
       expect.objectContaining({
         position: 1,
@@ -145,7 +146,7 @@ describe("changing the Format in Draft", () => {
 
     const { tournament: edited, stageCheck } = await change(tournament.id, admin.id, "ROUND_ROBIN");
 
-    expect(edited.format).toBe("ROUND_ROBIN");
+    expect(edited.format).toBe("SINGLE_ELIMINATION");
     expect(stageCheck).not.toBeNull();
     expect(await stagesOf(tournament.id)).toEqual([
       expect.objectContaining({ name: "Pools", format: "ROUND_ROBIN", poolCount: 1, cut: null }),

@@ -21,7 +21,12 @@ import {
 import { lockTournament, parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
-import { bracketParticipantCount, tournamentFormat, type EliminationFormat } from "./tournament-format";
+import {
+  bracketParticipantCount,
+  bracketRoundNames,
+  tournamentFormat,
+  type EliminationFormat,
+} from "./tournament-format";
 
 // The setup dashboard's read (ui-core spec §5.2): the Tournament's settings, its Participants, Stages
 // and Staff as stored, and the readiness checklist worked out from them.
@@ -249,7 +254,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       bracketFormat: stored.format,
       grandFinalsReset: tournament.grandFinalsReset,
       nameRoundsFrom: tournament.nameRoundsFrom,
-      roundNames: bracketNaming ? activeRoundNames(tournament.roundNames, bracketNaming, size) : {},
+      roundNames: bracketNaming ? activeRoundNames(bracketRoundNames(stages), bracketNaming, size) : {},
       rounds: bracketNaming
         ? setupRounds(bracketNaming, size, tournament.nameRoundsFrom, tournament.grandFinalsReset)
         : [],

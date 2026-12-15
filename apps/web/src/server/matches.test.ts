@@ -34,9 +34,7 @@ async function setUpStarted(options: {
   await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! });
   /** The stored Match at `side round.position`, as it is now. */
   const match = (side: BracketSide, round: number, position: number) =>
-    db.match.findUniqueOrThrow({
-      where: { tournamentId_side_round_position: { tournamentId: tournament.id, side, round, position } },
-    });
+    db.match.findFirstOrThrow({ where: { tournamentId: tournament.id, side, round, position } });
   return { ...setup, match };
 }
 

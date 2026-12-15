@@ -53,7 +53,8 @@ describe("the round robin data model migrations", () => {
     // Everything before the round robin migrations, as the release before this one has it.
     mkdirSync(copied);
     for (const entry of readdirSync(migrationsDir)) {
-      if (!ROUND_ROBIN_MIGRATIONS.includes(entry))
+      // Only those before them: later migrations are applied by their own tests.
+      if (entry < ROUND_ROBIN_MIGRATIONS[0]! || entry === "migration_lock.toml")
         cpSync(path.join(migrationsDir, entry), path.join(copied, entry), { recursive: true });
     }
     deploy();

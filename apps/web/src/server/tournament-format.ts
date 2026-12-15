@@ -45,6 +45,30 @@ export function bracketParticipantCount(
     : participants;
 }
 
+/**
+ * The Stage that starts the Tournament's Bracket: its first elimination Stage. A Bracket is identified by
+ * it (`Match.bracketId`, `Stage.roundNames`, docs/specs/stage-sequences.md §9). Today a Tournament has at
+ * most one Bracket; several come with Stages in any order. `undefined` when it has none.
+ */
+export function firstBracketStage<T extends StageFormat>(stages: readonly T[]): T | undefined {
+  return stages.find((s) => s.format !== "ROUND_ROBIN");
+}
+
+/**
+ * What `Tournament.format` is written as, until the contract migration drops it (spec §9): the first
+ * Bracket's Format, or Single Elimination when there is none (round robin only), which the release
+ * before the round robin one can read.
+ */
+export function storedTournamentFormat(stages: readonly StageFormat[]): EliminationFormat {
+  const first = firstBracketStage(stages);
+  return first ? (first.format as EliminationFormat) : "SINGLE_ELIMINATION";
+}
+
+/** The custom Round names stored for the Tournament's Bracket (the raw JSON: see activeRoundNames). */
+export function bracketRoundNames(stages: readonly (StageFormat & { roundNames: unknown })[]): unknown {
+  return firstBracketStage(stages)?.roundNames ?? null;
+}
+
 /** Narrows a stored side to a Bracket side. Round robin Matches aren't Bracket Matches. */
 export function bracketSide(side: BracketSide): BracketMatchSide {
   if (side === "ROUND_ROBIN") throw new Error("A round robin Match isn't in the Bracket");

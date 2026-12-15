@@ -251,6 +251,9 @@ model Tournament {
   /// Display only, so unlike the other settings it can be changed at any time.
   nameRoundsFrom   NameRoundsFrom   @default(TOP_8)
   /// Custom Round names as { format, size, names }, see activeRoundNames. Null when there are none.
+  /// Superseded by `Stage.roundNames` (docs/specs/stage-sequences.md §9): nothing reads it any more. Still
+  /// written, for the first Bracket, until the contract migration drops it, so the release before this one
+  /// keeps showing the names.
   roundNames       Json?
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
@@ -540,6 +543,11 @@ model Stage {
   /// Stage always has 1.
   poolCount         Int
   defaultFirstTo    Int
+  /// Elimination Stages that start a Bracket only (null on every other Stage, round robin included): the
+  /// custom Round names Admins gave that Bracket's Rounds, as { format, size, names } (see
+  /// activeRoundNames, docs/specs/stage-sequences.md §9). Keyed by Bracket (this Stage), side and Round:
+  /// the names key is "side:round".
+  roundNames        Json?
   status            StageStatus  @default(DRAFT)
   startedAt         DateTime?
   startedById       String?
@@ -550,6 +558,8 @@ model Stage {
   startedBy        User?             @relation("StageStartedBy", fields: [startedById], references: [id], onDelete: SetNull)
   firstToOverrides FirstToOverride[]
   pools            Pool[]
+  /// The Matches of the Bracket this Stage starts (`Match.bracketId`).
+  bracketMatches   Match[]           @relation("MatchBracket")
 
   @@unique([tournamentId, position])
   @@unique([tournamentId, slug])
@@ -587,26 +597,32 @@ model Pool {
 // ─── Matches ──────────────────────────────────────────────────────────────────
 
 /// One contest between two Participants inside a Pool. Never created against a Bye.
-/// Identity depends on `side`. A Bracket Match (WINNERS, LOSERS, GRAND_FINALS) is identified within the
-/// Tournament by its position in the Bracket: (side, round, position). The Grand Finals Reset is its
-/// own Match on the GRAND_FINALS side. A round robin Match (side ROUND_ROBIN) is identified within its
-/// Pool by (round, position): Rounds and positions repeat from one Pool to the next.
+/// Identity depends on `side`. A Bracket Match (WINNERS, LOSERS, GRAND_FINALS) is identified by its
+/// Bracket and its position in it: (bracketId, side, round, position), where the Bracket is the Stage that
+/// starts it (docs/specs/stage-sequences.md §9), so two Brackets of one Tournament can't clash. The Grand
+/// Finals Reset is its own Match on the GRAND_FINALS side. A round robin Match (side ROUND_ROBIN) has no
+/// Bracket and is identified within its Pool by (round, position): Rounds and positions repeat from one
+/// Pool to the next.
 ///
-/// Both rules are partial unique indexes written by hand in the migration
-/// `20261214000200_round_robin_data_model`: a unique constraint can't be scoped to some sides, and
-/// plain ones would clash (Bracket positions repeat across Pools of round robin; (poolId, round,
-/// position) repeats across Bracket sides). Prisma ignores an index's WHERE clause, so the two
-/// `@@unique`s below stand for them, with the same names and columns:
-///   * `Match_tournamentId_side_round_position_key`: WHERE side <> 'ROUND_ROBIN'
-///   * `Match_round_robin_position_key`: (poolId, round, position) WHERE side = 'ROUND_ROBIN'
-/// Nothing in the database ties `side` to the Stage's Format (that's a join): the operations that
-/// create Matches do.
+/// The Bracket rule is a plain unique index (`bracketId` is null on a round robin Match, and nulls never
+/// clash). The round robin rule is a partial unique index written by hand in the migration
+/// `20261214000200_round_robin_data_model`: (poolId, round, position) repeats across Bracket sides, so it
+/// can't cover them. Prisma ignores an index's WHERE clause, so the second `@@unique` below stands for it,
+/// with the same name and columns: `Match_round_robin_position_key`, WHERE side = 'ROUND_ROBIN'.
+/// `bracketId` is null exactly when `side` is ROUND_ROBIN (CHECK constraint `Match_bracket_by_side`). It's
+/// nullable and filled by a trigger when a Bracket Match is inserted without one, for the release before
+/// this one (migration `20261215000000_bracket_in_match_identity`); the contract migration drops the trigger.
+/// Nothing in the database ties `side` or the Bracket to the Stage's Format (that's a join): the
+/// operations that create Matches do.
 model Match {
   id             String      @id @default(cuid())
   /// Denormalised from Pool → Stage so position can be unique within the Tournament. Must equal the
   /// Pool's Tournament, and Participants must be from it too: the operations that create Matches ensure it.
   tournamentId   String
   poolId         String
+  /// The Stage that starts the Bracket this Match is in. Null on a round robin Match. Must be a Stage of
+  /// `tournamentId`, and an elimination one: the operations that create Matches ensure it.
+  bracketId      String?
   side           BracketSide
   round          Int
   position       Int
@@ -636,14 +652,16 @@ model Match {
 
   tournament    Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   pool          Pool         @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  bracket       Stage?       @relation("MatchBracket", fields: [bracketId], references: [id], onDelete: Cascade)
   participantA  Participant? @relation("MatchParticipantA", fields: [participantAId], references: [id], onDelete: NoAction)
   participantB  Participant? @relation("MatchParticipantB", fields: [participantBId], references: [id], onDelete: NoAction)
   winner        Participant? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: NoAction)
   dqParticipant Participant? @relation("MatchDqParticipant", fields: [dqParticipantId], references: [id], onDelete: NoAction)
   reportedBy    User?        @relation("MatchReportedBy", fields: [reportedById], references: [id], onDelete: SetNull)
 
-  @@unique([tournamentId, side, round, position])
+  @@unique([bracketId, side, round, position])
   @@unique([poolId, round, position], map: "Match_round_robin_position_key")
+  @@index([tournamentId])
   @@index([poolId, status])
   @@index([participantAId])
   @@index([participantBId])

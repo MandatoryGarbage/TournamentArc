@@ -302,6 +302,8 @@ describe("a round robin Match's identity", () => {
         data: {
           tournamentId: setup.tournament.id,
           poolId,
+          // A Bracket Match has a Bracket (a Stage): this one stands in for it.
+          ...(side === "WINNERS" && { bracketId: stage.id }),
           side,
           round,
           position,
@@ -330,7 +332,7 @@ describe("a round robin Match's identity", () => {
     await expect(match(pools[0]!.id, "ROUND_ROBIN", 1, 1)).rejects.toThrow(/Match_round_robin_position_key/);
   });
 
-  it("doesn't clash with Bracket positions, and Bracket Matches keep (Tournament, side, Round, position)", async () => {
+  it("doesn't clash with Bracket positions, and Bracket Matches keep (Bracket, side, Round, position)", async () => {
     const { pools, match } = await setUp();
 
     await match(pools[0]!.id, "ROUND_ROBIN", 1, 1);
@@ -338,7 +340,7 @@ describe("a round robin Match's identity", () => {
     await match(pools[1]!.id, "ROUND_ROBIN", 1, 1);
 
     await expect(match(pools[1]!.id, "WINNERS", 1, 1)).rejects.toThrow(
-      /Match_tournamentId_side_round_position_key/,
+      /Match_bracketId_side_round_position_key/,
     );
   });
 

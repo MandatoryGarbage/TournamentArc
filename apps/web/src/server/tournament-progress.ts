@@ -1,7 +1,12 @@
 import { bracketSize, roundName, type BracketSide, type RoundNaming } from "@tournamentarc/bracket-engine";
 import type { Prisma, TournamentStatus } from "@tournamentarc/db";
 import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
-import { bracketFormat, bracketParticipantCount, type BracketMatchSide } from "./tournament-format";
+import {
+  bracketFormat,
+  bracketParticipantCount,
+  bracketRoundNames,
+  type BracketMatchSide,
+} from "./tournament-format";
 
 // "Where a running Tournament is" (docs/specs/events.md §6.2), as its card on the Event page and on
 // Home says it: the Round being played and how many Matches are on now, like "Winners Top 8 · 3 on
@@ -11,7 +16,6 @@ import { bracketFormat, bracketParticipantCount, type BracketMatchSide } from ".
 /** What to select on a Tournament to work out its progress with `progressOf`. */
 export const progressSelect = {
   nameRoundsFrom: true,
-  roundNames: true,
   status: true,
   _count: {
     select: {
@@ -21,7 +25,7 @@ export const progressSelect = {
     },
   },
   stages: {
-    select: { position: true, name: true, startedAt: true, format: true, cut: true },
+    select: { position: true, name: true, startedAt: true, format: true, cut: true, roundNames: true },
     orderBy: { position: "asc" },
   },
   matches: {
@@ -100,7 +104,7 @@ export function progressOf(row: ProgressRow): string | null {
     format,
     size,
     nameRoundsFrom: roundNamingThreshold(row.nameRoundsFrom),
-    custom: activeRoundNames(row.roundNames, format, size),
+    custom: activeRoundNames(bracketRoundNames(row.stages), format, size),
   };
   const round = roundName(naming, { side: engineSide[current.side], round: current.round });
   const stage = row.stages.find((s) => s.position === current.pool.stage.position);
