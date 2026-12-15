@@ -1,6 +1,6 @@
 # 0007: Round robin Pools come before the Bracket
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
 - **Revises:** [ADR-0002 Pools are sections of one Bracket](0002-pools-are-sections-of-one-bracket.md)
 - **Spec:** [Round robin](../specs/round-robin.md), issue #258
