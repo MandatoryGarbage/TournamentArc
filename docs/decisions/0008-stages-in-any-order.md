@@ -1,6 +1,6 @@
 # 0008: Stages in any order
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 - **Revises:** [ADR-0007 Round robin Pools come before the Bracket](0007-round-robin-pools-come-before-the-bracket.md), and with it [ADR-0002](0002-pools-are-sections-of-one-bracket.md)
 - **Spec:** [Stage sequences](../specs/stage-sequences.md)
