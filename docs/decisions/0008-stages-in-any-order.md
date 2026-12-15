@@ -12,15 +12,14 @@ Nothing in the model needs that restriction. What ADR-0002 relies on is that a r
 ## Decision
 
 - **A Tournament is any sequence of Stages**, each Round robin, Single Elimination or Double Elimination.
-- **A run of consecutive elimination Stages is one Bracket**, with one Format, and ADR-0002 holds inside it unchanged. Two Brackets in a Tournament are separate, and may have different Formats, but they're never next to each other: a round robin Stage always stands between them. (Single Elimination straight into Double Elimination is still not supported.)
-- **A hand-over** is where a Stage's Qualifiers enter a Stage that isn't part of the same Bracket: out of a round robin Stage, or out of a Bracket into a round robin Stage. At a hand-over, the Qualifiers get an **Entry Seed** in the Stage they enter, worked out by the engine and never set by hand. From round robin: by Finish, then Seed, with same-Pool Participants spread apart. From a Bracket: Winners-side Qualifiers first, then Losers-side, each by Seed. The Entry Seed replaces ADR-0007's Bracket Seed, which is the special case of round robin into a Bracket.
+- **A run of consecutive elimination Stages with the same Format is one Bracket**, and ADR-0002 holds inside it unchanged. A Tournament can have several Brackets, with different Formats or with a round robin Stage between them. Single Elimination into Double Elimination (or back) is two Brackets.
+- **A hand-over** is where a Stage's Qualifiers enter a Stage that isn't part of the same Bracket: out of a round robin Stage, or out of a Bracket into a round robin Stage or a Bracket of the other Format. At a hand-over, the Qualifiers get an **Entry Seed** in the Stage they enter, worked out by the engine and never set by hand. From round robin: by Finish, then Seed, with same-Pool Participants spread apart. From a Bracket: Winners-side Qualifiers first, then Losers-side, each by Seed. A Double Elimination Bracket entered at a hand-over starts everyone in the Winners Bracket. The Entry Seed replaces ADR-0007's Bracket Seed, which is the special case of round robin into a Bracket.
 - **Adding a Stage converts the Tournament.** The Admin adds Stages of any Format in the Stages editor, and the Tournament's Format is read from its Stages. The Format presets in the create form and Settings stay as a quick way to start.
 
 ## Alternatives considered
 
 - **Keep ADR-0007's two shapes and just make the Format change easier to find.** Fixes the reported problem, but not the three-Stage shapes the user asked for.
 - **Allow several round robin Stages, but only before the Bracket.** Covers RR → RR → DE, but not elimination Pools into a final round robin, and the hand-over out of a Bracket is no harder than the one into it.
-- **Let elimination Stages with different Formats follow each other directly**, re-seeding between them. That would split one Bracket into two with no round robin between, losing ADR-0002's "your slot is your slot" for elimination-to-elimination Cuts, which is the shape most events use. Not asked for.
 
 ## Consequences
 

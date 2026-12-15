@@ -29,11 +29,11 @@ The video game a Tournament is played in. A Tournament is for exactly one Title.
 _Avoid_: Game (a Game is one game inside a Match), videogame
 
 **Format**:
-The rules a Stage is played by: **Single Elimination**, **Double Elimination** or **Round robin**. Stages can come in any order (ADR-0008), but consecutive elimination Stages are one Bracket and share its Format. A Tournament's Format is read from its Stages: each Round robin Stage and each Bracket in order, such as "Round robin → Round robin → Double Elimination". The create form and Settings offer five presets (Single Elimination, Double Elimination, Round robin, Round robin → Single or Double Elimination) as starting points.
+The rules a Stage is played by: **Single Elimination**, **Double Elimination** or **Round robin**. Stages can come in any order (ADR-0008), and consecutive elimination Stages with the same Format are one Bracket. A Tournament's Format is read from its Stages: each Round robin Stage and each Bracket in order, such as "Round robin → Round robin → Double Elimination". The create form and Settings offer five presets (Single Elimination, Double Elimination, Round robin, Round robin → Single or Double Elimination) as starting points.
 _Avoid_: Type, mode, style
 
 **Bracket**:
-One complete elimination bracket made up of a run of consecutive elimination Stages, with one Format. Stages and Pools are slices of it, not brackets of their own (see ADR-0002). A Tournament has no Bracket, one, or several, with a Round robin Stage between any two (ADR-0008). A Bracket that starts the Tournament holds every Participant; one after a Round robin Stage holds its Qualifiers, placed by their Entry Seed.
+One complete elimination bracket made up of a run of consecutive elimination Stages with the same Format. Stages and Pools are slices of it, not brackets of their own (see ADR-0002). A Tournament has no Bracket, one, or several (ADR-0008): next to each other they have different Formats, such as Single Elimination Pools into a Double Elimination Bracket. A Bracket that starts the Tournament holds every Participant; any other holds the Qualifiers of the Stage before it, placed by their Entry Seed.
 _Avoid_: Full bracket, tree, draw
 
 **Projected Bracket**:
@@ -53,7 +53,7 @@ How many Participants a Stage sends on to the next Stage, such as "the first Cut
 _Avoid_: Top N (fine as a Stage name), advancement count
 
 **Qualifier**:
-A Participant who makes it out of a Pool into the next Stage. In Double Elimination, they leave from either the Winners Bracket or the Losers Bracket and start the next Stage on that same side. Inside a Bracket, their slot in the next Stage is the slot they hold in the Bracket, so it depends on where they qualified from, not on their Seed. A Qualifier from a Round robin Pool is one of its top Finishes. At a hand-over (out of a Round robin Stage, or out of a Bracket into one) Qualifiers enter the next Stage by their Entry Seed, and a Double Elimination Bracket entered that way starts everyone in the Winners Bracket.
+A Participant who makes it out of a Pool into the next Stage. In Double Elimination, they leave from either the Winners Bracket or the Losers Bracket and start the next Stage on that same side. Inside a Bracket, their slot in the next Stage is the slot they hold in the Bracket, so it depends on where they qualified from, not on their Seed. A Qualifier from a Round robin Pool is one of its top Finishes. At a hand-over (out of a Round robin Stage, or out of a Bracket into a Round robin Stage or a Bracket of the other Format) Qualifiers enter the next Stage by their Entry Seed, and a Double Elimination Bracket entered that way starts everyone in the Winners Bracket.
 _Avoid_: Advancer, survivor
 
 **Seed**:
@@ -61,7 +61,7 @@ A Participant's starting rank, which places them in the Bracket and decides who 
 _Avoid_: Rank, rating, placement
 
 **Entry Seed**:
-A Qualifier's Seed in the Stage they enter at a hand-over. Out of a Round robin Stage: every 1st Finish ordered by Seed, then every 2nd Finish by Seed, and so on, with Qualifiers of the same Finish swapped so two from the same Pool are apart where possible (opposite halves of a Bracket, different Pools of a Round robin Stage). Out of a Bracket into a Round robin Stage: Winners-side Qualifiers first, then Losers-side, each by Seed. Worked out by the engine when that Stage starts, never set by hand. The Participant's Tournament Seed doesn't change.
+A Qualifier's Seed in the Stage they enter at a hand-over. Out of a Round robin Stage: every 1st Finish ordered by Seed, then every 2nd Finish by Seed, and so on, with Qualifiers of the same Finish swapped so two from the same Pool are apart where possible (opposite halves of a Bracket, different Pools of a Round robin Stage). Out of a Bracket: Winners-side Qualifiers first, then Losers-side, each by Seed. Worked out by the engine when that Stage starts, never set by hand. The Participant's Tournament Seed doesn't change.
 _Avoid_: Bracket Seed (its old name, for Round robin into a Bracket), re-seed, bracket position
 
 **Bye**:
