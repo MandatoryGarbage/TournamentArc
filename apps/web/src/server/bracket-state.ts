@@ -143,6 +143,11 @@ export function toMatchColumns(state: MatchState, seeds: SeedMap): MatchStateCol
 /** A Tournament's Bracket as stored, ready to hand to the engine. */
 export interface LoadedBracket {
   tournamentId: string;
+  /**
+   * This Bracket's identity: the Stage that starts it (`Match.bracketId`, docs/specs/stage-sequences.md
+   * §9). It's `stages[0]`, since a Bracket's Stages are the elimination ones.
+   */
+  bracketId: string;
   /** The layout, Grand Finals Reset setting and DQs from the Tournament. */
   running: RunningTournament;
   /** Every stored Match, as the engine sees it. */
@@ -277,6 +282,7 @@ export async function loadBracket(tx: Tx, tournamentId: string): Promise<Bracket
   return {
     status: "ok",
     tournamentId,
+    bracketId: stored.stages[0]!.id,
     running: {
       layout: result.layout,
       reset: tournament.grandFinalsReset,
@@ -379,6 +385,7 @@ async function loadPoolsBracket(tx: Tx, tournamentId: string, stored: StoredStag
   return {
     status: "ok",
     tournamentId,
+    bracketId: bracketStages[0]!.id,
     running,
     matches,
     warnings: result.warnings,
@@ -463,7 +470,13 @@ export async function saveProgression(
     const state = stateAt(position);
     const poolId = poolIdOf(bracket, position);
     const columns = toMatchColumns(state, bracket.seeds);
-    return { tournamentId: bracket.tournamentId, poolId, ...columns, ...reporting(state, columns, null) };
+    return {
+      tournamentId: bracket.tournamentId,
+      bracketId: bracket.bracketId,
+      poolId,
+      ...columns,
+      ...reporting(state, columns, null),
+    };
   });
   const inserted =
     created.length === 0

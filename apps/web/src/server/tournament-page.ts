@@ -41,7 +41,7 @@ import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
-import { toEngineTieBreakers, tournamentFormat } from "./tournament-format";
+import { bracketRoundNames, toEngineTieBreakers, tournamentFormat } from "./tournament-format";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -462,7 +462,7 @@ export async function tournamentPage(
       reset: tournament.grandFinalsReset,
       nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
       roundNames: activeRoundNames(
-        tournament.roundNames,
+        bracketRoundNames(tournament.stages),
         ok.running.layout.bracket.format,
         ok.running.layout.bracket.size,
       ),
@@ -486,7 +486,7 @@ export async function tournamentPage(
       reset: tournament.grandFinalsReset,
       nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
       roundNames: activeRoundNames(
-        tournament.roundNames,
+        bracketRoundNames(tournament.stages),
         projectedLayout.bracket.format,
         projectedLayout.bracket.size,
       ),

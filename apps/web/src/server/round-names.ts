@@ -4,6 +4,7 @@ import { activeRoundNames, roundNamingThreshold } from "@tournamentarc/shared";
 import type { Db, Tx } from "./operation";
 import {
   bracketFormat,
+  bracketRoundNames,
   bracketParticipantCount,
   bracketSide,
   type BracketMatchSide,
@@ -26,9 +27,8 @@ export async function roundNaming(db: Db | Tx, tournamentId: string): Promise<Ro
   const tournament = await db.tournament.findUniqueOrThrow({
     where: { id: tournamentId },
     select: {
-      stages: { select: { format: true, cut: true }, orderBy: { position: "asc" } },
+      stages: { select: { format: true, cut: true, roundNames: true }, orderBy: { position: "asc" } },
       nameRoundsFrom: true,
-      roundNames: true,
       _count: { select: { participants: true } },
     },
   });
@@ -42,7 +42,7 @@ export async function roundNaming(db: Db | Tx, tournamentId: string): Promise<Ro
     format,
     size,
     nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
-    custom: activeRoundNames(tournament.roundNames, format, size),
+    custom: activeRoundNames(bracketRoundNames(tournament.stages), format, size),
   };
 }
 
