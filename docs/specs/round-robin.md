@@ -201,7 +201,8 @@ The Projected Bracket and **Show projected results** keep their rule: every Matc
   - **Standings:** position, Entry Name, Seed, Matches W–L, Games W–L and Game difference, and the Tie-breaker note (§2.4). Qualifiers are marked with where they go ("→ Top 8"), and DQ'd Participants are tagged. "So far" until the Pool completes.
   - **Match grid:** a table with every Participant as both a row and a column. Each cell is their Match, from the row's side: the Score (or "DQ"), "on now" while In Progress, and empty while Ready. Tapping a cell opens the Match panel for staff, as on the Bracket.
   - **By Round:** the same Matches listed Round by Round, the alternative view on a phone. The choice between the grid and By Round is remembered on the device, like the Bracket's views (ui-core §7.3).
-  - **Show projected results** (§6) fills the grid's empty cells and the Standings with projections in the usual projected style.
+  - **Show projected results** (§6) fills the grid's empty cells and the Standings with projections in the usual projected style: an empty cell becomes an italic, muted "W" or "L" in a dashed box, never a Score. It's off on every load and never remembered.
+  - The grid is the default view on every device. A decided Match shows from the row's side as the Score; a DQ shows "DQ" for the DQ'd Participant and "W by DQ" for the other. The Tie-breaker note is left out until a Match in the Pool is Completed, since nobody is placed by a Tie-breaker before that. In shape 2, a Qualifier is marked once the Pool completes (or in the projection).
 - Live updates work as on Bracket pages (ui-core §8): a changed cell flashes, and the Standings reorder without a reload.
 
 ### 7.2 Staff screens
