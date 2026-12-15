@@ -190,7 +190,7 @@ describe("Pools into a Double Elimination Bracket", () => {
     expect(bracket.pools.seeding.order).toEqual([1, 3, 5, 2, 9, 6]);
     const slotOf = new Map(standardSeedOrder(8).map((seed, slot) => [seed, slot]));
     const half = (tournamentSeed: number) =>
-      slotOf.get(bracket.pools!.seeding.toBracketSeed.get(tournamentSeed)!)! < 4 ? "top" : "bottom";
+      slotOf.get(bracket.pools!.seeding.toEntrySeed.get(tournamentSeed)!)! < 4 ? "top" : "bottom";
     for (const pair of [
       [1, 6],
       [5, 2],

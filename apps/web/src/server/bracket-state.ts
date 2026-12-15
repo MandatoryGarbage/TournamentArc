@@ -1,9 +1,9 @@
 import {
   isVacantMatch,
-  roundRobinBracketSeeding,
+  roundRobinEntrySeeding,
   tournamentLayout,
   withVacantMatches,
-  type BracketSeeding,
+  type EntrySeeding,
   type BracketSide as EngineSide,
   type Correction,
   type MatchPosition,
@@ -172,7 +172,7 @@ export interface LoadedBracket {
    * Pools before the Bracket: the round robin Stage as it was loaded, and the Bracket Seeds its
    * Qualifiers got (round-robin spec §2.6). `null` for an elimination Tournament.
    */
-  pools: { roundRobin: LoadedRoundRobin; seeding: BracketSeeding } | null;
+  pools: { roundRobin: LoadedRoundRobin; seeding: EntrySeeding } | null;
   /**
    * The vacant Bracket Seeds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
    * Tournament in a qualifying place doesn't qualify and isn't replaced, so nobody holds their Bracket
@@ -300,10 +300,10 @@ const noPhantom: ReadonlySet<number> = new Set();
  * The Seeds the Bracket's engine uses, with Pools before it: a Qualifier's Bracket Seed (the Tournament
  * Seed's, via `seeding`). Anyone who didn't qualify isn't in the Bracket, and asking for them throws.
  */
-export function bracketSeedMap(tournamentSeeds: SeedMap, seeding: BracketSeeding): SeedMap {
+export function bracketSeedMap(tournamentSeeds: SeedMap, seeding: EntrySeeding): SeedMap {
   return {
     seedOf(participantId) {
-      const bracketSeed = seeding.toBracketSeed.get(tournamentSeeds.seedOf(participantId));
+      const bracketSeed = seeding.toEntrySeed.get(tournamentSeeds.seedOf(participantId));
       if (bracketSeed === undefined) throw new Error(`Participant ${participantId} isn't in the Bracket`);
       return bracketSeed;
     },
@@ -329,7 +329,7 @@ export function bracketSeedMap(tournamentSeeds: SeedMap, seeding: BracketSeeding
  */
 async function loadPoolsBracket(tx: Tx, tournamentId: string, stored: StoredStages): Promise<BracketLoad> {
   const roundRobin = await loadRoundRobin(tx, tournamentId);
-  const seeding = roundRobin && roundRobinBracketSeeding(roundRobin.stage, roundRobin.matches);
+  const seeding = roundRobin && roundRobinEntrySeeding(roundRobin.stage, roundRobin.matches);
   if (!roundRobin || !seeding) {
     throw new Error(`Tournament ${tournamentId}'s round robin Stage is Completed but its Pools aren't`);
   }
@@ -360,7 +360,7 @@ async function loadPoolsBracket(tx: Tx, tournamentId: string, stored: StoredStag
   // Before the Bracket started, a Participant DQ'd is vacant (above); after, they're in it.
   const lateDq = marked.flatMap((p) =>
     roundRobin.bracketStartedAt !== null && p.tournamentDqAt! > roundRobin.bracketStartedAt
-      ? (seeding.toBracketSeed.get(roundRobin.seeds.seedOf(p.id)) ?? [])
+      ? (seeding.toEntrySeed.get(roundRobin.seeds.seedOf(p.id)) ?? [])
       : [],
   );
   const running: RunningTournament = {
