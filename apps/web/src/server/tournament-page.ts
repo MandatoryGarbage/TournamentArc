@@ -533,7 +533,8 @@ function buildSegments(
           dqFromTournament: dqd.has(nameOf(r, local).id),
         })),
         vacant: [...vacant],
-        reset: seq.run.reset,
+        // Only the last Bracket plays to Grand Finals, so only it has a Reset (stage-sequences spec §2.1).
+        reset: layout.endsTournament && seq.run.reset,
         nameRoundsFrom: roundNamingThreshold(tournament.nameRoundsFrom),
         roundNames: activeRoundNames(firstRow.roundNames, naming.format, naming.size),
         stageNames: stageRows.map((st) => st.name),

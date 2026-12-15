@@ -20,6 +20,12 @@ export interface BracketSnapshot {
    */
   running: RunningTournament | null;
   /**
+   * The Bracket these Matches are in: its first Stage's id (`Match.bracketId`). Positions repeat across
+   * Brackets, so a Queued report is only matched by position within this one. `null` for a round robin
+   * Stage. Absent in a snapshot made before Brackets were told apart, which means "the only Bracket".
+   */
+  bracketId?: string | null;
+  /**
    * The round robin Stage (Stage 1) when it is one: Pools by Seed, First To, Tie-breakers and the
    * Participants DQ'd from the Tournament. Pool 1 is `stages[0].poolIds[0]`.
    */
@@ -96,6 +102,12 @@ export interface QueuedReport {
   seq: number;
   matchId: string;
   position: QueuedPosition;
+  /**
+   * The Bracket the Match is in when it was queued (`BracketSnapshot.bracketId`), so a report is never
+   * matched to a same-position Match of another Bracket. Absent in a queue saved before Brackets were
+   * told apart, which is read as "the snapshot's Bracket".
+   */
+  bracketId?: string | null;
   /** The Match's two Participants when the report was entered. Sent only if the server still has them. */
   participantAId: string;
   participantBId: string;

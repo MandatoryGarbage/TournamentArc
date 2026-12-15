@@ -49,7 +49,7 @@ Worked out from those (for review in the PR that adds this spec):
 - A Tournament has one or more Stages in order. Each has its own Format: **Round robin**, **Single Elimination** or **Double Elimination**.
 - A **Bracket** is a run of one or more consecutive elimination Stages with the same Format. Inside a Bracket, ADR-0002 holds: its Stages and Pools are slices of it, Qualifiers keep their slots, Cuts are points it passes through, and nothing is re-seeded.
 - A Tournament may have no Bracket, one, or several. Two Brackets next to each other have different Formats (an elimination Stage with the Bracket's own Format just extends it); otherwise a round robin Stage stands between them.
-- Every Stage except the last has a Cut. The last Stage has exactly 1 Pool and no Cut. Only an elimination last Stage plays to Grand Finals, so Grand Finals Reset only shows then, and it applies to the last Bracket.
+- Every Stage except the last has a Cut. The last Stage has exactly 1 Pool and no Cut. Only an elimination last Stage plays to Grand Finals, so Grand Finals Reset only shows then, and it applies to the last Bracket only, never to an earlier one, even a Double Elimination one (decided by the user on 2026-12-15).
 - **The Tournament's Format** is read from its Stages: each round robin Stage and each Bracket, in order, joined by "→". For example _Round robin → Round robin → Double Elimination_, or _Single Elimination → Round robin_. The five names from round robin §2.1 are the simple cases of this.
 
 ### 2.2 Hand-overs

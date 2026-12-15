@@ -4,6 +4,7 @@ import type { OperationFailure } from "@/lib/operations/result";
 import {
   isSyntheticMatchId,
   queuedPosition,
+  sameBracket,
   mergeMatches,
   positionKey,
   resultOf,
@@ -61,6 +62,8 @@ const withMatches = (snapshot: BracketSnapshot, incoming: readonly LiveMatch[]):
 /** The latest known server copy of a report's Match: by id, or by position for a Match that was only Provisional. */
 function serverCopy(snapshot: BracketSnapshot, r: QueuedReport): LiveMatch | undefined {
   const byId = isSyntheticMatchId(r.matchId) ? undefined : snapshot.matches.find((m) => m.id === r.matchId);
+  // Positions repeat across Brackets: a report of another Bracket's Match is never matched by position.
+  if (!sameBracket(snapshot, r.bracketId)) return byId;
   const key = positionKey(r.position);
   return byId ?? snapshot.matches.find((m) => positionKey(queuedPosition(m)) === key);
 }

@@ -41,6 +41,7 @@ const setup: SetupPage = {
   nameRoundsFrom: "TOP_8",
   roundNames: {},
   rounds: [],
+  brackets: [],
   status: "DRAFT",
   published: false,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
@@ -276,6 +277,55 @@ const defaultStage: SetupPage["stages"][number] = {
 };
 
 describe("SettingsSection", () => {
+  const round = (key: string, side: string, generated: string) => ({ key, side, generated });
+  const two = (): SetupPage => ({
+    ...setup,
+    formatChain: ["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"],
+    preset: null,
+    roundNames: { "winners:1": "Opener" },
+    rounds: [round("winners:1", "Winners Bracket", "Round 1")],
+    brackets: [
+      {
+        bracketId: "s1",
+        name: "Qualifying",
+        format: "SINGLE_ELIMINATION",
+        roundNames: { "winners:1": "Opener" },
+        rounds: [round("winners:1", "Winners Bracket", "Round 1")],
+      },
+      {
+        bracketId: "s2",
+        name: "Finals",
+        format: "DOUBLE_ELIMINATION",
+        roundNames: {},
+        rounds: [
+          round("winners:1", "Winners Bracket", "Round 1"),
+          round("grandFinals:1", "Grand Finals", "Grand Finals"),
+        ],
+      },
+    ],
+  });
+
+  it("names the Rounds of every Bracket in its own group, saving the other Brackets to their first Stage", async () => {
+    const action = saved();
+    const { user } = renderWithTheme(<SettingsSection setup={two()} action={action} />);
+    const finals = within(screen.getByRole("group", { name: "Round names: Finals" }));
+    expect(screen.getByRole("group", { name: "Round names: Qualifying" })).toBeInTheDocument();
+    expect(finals.getByLabelText("Grand Finals Grand Finals")).toBeInTheDocument();
+    await user.type(finals.getByLabelText("Winners Bracket Round 1"), "Finals Opener");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(action).toHaveBeenCalledWith({
+      tournamentId: "t1",
+      bracketRoundNames: [{ bracketId: "s2", names: { "winners:1": "Finals Opener" } }],
+    });
+  });
+
+  it("looks as it does today with a single Bracket: one list, no groups", () => {
+    const one = { ...two(), brackets: [two().brackets[0]!] };
+    renderWithTheme(<SettingsSection setup={one} action={saved()} />);
+    expect(screen.queryByRole("group", { name: /Round names:/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Winners Bracket Round 1")).toHaveValue("Opener");
+  });
+
   it("saves only what changed", async () => {
     const action = saved();
     const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />);

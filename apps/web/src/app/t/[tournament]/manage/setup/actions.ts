@@ -29,6 +29,8 @@ export interface SaveSettingsInput {
   description?: string;
   nameRoundsFrom?: NameRoundsFrom;
   roundNames?: RoundNames;
+  /** The Round names of other Brackets, each by its first Stage's id. */
+  bracketRoundNames?: { bracketId: string; names: RoundNames }[];
   /** The start date and time, `null` to clear it. */
   schedule?: ScheduleInput | null;
 }

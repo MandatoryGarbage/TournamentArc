@@ -466,6 +466,7 @@ export function createOfflineStore(deps: OfflineDeps) {
     const report = {
       matchId,
       position: queuedPosition(match),
+      bracketId: snapshot.bracketId,
       participantAId: match.participantAId,
       participantBId: match.participantBId,
       result,

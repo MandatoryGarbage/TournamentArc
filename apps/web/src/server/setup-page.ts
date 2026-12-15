@@ -25,6 +25,7 @@ import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
 import {
   bracketParticipantCount,
   bracketRoundNames,
+  bracketsOf,
   tournamentFormatChain,
   type EliminationFormat,
 } from "./tournament-format";
@@ -39,6 +40,19 @@ export interface SetupRound {
   side: string;
   /** The name it has without a custom name, as the Bracket column heading shows it. */
   generated: string;
+}
+
+/** A Bracket's Round names as the setup page edits them (stage-sequences spec §9). */
+export interface SetupBracket {
+  /** Its first Stage's id: what its names are saved under. */
+  bracketId: string;
+  /** Its first Stage's name, which labels the group. */
+  name: string;
+  format: EliminationFormat;
+  /** Custom Round names in force. */
+  roundNames: RoundNames;
+  /** Every Round of the Bracket as it is laid out now, for naming by hand. */
+  rounds: SetupRound[];
 }
 
 export interface SetupStage {
@@ -139,6 +153,11 @@ export interface SetupPage {
   roundNames: RoundNames;
   /** Every Round of the Bracket as it is laid out now, for naming by hand. */
   rounds: SetupRound[];
+  /**
+   * Every Bracket in order, each with its own Round names. `roundNames` and `rounds` above are the first
+   * Bracket's.
+   */
+  brackets: SetupBracket[];
   status: TournamentStatus;
   published: boolean;
   checkIn: SetupCheckIn;
@@ -262,6 +281,25 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
       rounds: bracketNaming
         ? setupRounds(bracketNaming, size, tournament.nameRoundsFrom, tournament.grandFinalsReset)
         : [],
+      brackets: bracketsOf(stages, participantCount).map((b, i, all): SetupBracket => {
+        const format = b.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
+        const bracketSizeOf = bracketSize(Math.max(2, b.entering));
+        const last = i === all.length - 1;
+        return {
+          bracketId: b.first.id,
+          name: b.first.name,
+          format: b.format,
+          roundNames: activeRoundNames(b.first.roundNames, format, bracketSizeOf),
+          // Only the last Bracket plays to Grand Finals (spec §2.1).
+          rounds: setupRounds(
+            format,
+            bracketSizeOf,
+            tournament.nameRoundsFrom,
+            last && tournament.grandFinalsReset,
+            last,
+          ),
+        };
+      }),
       status: tournament.status,
       published: tournament.published,
       checkIn: {
@@ -323,6 +361,7 @@ function setupRounds(
   size: number,
   nameRoundsFrom: NameRoundsFrom,
   reset: boolean,
+  grandFinals = true,
 ): SetupRound[] {
   const naming = { format, size, nameRoundsFrom: roundNamingThreshold(nameRoundsFrom) };
   const winners = Math.log2(size);
@@ -331,7 +370,7 @@ function setupRounds(
     ...(format === "doubleElimination"
       ? Array.from({ length: 2 * (winners - 1) }, (_, i) => ({ side: "losers" as const, round: i + 1 }))
       : []),
-    ...(format === "doubleElimination"
+    ...(format === "doubleElimination" && grandFinals
       ? [
           { side: "grandFinals" as const, round: 1 },
           ...(reset ? [{ side: "grandFinals" as const, round: 2 }] : []),

@@ -16,6 +16,7 @@ import {
   newMatch,
   positionKey,
   queuedPosition,
+  sameBracket,
   roundRobinStateKey,
   sameState,
   seedIndex,
@@ -330,6 +331,8 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
 
   /** Why `r` can't be applied to the current projection, `"satisfied"`, or null after applying it. */
   const apply = (r: QueuedReport): Refusal | "satisfied" | null => {
+    // A report of another Bracket's Match (the snapshot has moved on) never matches one by position.
+    if (!sameBracket(snapshot, r.bracketId)) return { reason: "notReady", message: CHANGED_SINCE_QUEUED };
     const k = positionKey(r.position);
     const match = states.find((s) => model.keyOf(s) === k);
     const a = index.seedOf(r.participantAId);

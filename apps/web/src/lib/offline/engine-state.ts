@@ -262,3 +262,15 @@ export const bracketOrder = (a: LiveMatch, b: LiveMatch): number =>
   a.round - b.round ||
   (a.side === "ROUND_ROBIN" ? a.poolId.localeCompare(b.poolId) : 0) ||
   a.position - b.position;
+
+/**
+ * Whether a Bracket (`undefined` when not told: a queue or snapshot from before Brackets were told apart,
+ * which means "the only Bracket") is the snapshot's. Positions repeat across Brackets, so a report is
+ * never matched by position to a Match of another Bracket.
+ */
+export function sameBracket(
+  snapshot: { bracketId?: string | null },
+  bracketId: string | null | undefined,
+): boolean {
+  return snapshot.bracketId === undefined || bracketId === undefined || snapshot.bracketId === bracketId;
+}

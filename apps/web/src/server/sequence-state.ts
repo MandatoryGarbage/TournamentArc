@@ -93,7 +93,9 @@ export async function loadSequence(tx: Tx, tournamentId: string): Promise<Sequen
   const base: SequenceRun = {
     layout,
     matches: [],
-    reset: tournament.grandFinalsReset,
+    // Grand Finals Reset only ever applies to the last Bracket, and only when the last Stage is Double
+    // Elimination (stage-sequences spec §2.1).
+    reset: tournament.grandFinalsReset && stored.definitions.at(-1)?.format === "doubleElimination",
     dqFromTournament: dqSeeds,
     dqCountAtStart,
   };

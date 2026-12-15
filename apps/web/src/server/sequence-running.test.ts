@@ -1,3 +1,4 @@
+import { resolveSequence } from "@tournamentarc/bracket-engine";
 import type { DefineStagesInput } from "@tournamentarc/shared";
 import { describe, expect, it } from "vitest";
 import { bracketAt, roundRobinAt } from "@/lib/page-segments";
@@ -13,7 +14,10 @@ import { expectRuleViolation } from "./testing/assertions";
 import { db } from "./testing/db";
 import { enterParticipants, setUpTournament } from "./testing/fixtures";
 import { tournamentPage } from "./tournament-page";
+import { loadSequence } from "./sequence-state";
+import { setupPage } from "./setup-page";
 import { progressOf, progressSelect } from "./tournament-progress";
+import { editTournamentSettings } from "./tournaments";
 
 // Running any sequence of Stages (docs/specs/stage-sequences.md §5–§8, #301): hand-overs between round
 // robin Stages and Brackets, Entry Seeds, corrections across a hand-over and Placements.
@@ -420,5 +424,128 @@ describe("a Participant DQ'd from the Tournament between Stages", () => {
     expect(placements["Player 1"]).toBe(1);
     // Never played a Match: no Placement.
     expect(placements["Player 6"]).toBeUndefined();
+  });
+});
+
+describe("Grand Finals Reset in a sequence", () => {
+  const resetOf = async (t: Awaited<ReturnType<typeof setUp>>) => {
+    await editTournamentSettings(db, t.admin.id, { tournamentId: t.tournamentId, grandFinalsReset: true });
+    const seq = await db.$transaction((tx) => loadSequence(tx, t.tournamentId));
+    if (seq.status !== "ok") throw new Error("blocked");
+    const page = await tournamentPage(db, t.admin.id, { slug: t.slug });
+    return {
+      engine: resolveSequence(seq.run, { project: true }).map((s) => (s.running ? s.running.reset : null)),
+      layouts: resolveSequence(seq.run, { project: true }).map((s) =>
+        s.running ? s.running.layout.grandFinalsReset !== null : null,
+      ),
+      page: page.segments.map((s) => (s.kind === "bracket" ? s.bracket!.reset : null)),
+    };
+  };
+
+  it("applies to the last Bracket only: Single Elimination into Double Elimination", async () => {
+    const t = await setUp(16, [
+      elimination("Pools", "SINGLE_ELIMINATION", 8, 2),
+      elimination("Finals", "DOUBLE_ELIMINATION", null),
+    ]);
+    const reset = await resetOf(t);
+    expect(reset.engine).toEqual([false, true]);
+    expect(reset.layouts).toEqual([false, true]);
+    expect(reset.page).toEqual([false, true]);
+  });
+
+  it("is on no Bracket when the last Stage isn't Double Elimination: Double Elimination into Single Elimination", async () => {
+    const t = await setUp(16, [
+      elimination("Pools", "DOUBLE_ELIMINATION", 8),
+      elimination("Finals", "SINGLE_ELIMINATION", null),
+    ]);
+    const reset = await resetOf(t);
+    expect(reset.engine).toEqual([false, false]);
+    expect(reset.layouts).toEqual([false, false]);
+    expect(reset.page).toEqual([false, false]);
+  });
+});
+
+describe("Grand Finals Reset with an earlier Double Elimination Bracket", () => {
+  it("gives none to a Double Elimination Bracket that isn't the last: Double Elimination, round robin, Double Elimination", async () => {
+    const t = await setUp(16, [
+      elimination("Opening", "DOUBLE_ELIMINATION", 8),
+      robin("Pool", 1, 4),
+      elimination("Finals", "DOUBLE_ELIMINATION", null),
+    ]);
+    await editTournamentSettings(db, t.admin.id, { tournamentId: t.tournamentId, grandFinalsReset: true });
+    const seq = await db.$transaction((tx) => loadSequence(tx, t.tournamentId));
+    if (seq.status !== "ok") throw new Error("blocked");
+    const resolved = resolveSequence(seq.run, { project: true });
+    expect(resolved.map((s) => (s.running ? s.running.reset : null))).toEqual([false, null, true]);
+    expect(resolved.map((s) => (s.running ? s.running.layout.grandFinalsReset !== null : null))).toEqual([
+      false,
+      null,
+      true,
+    ]);
+    const page = await tournamentPage(db, t.admin.id, { slug: t.slug });
+    expect(page.segments.map((s) => (s.kind === "bracket" ? s.bracket!.reset : null))).toEqual([
+      false,
+      null,
+      true,
+    ]);
+  });
+});
+
+describe("Round names per Bracket", () => {
+  it("saves each Bracket's names on its first Stage, and only the first Bracket's on the Tournament", async () => {
+    const t = await setUp(16, [
+      elimination("Qualifying", "SINGLE_ELIMINATION", 8, 2),
+      elimination("Finals", "DOUBLE_ELIMINATION", null),
+    ]);
+    const [qualifying, finals] = t.stageRows;
+    await editTournamentSettings(db, t.admin.id, {
+      tournamentId: t.tournamentId,
+      roundNames: { "winners:1": "Qualifier Opener" },
+      bracketRoundNames: [
+        { bracketId: finals!.id, names: { "winners:1": "Finals Opener", "winners:2": " " } },
+      ],
+    });
+    const rows = await db.stage.findMany({
+      where: { tournamentId: t.tournamentId },
+      orderBy: { position: "asc" },
+    });
+    expect(rows[0]!.roundNames).toMatchObject({ names: { "winners:1": "Qualifier Opener" } });
+    // The second Bracket's size is the Cut of the Stage before it, and blank names are dropped.
+    expect(rows[1]!.roundNames).toEqual({
+      format: "doubleElimination",
+      size: 8,
+      names: { "winners:1": "Finals Opener" },
+    });
+    const tournament = await db.tournament.findUniqueOrThrow({ where: { id: t.tournamentId } });
+    expect(tournament.roundNames).toMatchObject({ names: { "winners:1": "Qualifier Opener" } });
+
+    const setup = await setupPage(db, t.admin.id, { tournamentId: t.tournamentId });
+    expect(setup.brackets.map((b) => [b.bracketId, b.name, b.roundNames])).toEqual([
+      [qualifying!.id, "Qualifying", { "winners:1": "Qualifier Opener" }],
+      [finals!.id, "Finals", { "winners:1": "Finals Opener" }],
+    ]);
+    // Only the last Bracket plays to Grand Finals.
+    expect(setup.brackets[0]!.rounds.some((r) => r.side === "Grand Finals")).toBe(false);
+    expect(setup.brackets[1]!.rounds.some((r) => r.side === "Grand Finals")).toBe(true);
+
+    // Each Stage page reads its own Bracket's names.
+    const page = await tournamentPage(db, t.admin.id, { slug: t.slug });
+    expect(page.segments.map((s) => (s.kind === "bracket" ? s.bracket!.roundNames : null))).toEqual([
+      { "winners:1": "Qualifier Opener" },
+      { "winners:1": "Finals Opener" },
+    ]);
+
+    // A Bracket that isn't one of the Tournament's is refused; clearing a Bracket's names clears its Stage.
+    await expect(
+      editTournamentSettings(db, t.admin.id, {
+        tournamentId: t.tournamentId,
+        bracketRoundNames: [{ bracketId: "nope", names: {} }],
+      }),
+    ).rejects.toThrow();
+    await editTournamentSettings(db, t.admin.id, {
+      tournamentId: t.tournamentId,
+      bracketRoundNames: [{ bracketId: finals!.id, names: {} }],
+    });
+    expect((await db.stage.findUniqueOrThrow({ where: { id: finals!.id } })).roundNames).toBeNull();
   });
 });

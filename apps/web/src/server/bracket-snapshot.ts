@@ -72,6 +72,7 @@ export async function bracketSnapshot(
       return {
         tournamentId,
         running: null,
+        bracketId: null,
         roundRobin: { stage: loaded.stage },
         // In schedule order: Pool, then Round, then position.
         matches: loaded.matches.map((m) => toLiveMatch(loaded.rows.get(roundRobinKey(m.position))!)),
@@ -107,6 +108,7 @@ export async function bracketSnapshot(
     return {
       tournamentId,
       running: bracket.running,
+      bracketId: bracket.bracketId,
       roundRobin: null,
       // `rows` is in the order the Matches were read: Bracket order.
       matches: [...bracket.rows.values()].map(toLiveMatch),
