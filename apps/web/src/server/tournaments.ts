@@ -5,6 +5,7 @@ import {
   createTournamentInput,
   hasRoundRobin,
   keepsStages,
+  presetOfChain,
   deleteTournamentInput,
   editTournamentSettingsInput,
   publishTournamentInput,
@@ -27,7 +28,12 @@ import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./sl
 import { NO_START, startColumns } from "./schedule";
 import { checkFormatChange, runStageChecks } from "./stage-checks";
 import { defaultStages } from "./stages";
-import { bracketParticipantCount, firstBracketStage, tournamentFormat } from "./tournament-format";
+import {
+  bracketFormat,
+  bracketParticipantCount,
+  firstBracketStage,
+  tournamentFormatChain,
+} from "./tournament-format";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -148,7 +154,8 @@ export async function editTournamentSettings(
         orderBy: { position: "asc" },
         select: { id: true, format: true, cut: true },
       });
-      const format = tournamentFormat(currentStages);
+      // The preset the Stages are, or `null` when they match none of the five (a custom sequence).
+      const preset = presetOfChain(tournamentFormatChain(currentStages));
       if (settings.slug !== undefined && settings.slug !== current.slug) {
         if (current.published) {
           throw new RuleViolationError(
@@ -161,12 +168,14 @@ export async function editTournamentSettings(
       // A Format change keeps the Stages when only the Bracket's Format changes (Single ↔ Double
       // Elimination, with or without a round robin Stage before it), and rebuilds them otherwise: the
       // Stages of a round robin Format are different Stages (round-robin spec §3.1).
-      const changing = settings.format !== undefined && settings.format !== format;
+      // A custom sequence is no preset, so choosing one always replaces its Stages.
+      const changing = settings.format !== undefined && settings.format !== preset;
       const rebuilding =
         changing &&
-        (hasRoundRobin(settings.format!) || hasRoundRobin(format)) &&
-        !keepsStages(format, settings.format!);
-      const bracket = settings.format ? bracketFormatOf(settings.format) : bracketFormatOf(format);
+        (preset === null ||
+          ((hasRoundRobin(settings.format!) || hasRoundRobin(preset)) &&
+            !keepsStages(preset, settings.format!)));
+      const bracket = settings.format ? bracketFormatOf(settings.format) : bracketFormat(currentStages);
       let stageCheck: StageCheck | null = null;
       if (changing && !rebuilding) {
         stageCheck = await checkFormatChange(tx, tournamentId, bracket!);

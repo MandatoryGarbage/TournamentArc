@@ -1,5 +1,13 @@
 import { type StageCheck } from "@tournamentarc/bracket-engine";
-import { DEFAULT_TIE_BREAKERS, type FirstToOverride, type Pool, type Stage } from "@tournamentarc/db";
+import {
+  DEFAULT_TIE_BREAKERS,
+  Prisma,
+  type FirstToOverride,
+  type Format,
+  type Pool,
+  type Stage,
+  type TieBreaker,
+} from "@tournamentarc/db";
 import {
   bracketFormatOf,
   defineStagesInput,
@@ -9,17 +17,21 @@ import {
   uniqueSlugs,
   type DefineStagesInput,
 } from "@tournamentarc/shared";
-import { RuleViolationError, StagesBlockedError } from "./errors";
+import { StagesBlockedError } from "./errors";
 import { lockTournament, parseInput, requireDraft, type Db } from "./operation";
 import { STAGE_SLUG_FALLBACK } from "./slugs";
 import {
-  checkRoundRobinStructure,
-  checkStructure,
+  checkSequenceStructure,
   runStageChecks,
   toEngineFormat,
   type AnyStageDefinition,
 } from "./stage-checks";
-import { bracketFormat, toEngineTieBreakers } from "./tournament-format";
+import {
+  bracketFormat,
+  firstBracketStage,
+  storedTournamentFormat,
+  toEngineTieBreakers,
+} from "./tournament-format";
 
 /** The Stage every new Tournament starts with (createTournament). */
 export const DEFAULT_STAGE_NAME = "Bracket";
@@ -100,18 +112,18 @@ export interface DefineStagesResult {
  * Tournament: two Stages named "Pools" get `pools` and `pools-2`. Since Stages can only be redefined in
  * Draft, their slugs are fixed once the Tournament starts.
  *
- * Stages can be planned before every Participant has registered, so only their structure has to be
- * valid under the Format of the Stages being replaced, whatever the number of Participants
- * (checkStructure, or checkRoundRobinStructure with a round robin first Stage). A broken structure is
- * rejected with StagesBlockedError, carrying the engine's problems, and nothing is saved. Problems that
- * only come from the Participants entered so far come back in `stageCheck`.
+ * Any sequence of Stages is accepted (stage-sequences spec §4): each Stage has its own Format, a round
+ * robin Stage or an elimination one, and a Tournament's Format is read from them. Stages can be planned
+ * before every Participant has registered, so only their structure has to be valid, whatever the number
+ * of Participants (checkSequenceStructure). A broken structure is rejected with StagesBlockedError,
+ * carrying the engine's problems, and nothing is saved. Problems that only come from the Participants
+ * entered so far come back in `stageCheck`.
  *
- * Formats stay as they are: the Formats of the Stages being replaced decide them, so this never turns an
- * elimination Tournament into a round robin one (editTournamentSettings does). When Stage 1 is round
- * robin, its entry is the round robin Stage: its `poolCount`, `qualifiersPerPool` (a round robin Stage
- * with a Bracket after it only), `defaultFirstTo` and `tieBreakers` count (left out, they stay as they
- * were); it has no Cut (worked out as Pools × Qualifiers per Pool) and no First To overrides. A
- * round robin-only Tournament has exactly that one Stage.
+ * A Stage's `format` left out is the Format of the Stage in that position now: round robin for a first
+ * round robin Stage, otherwise the Bracket's. A round robin Stage has its `poolCount`, `qualifiersPerPool`
+ * (every Stage but the last; its Cut is worked out as Pools × Qualifiers per Pool), `defaultFirstTo` and
+ * `tieBreakers` (left out, they stay as they were, or the defaults for a new one); it has no First To
+ * overrides. `Tournament.format` is written as the first Bracket's Format (spec §9).
  */
 export async function defineStages(
   db: Db,
@@ -123,59 +135,52 @@ export async function defineStages(
   return db.$transaction(async (tx) => {
     requireDraft(await lockTournament(tx, tournamentId, actingUserId, "ADMIN"));
 
-    // A Tournament always has a Stage, so the Format is the one they have now. Every new Stage keeps it.
     const current = await tx.stage.findMany({
       where: { tournamentId },
       orderBy: { position: "asc" },
-      select: { format: true, tieBreakers: true },
+      select: { id: true, format: true, tieBreakers: true, roundNames: true },
     });
-    const roundRobin = current[0]?.format === "ROUND_ROBIN";
-    const format = bracketFormat(current);
-    if (!roundRobin && !format) throw new Error(`Tournament ${tournamentId} has no Stages to redefine`);
+    if (current.length === 0) throw new Error(`Tournament ${tournamentId} has no Stages to redefine`);
+    const legacyBracket = bracketFormat(current) ?? "SINGLE_ELIMINATION";
 
-    if (roundRobin && !format && stages.length !== 1) {
-      throw new RuleViolationError(
-        "STAGES_BLOCKED",
-        "A round robin-only Tournament has exactly one Stage. Change its Format to add a Bracket.",
-      );
-    }
-    if (roundRobin && format && stages.length < 2) {
-      throw new RuleViolationError(
-        "STAGES_BLOCKED",
-        "The Stages after the round robin Stage make up the Bracket: it needs at least one.",
-      );
-    }
-
-    // The round robin Stage's Cut is worked out, so it's the one place a given Cut is ignored.
-    const qualifiersOf = (s: (typeof stages)[number]) => (format ? (s.qualifiersPerPool ?? null) : null);
+    const formats: Format[] = stages.map(
+      (s, i) => s.format ?? (i === 0 && current[0]!.format === "ROUND_ROBIN" ? "ROUND_ROBIN" : legacyBracket),
+    );
+    const lastIndex = stages.length - 1;
+    // A round robin Stage's Cut is worked out, so it's the one place a given Cut is ignored.
+    const qualifiersOf = (s: (typeof stages)[number], i: number) =>
+      i === lastIndex ? null : (s.qualifiersPerPool ?? null);
     const cutOf = (s: (typeof stages)[number], i: number): number | null => {
-      if (!(roundRobin && i === 0)) return s.cut;
-      const q = qualifiersOf(s);
+      if (formats[i] !== "ROUND_ROBIN") return s.cut;
+      const q = qualifiersOf(s, i);
       return q === null ? null : s.poolCount * q;
     };
-    const tieBreakers = (s: (typeof stages)[number]) =>
-      s.tieBreakers ? s.tieBreakers.map((t) => t) : (current[0]?.tieBreakers ?? [...DEFAULT_TIE_BREAKERS]);
-    const definitions: AnyStageDefinition[] = stages.map((s, i) =>
-      roundRobin && i === 0
+    const tieBreakers = (s: (typeof stages)[number], i: number): TieBreaker[] =>
+      s.tieBreakers
+        ? s.tieBreakers.map((t) => t)
+        : current[i]?.format === "ROUND_ROBIN"
+          ? current[i]!.tieBreakers
+          : [...DEFAULT_TIE_BREAKERS];
+    const definitions: AnyStageDefinition[] = stages.map((s, i) => {
+      const format = formats[i]!;
+      return format === "ROUND_ROBIN"
         ? {
             format: "roundRobin",
             pools: s.poolCount,
-            qualifiersPerPool: qualifiersOf(s),
+            qualifiersPerPool: qualifiersOf(s, i),
             firstTo: s.defaultFirstTo,
-            tieBreakers: toEngineTieBreakers(tieBreakers(s)),
+            tieBreakers: toEngineTieBreakers(tieBreakers(s, i)),
           }
         : {
-            format: toEngineFormat(format!),
+            format: toEngineFormat(format),
             cut: s.cut,
             pools: s.poolCount,
             firstTo: s.defaultFirstTo,
             firstToOverrides: s.firstToOverrides,
-          },
-    );
+          };
+    });
 
-    const structureCheck = roundRobin
-      ? checkRoundRobinStructure(definitions)
-      : checkStructure(format!, definitions as Parameters<typeof checkStructure>[1]);
+    const structureCheck = checkSequenceStructure(definitions);
     if (structureCheck.blocked.length > 0) {
       throw new StagesBlockedError(structureCheck.blocked, structureCheck.warnings);
     }
@@ -186,11 +191,13 @@ export async function defineStages(
       RESERVED_STAGE_SLUGS,
     );
 
-    // Overrides and Pools go with their Stage.
+    // Overrides and Pools go with their Stage. The custom Round names stay with the first Bracket.
+    const keptRoundNames = firstBracketStage(current)?.roundNames ?? null;
     await tx.stage.deleteMany({ where: { tournamentId } });
     const defined: DefinedStage[] = [];
     for (const [i, stage] of stages.entries()) {
-      const isRoundRobin = roundRobin && i === 0;
+      const format = formats[i]!;
+      const isRoundRobin = format === "ROUND_ROBIN";
       defined.push(
         await tx.stage.create({
           data: {
@@ -198,15 +205,15 @@ export async function defineStages(
             position: i + 1,
             name: stage.name,
             slug: slugs[i]!,
-            format: isRoundRobin ? "ROUND_ROBIN" : format!,
+            format,
             cut: cutOf(stage, i),
             poolCount: stage.poolCount,
             defaultFirstTo: stage.defaultFirstTo,
             ...(isRoundRobin && {
-              qualifiersPerPool: qualifiersOf(stage),
-              tieBreakers: tieBreakers(stage),
+              qualifiersPerPool: qualifiersOf(stage, i),
+              tieBreakers: tieBreakers(stage, i),
             }),
-            // A round robin Stage has no First To overrides (spec §3.2).
+            // A round robin Stage has no First To overrides (round robin spec §3.2).
             firstToOverrides: { create: isRoundRobin ? [] : stage.firstToOverrides },
             pools: { create: Array.from({ length: stage.poolCount }, (_, p) => ({ number: p + 1 })) },
           },
@@ -216,6 +223,18 @@ export async function defineStages(
           },
         }),
       );
+    }
+    // `Tournament.format` is only written, in step with the Stages (spec §9); the Bracket's names move to its new first Stage.
+    await tx.tournament.update({
+      where: { id: tournamentId },
+      data: { format: storedTournamentFormat(defined) },
+    });
+    const bracketStage = firstBracketStage(defined);
+    if (bracketStage && keptRoundNames !== null) {
+      await tx.stage.update({
+        where: { id: bracketStage.id },
+        data: { roundNames: keptRoundNames as Prisma.InputJsonValue },
+      });
     }
 
     return { stages: defined, structureCheck, stageCheck };

@@ -227,6 +227,16 @@ export type BracketLoad =
 export async function loadBracket(tx: Tx, tournamentId: string): Promise<BracketLoad> {
   // One after another: a transaction has one connection, and pg warns about overlapping queries on it.
   const stored = await storedStages(tx, tournamentId);
+  if (!stored.runnable) {
+    // A sequence the app can't run yet (#301): it can be set up and checked, but not laid out.
+    const check = checkStored(stored);
+    return {
+      status: "blocked",
+      blocked: check.blocked,
+      warnings: check.warnings,
+      participants: stored.participants,
+    };
+  }
   if (stored.roundRobin) {
     // With a Bracket after it, the Bracket is built from the Qualifiers once every Pool is complete
     // (round-robin spec §2.6): until then there are no Qualifiers to hold its slots.

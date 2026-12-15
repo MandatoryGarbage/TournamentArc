@@ -10,9 +10,11 @@ const DEFAULT_TIE_BREAKERS = ["HEAD_TO_HEAD", "GAME_DIFFERENCE", "GAMES_WON"];
  * Whether the Stages have been changed from the ones the Tournament's Format starts with, so changing
  * the Format (which replaces them) asks first. A Title's First To counts: it's where Stages start.
  */
-export function stagesEdited(setup: Pick<SetupPage, "format" | "stages" | "title">): boolean {
-  const bracket = bracketFormatOf(setup.format);
-  const roundRobin = hasRoundRobin(setup.format);
+export function stagesEdited(setup: Pick<SetupPage, "preset" | "stages" | "title">): boolean {
+  // A custom sequence is no preset's Stages (stage-sequences spec §4.2).
+  if (setup.preset === null) return true;
+  const bracket = bracketFormatOf(setup.preset);
+  const roundRobin = hasRoundRobin(setup.preset);
   const expectedCount = roundRobin && bracket ? 2 : 1;
   if (setup.stages.length !== expectedCount) return true;
   return setup.stages.some((s, i) => {

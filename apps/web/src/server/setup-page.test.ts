@@ -116,7 +116,7 @@ describe("saveSettingsAction", () => {
 
     expect(result).toMatchObject({ ok: true, value: { slug: tournament.slug } });
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
-    expect(page.format).toBe("DOUBLE_ELIMINATION");
+    expect(page.preset).toBe("DOUBLE_ELIMINATION");
     expect(page.checklist).toMatchObject({ stagesValid: true, blocked: [] });
     expect(revalidated).toContain("/t/[tournament]/manage");
   });
@@ -138,7 +138,7 @@ describe("saveSettingsAction", () => {
     });
 
     expect(result).toMatchObject({ ok: false, error: { kind: "StagesBlockedError" } });
-    expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).format).toBe(
+    expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).preset).toBe(
       "DOUBLE_ELIMINATION",
     );
   });

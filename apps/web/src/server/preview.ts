@@ -140,6 +140,11 @@ export async function previewBracket(
         warnings: check.warnings,
       };
     }
+    if (!storedAll.runnable) {
+      // A sequence the app can't lay out yet (#301): it's checked, not drawn.
+      const check = checkStored(storedAll);
+      return { status: "blocked", blocked: check.blocked, warnings: check.warnings, participants };
+    }
     if (!format) throw new Error(`Tournament ${tournamentId} has no Stages`);
 
     const result = tournamentLayout({ ...stored, format: toEngineFormat(format) });

@@ -68,6 +68,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
+    formatChain: ["DOUBLE_ELIMINATION"],
     status: "STARTED",
     published: true,
     registrationOpen: false,
@@ -131,6 +132,13 @@ function poolsThenTop4(): TournamentPage {
 }
 
 describe("TournamentView", () => {
+  it("shows the Format chain in the header", () => {
+    renderWithTheme(
+      <TournamentView page={{ ...poolsThenTop4(), formatChain: ["ROUND_ROBIN", "DOUBLE_ELIMINATION"] }} />,
+    );
+    expect(screen.getByText("Round robin → Double Elimination")).toBeInTheDocument();
+  });
+
   it("shows the name, Title, Format and status in the header", () => {
     renderWithTheme(<TournamentView page={poolsThenTop4()} />);
     expect(screen.getByRole("heading", { level: 1, name: "Friday Weekly" })).toBeInTheDocument();
@@ -302,6 +310,7 @@ describe("TournamentView", () => {
         <TournamentView
           page={page({
             format: "SINGLE_ELIMINATION",
+            formatChain: ["SINGLE_ELIMINATION"],
             bracket: played.data(["Bracket"]),
             stages: [stage(1, "Main", [pool(1, 1)])],
           })}

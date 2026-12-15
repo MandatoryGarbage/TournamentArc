@@ -18,7 +18,8 @@ const setup: SetupPage = {
   schedule: null,
   title: { titleId: "x", name: "Tekken 8", defaultFirstTo: 3 },
   titles: [],
-  format: "SINGLE_ELIMINATION",
+  formatChain: ["SINGLE_ELIMINATION"],
+  preset: "SINGLE_ELIMINATION",
   bracketFormat: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
   nameRoundsFrom: "TOP_8",
@@ -74,6 +75,7 @@ const setup: SetupPage = {
     hasEnoughParticipants: true,
     stagesValid: true,
     seedsComplete: true,
+    notRunnable: null,
     ready: true,
   },
 };
@@ -174,7 +176,8 @@ describe("SeedsSection", () => {
 describe("SeedsSection in a round robin Tournament", () => {
   const roundRobin = (poolCount: number, count = 7): SetupPage => ({
     ...setup,
-    format: poolCount === 1 ? "ROUND_ROBIN" : "ROUND_ROBIN_SINGLE_ELIMINATION",
+    formatChain: poolCount === 1 ? ["ROUND_ROBIN"] : ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
+    preset: poolCount === 1 ? "ROUND_ROBIN" : "ROUND_ROBIN_SINGLE_ELIMINATION",
     bracketFormat: poolCount === 1 ? null : "SINGLE_ELIMINATION",
     participants: setup.participants.slice(0, count),
     stages: [

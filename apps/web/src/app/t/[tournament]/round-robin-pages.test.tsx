@@ -57,6 +57,7 @@ function rrPage(
     schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "ROUND_ROBIN",
+    formatChain: ["ROUND_ROBIN"],
     status: "STARTED",
     published: true,
     registrationOpen: false,
@@ -115,7 +116,10 @@ describe("a round robin Stage with several Pools", () => {
   );
 
   it("shows a grid of Pools with progress, top Standings and Qualifiers once known", () => {
-    const { page, stage } = rrPage(data, { format: "ROUND_ROBIN_SINGLE_ELIMINATION" });
+    const { page, stage } = rrPage(data, {
+      format: "ROUND_ROBIN_SINGLE_ELIMINATION",
+      formatChain: ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
+    });
     renderWithTheme(<StageView view={read(page, stage)} />);
     const grid = screen.getByRole("list", { name: "Pools Pools" });
     const links = within(grid).getAllByRole("link");
@@ -133,7 +137,10 @@ describe("a round robin Stage with several Pools", () => {
   });
 
   it("a Pool page shows that Pool's Standings with Qualifier markers, and links to the others", () => {
-    const { page, stage } = rrPage(data, { format: "ROUND_ROBIN_SINGLE_ELIMINATION" });
+    const { page, stage } = rrPage(data, {
+      format: "ROUND_ROBIN_SINGLE_ELIMINATION",
+      formatChain: ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
+    });
     renderWithTheme(<PoolView view={read(page, stage, 0)} />);
     expect(screen.getByRole("heading", { level: 1, name: "Pool 1" })).toBeInTheDocument();
     expect(screen.getAllByText("→ Top 4")).toHaveLength(2);

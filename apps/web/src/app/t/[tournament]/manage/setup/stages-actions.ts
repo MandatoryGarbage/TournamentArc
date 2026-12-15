@@ -1,7 +1,7 @@
 "use server";
 
 import { runOperation } from "@/lib/operations/server";
-import type { TieBreakerChoice } from "@tournamentarc/shared";
+import type { StageFormat, TieBreakerChoice } from "@tournamentarc/shared";
 import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { defineStages } from "@/server/stages";
@@ -13,11 +13,13 @@ export interface SaveStagesInput {
   slug: string;
   stages: {
     name: string;
+    /** Left out, it's the Format the Stage in that position has now. */
+    format?: StageFormat;
     cut: number | null;
     poolCount: number;
     defaultFirstTo: number;
     firstToOverrides: { top: number; firstTo: number }[];
-    /** Round robin Stage only, when a Bracket follows. */
+    /** Round robin Stage only, on every Stage but the last. */
     qualifiersPerPool?: number | null;
     /** Round robin Stage only, in order. Seed is implied last. */
     tieBreakers?: TieBreakerChoice[];

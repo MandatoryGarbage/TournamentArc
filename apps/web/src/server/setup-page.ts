@@ -9,6 +9,7 @@ import {
 import {
   activeRoundNames,
   formatDateOnly,
+  presetOfChain,
   roundNamingThreshold,
   setupPageInput,
   type StageFormat,
@@ -24,7 +25,8 @@ import { checkStored, storedStages, toEngineFormat } from "./stage-checks";
 import {
   bracketParticipantCount,
   bracketRoundNames,
-  tournamentFormat,
+  SEQUENCE_NOT_RUNNABLE_MESSAGE,
+  tournamentFormatChain,
   type EliminationFormat,
 } from "./tournament-format";
 
@@ -94,6 +96,11 @@ export interface ReadinessChecklist {
   stagesValid: boolean;
   /** Every Participant has a Seed, and there's at least one. */
   seedsComplete: boolean;
+  /**
+   * Why the Stages can't be started yet although they're valid: the app can't run hand-overs beyond round robin
+   * into one Bracket yet (#301). `null` when it can.
+   */
+  notRunnable: string | null;
   /** Everything blocking is clear: Start Stage 1 may be offered. Warnings don't count. */
   ready: boolean;
 }
@@ -126,9 +133,11 @@ export interface SetupPage {
   title: { titleId: string; name: string; defaultFirstTo: number };
   /** The fixed list of Titles, for the Settings picker. */
   titles: { titleId: string; name: string }[];
-  /** The Tournament's Format (spec §2.1), read from its Stages. */
-  format: TournamentFormat;
-  /** The Bracket's Format, or `null` for a round robin-only Tournament. */
+  /** The Tournament's Format chain (stage-sequences spec §2.1), read from its Stages. */
+  formatChain: StageFormat[];
+  /** The preset the chain is, or `null` when it's none of the five: Settings shows "Custom: [chain]" (spec §4.2). */
+  preset: TournamentFormat | null;
+  /** The first Bracket's Format, or `null` for a Tournament with none (round robin only). */
   bracketFormat: EliminationFormat | null;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
@@ -250,7 +259,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         defaultFirstTo: tournament.title.defaultFirstTo,
       },
       titles: titles.map((t) => ({ titleId: t.id, name: t.name })),
-      format: tournamentFormat(stages),
+      formatChain: tournamentFormatChain(stages),
+      preset: presetOfChain(tournamentFormatChain(stages)),
       bracketFormat: stored.format,
       grandFinalsReset: tournament.grandFinalsReset,
       nameRoundsFrom: tournament.nameRoundsFrom,
@@ -307,7 +317,8 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         hasEnoughParticipants,
         stagesValid,
         seedsComplete,
-        ready: hasEnoughParticipants && stagesValid && seedsComplete,
+        notRunnable: stored.runnable ? null : SEQUENCE_NOT_RUNNABLE_MESSAGE,
+        ready: hasEnoughParticipants && stagesValid && seedsComplete && stored.runnable,
       },
     };
   });

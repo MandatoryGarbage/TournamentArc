@@ -112,7 +112,7 @@ describe("the Format names (spec §2.1)", () => {
 
       expect(FORMAT_NAMES[format]).toBe(name);
       expect((await tournamentPage(db, admin.id, { slug: tournament.slug })).format).toBe(format);
-      expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).format).toBe(format);
+      expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).preset).toBe(format);
       expect(
         (await homeList(db)).find((e) => e.kind === "tournament" && e.tournamentId === tournament.id),
       ).toMatchObject({ format });

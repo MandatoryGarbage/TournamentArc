@@ -1,6 +1,12 @@
 import type { TieBreaker as EngineTieBreaker } from "@tournamentarc/bracket-engine";
 import type { BracketSide, Format, TieBreaker } from "@tournamentarc/db";
-import { formatOfStages, type TournamentFormat } from "@tournamentarc/shared";
+import {
+  formatChainOf,
+  formatOfStages,
+  presetOfChain,
+  type StageFormat as SharedStageFormat,
+  type TournamentFormat,
+} from "@tournamentarc/shared";
 
 // The Format belongs to each Stage (docs/specs/round-robin.md §2.1), so a Tournament's Format is worked
 // out from its Stages. `Tournament.format` is only written, in step with them, until the contract
@@ -17,33 +23,60 @@ interface StageFormat {
 }
 
 /**
- * The Format a Tournament is shown with (spec §2.1): one of the five, worked out from its Stages in
- * play order.
+ * The preset a Tournament's Stages are, or for a custom sequence the nearest one the pages still read shape
+ * from (use `tournamentFormatChain` to show the Format). One of the five, worked out from its Stages in play order.
  */
 export function tournamentFormat(stages: readonly StageFormat[]): TournamentFormat {
-  return formatOfStages(stages);
+  return presetOfChain(formatChainOf(stages)) ?? formatOfStages(stages);
 }
 
-/** The Format of the Bracket (the elimination Stages), or `null` when there is none: round robin only. */
-export function bracketFormat(stages: readonly StageFormat[]): EliminationFormat | null {
-  const last = stages.at(-1);
-  return last && last.format !== "ROUND_ROBIN" ? last.format : null;
+/** The Tournament's Format chain (spec §2.1), which the header, Home and the Event page show. */
+export function tournamentFormatChain(stages: readonly StageFormat[]): SharedStageFormat[] {
+  return formatChainOf(stages);
 }
 
 /**
- * How many Participants the Bracket holds: the round robin Stage's Cut when Pools come before it (the
- * Qualifiers, round-robin spec §2.2), else everyone in the Tournament. The Bracket's size and its Round
- * names follow from it. `cut` is the first Stage's stored Cut.
+ * The Format of the Tournament's first Bracket, or `null` when it has none: round robin only. The Round
+ * names and "Name Rounds from" belong to it (#299).
+ */
+export function bracketFormat(stages: readonly StageFormat[]): EliminationFormat | null {
+  return (firstBracketStage(stages)?.format as EliminationFormat | undefined) ?? null;
+}
+
+/**
+ * How many Participants enter the first Bracket: everyone when it starts the Tournament, otherwise the Cut of
+ * the Stage before it (a round robin Stage's Cut is Pools × Qualifiers per Pool). The Bracket's size and its
+ * Round names follow from it.
  */
 export function bracketParticipantCount(
   stages: readonly (StageFormat & { cut: number | null })[],
   participants: number,
 ): number {
-  const first = stages[0];
-  return first?.format === "ROUND_ROBIN" && first.cut !== null && stages.length > 1
-    ? first.cut
-    : participants;
+  const index = stages.findIndex((s) => s.format !== "ROUND_ROBIN");
+  const before = index > 0 ? stages[index - 1]!.cut : null;
+  return before ?? participants;
 }
+
+/**
+ * Whether the app can run this sequence of Stages as it stands: an elimination Bracket on its own, round
+ * robin on its own, or round robin Pools into one Bracket. Every other sequence can be set up (spec §4)
+ * but not started until the hand-overs between its Stages can be run (#301).
+ */
+export function isRunnableSequence(stages: readonly StageFormat[]): boolean {
+  if (stages.length === 0) return false;
+  const [first, ...rest] = stages;
+  if (first!.format === "ROUND_ROBIN") {
+    return (
+      rest.length === 0 ||
+      (rest[0]!.format !== "ROUND_ROBIN" && rest.every((s) => s.format === rest[0]!.format))
+    );
+  }
+  return stages.every((s) => s.format === first!.format);
+}
+
+/** Why a sequence can't be started yet (see isRunnableSequence). */
+export const SEQUENCE_NOT_RUNNABLE_MESSAGE =
+  "This sequence of Stages can't be started yet: the app can only run elimination on its own, round robin on its own, or round robin Pools into one Bracket.";
 
 /**
  * The Stage that starts the Tournament's Bracket: its first elimination Stage. A Bracket is identified by

@@ -19,6 +19,7 @@ const checklist: ReadinessChecklist = {
   hasEnoughParticipants: true,
   stagesValid: true,
   seedsComplete: true,
+  notRunnable: null,
   ready: true,
 };
 
@@ -34,7 +35,8 @@ const setup: SetupPage = {
     { titleId: "title1", name: "Street Fighter 6" },
     { titleId: "title2", name: "Tekken 8" },
   ],
-  format: "DOUBLE_ELIMINATION",
+  formatChain: ["DOUBLE_ELIMINATION"],
+  preset: "DOUBLE_ELIMINATION",
   bracketFormat: "DOUBLE_ELIMINATION",
   grandFinalsReset: true,
   nameRoundsFrom: "TOP_8",
@@ -65,6 +67,20 @@ describe("ReadinessChecklistView", () => {
       "Seeds complete",
     ]);
     expect(items.every((i) => i.dataset.level === "ok")).toBe(true);
+  });
+
+  it("says when valid Stages can't be started yet, in red", () => {
+    renderWithTheme(
+      <ReadinessChecklistView
+        checklist={{
+          ...checklist,
+          notRunnable: "This sequence of Stages can't be started yet.",
+          ready: false,
+        }}
+      />,
+    );
+    const item = screen.getByText("Can't be started yet: see Stages").closest("li")!;
+    expect(item).toHaveAttribute("data-level", "blocked");
   });
 
   it("shows blocking problems red and warnings amber, with their messages", () => {
@@ -336,6 +352,72 @@ describe("SettingsSection", () => {
     await user.click(screen.getByRole("button", { name: "Save settings" }));
 
     expect(action).toHaveBeenCalledWith({ tournamentId: "t1", format: "ROUND_ROBIN" });
+  });
+
+  describe("when the Stages match no preset", () => {
+    const roundRobinStage = {
+      ...defaultStage,
+      stageId: "s1",
+      name: "Pools",
+      format: "ROUND_ROBIN" as const,
+      cut: 6,
+      poolCount: 3,
+      qualifiersPerPool: 2,
+      tieBreakers: ["HEAD_TO_HEAD" as const],
+    };
+    const custom = {
+      ...setup,
+      formatChain: ["ROUND_ROBIN", "ROUND_ROBIN", "DOUBLE_ELIMINATION"] as SetupPage["formatChain"],
+      preset: null,
+      stages: [
+        roundRobinStage,
+        { ...roundRobinStage, stageId: "s2", name: "Semis", cut: 4, poolCount: 2 },
+        { ...defaultStage, stageId: "s3", number: 3 },
+      ],
+    };
+
+    it("shows Custom with the Format chain, which isn't a choice of its own", () => {
+      renderWithTheme(<SettingsSection setup={custom} action={saved()} />);
+      const select = screen.getByLabelText("Format");
+      expect(select).toHaveDisplayValue("Custom: Round robin → Round robin → Double Elimination");
+      const custom_ = within(select).getByRole("option", { name: /^Custom:/ });
+      expect(custom_).toBeDisabled();
+      // The five presets are still offered, and nothing is saved until one is chosen.
+      expect(within(select).getAllByRole("option")).toHaveLength(6);
+      expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    });
+
+    it("replaces the Stages with a preset's, after a confirmation", async () => {
+      const action = saved();
+      const { user } = renderWithTheme(<SettingsSection setup={custom} action={action} />);
+
+      await user.selectOptions(screen.getByLabelText("Format"), "ROUND_ROBIN_DOUBLE_ELIMINATION");
+      expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+      await user.click(screen.getByLabelText("You have changed the Stages. Replace them."));
+      await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+      expect(action).toHaveBeenCalledWith({
+        tournamentId: "t1",
+        format: "ROUND_ROBIN_DOUBLE_ELIMINATION",
+      });
+    });
+
+    it("shows Grand Finals Reset only when the last Stage is Double Elimination", () => {
+      const { unmount } = renderWithTheme(<SettingsSection setup={custom} action={saved()} />);
+      expect(screen.getByLabelText("Grand Finals Reset")).toBeVisible();
+      unmount();
+
+      const endsInRoundRobin = {
+        ...custom,
+        formatChain: ["DOUBLE_ELIMINATION", "ROUND_ROBIN"] as SetupPage["formatChain"],
+        stages: [
+          { ...defaultStage, cut: 8 },
+          { ...roundRobinStage, stageId: "s2", cut: null, poolCount: 1, qualifiersPerPool: null },
+        ],
+      };
+      renderWithTheme(<SettingsSection setup={endsInRoundRobin} action={saved()} />);
+      expect(screen.queryByLabelText("Grand Finals Reset")).toBeNull();
+    });
   });
 
   it("changes between Single and Double Elimination without asking, as before", async () => {

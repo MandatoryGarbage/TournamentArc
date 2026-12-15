@@ -16,6 +16,7 @@ import {
 } from "./live-updates";
 import { publishEventOfTournament } from "./event-operation";
 import { lockTournament, parseInput, type Db, type Tx } from "./operation";
+import { isRunnableSequence, SEQUENCE_NOT_RUNNABLE_MESSAGE } from "./tournament-format";
 import { createRoundRobinMatches, planRoundRobinMatches } from "./start-round-robin";
 
 export interface StartStageResult {
@@ -71,6 +72,16 @@ export async function planStart(
       select: { status: true },
     });
     if (previous.status !== "COMPLETED") throw previousStageNotCompleted(stage.position);
+  }
+
+  // A sequence beyond the shapes the app can run is set up but can't start until #301 runs its hand-overs.
+  const sequence = await tx.stage.findMany({
+    where: { tournamentId },
+    orderBy: { position: "asc" },
+    select: { format: true },
+  });
+  if (!isRunnableSequence(sequence)) {
+    throw new RuleViolationError("SEQUENCE_NOT_RUNNABLE", SEQUENCE_NOT_RUNNABLE_MESSAGE);
   }
 
   // The layout reruns the Stage checks for the actual Participants.
