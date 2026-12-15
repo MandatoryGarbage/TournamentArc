@@ -21,7 +21,16 @@ export function ProjectedBracketView({
   /** Custom Round names in force (`activeRoundNames`). */
   roundNames: Readonly<Record<string, string>>;
 }) {
-  if (preview.status === "roundRobin") return <RoundRobinPreview preview={preview} />;
+  if (preview.status === "roundRobin") {
+    return (
+      <RoundRobinPreview
+        preview={preview}
+        reset={reset}
+        nameRoundsFrom={nameRoundsFrom}
+        roundNames={roundNames}
+      />
+    );
+  }
   if (preview.status === "blocked") {
     return (
       <div className="flex flex-col gap-1 text-sm">
@@ -39,12 +48,43 @@ export function ProjectedBracketView({
   if (participants.length === 0) {
     return <p className="text-sm text-muted-foreground">Add Participants to see the Bracket.</p>;
   }
-  const stageNames = stages.map((s) => s.name);
-  const bracketParticipants = participants.map((p) => ({ seed: p.seed, entryName: p.entryName }));
 
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-muted-foreground">Projected, may change.</p>
+      <BracketDrawings
+        layout={layout}
+        stages={stages}
+        participants={participants}
+        reset={reset}
+        nameRoundsFrom={nameRoundsFrom}
+        roundNames={roundNames}
+      />
+    </div>
+  );
+}
+
+/** Each Stage's Pools of a previewed Bracket, one Bracket drawing per Pool, with its Byes noted. */
+function BracketDrawings({
+  layout,
+  stages,
+  participants,
+  reset,
+  nameRoundsFrom,
+  roundNames,
+}: {
+  layout: Extract<BracketPreview, { status: "ok" }>["layout"];
+  stages: Extract<BracketPreview, { status: "ok" }>["stages"];
+  /** By the Seed the layout uses: Seeds, or with Pools before it, Bracket Seeds. */
+  participants: readonly { seed: number; entryName: string }[];
+  reset: boolean;
+  nameRoundsFrom: number;
+  roundNames: Readonly<Record<string, string>>;
+}) {
+  const stageNames = stages.map((s) => s.name);
+  const bracketParticipants = participants.map((p) => ({ seed: p.seed, entryName: p.entryName }));
+  return (
+    <>
       {stages.map((stage, i) =>
         stage.pools.map((pool, p) => {
           const label = stage.pools.length > 1 ? `${stage.name}, Pool ${p + 1}` : stage.name;
@@ -73,7 +113,7 @@ export function ProjectedBracketView({
           );
         }),
       )}
-    </div>
+    </>
   );
 }
 
@@ -82,7 +122,17 @@ export function ProjectedBracketView({
  * it, and its Rounds with the Match of each, as the schedule will be. The Pools can't be shown while the
  * checks block them (too few or too many Participants in a Pool): the problems are in the checklist.
  */
-function RoundRobinPreview({ preview }: { preview: RoundRobinPreviewData }) {
+function RoundRobinPreview({
+  preview,
+  reset,
+  nameRoundsFrom,
+  roundNames,
+}: {
+  preview: RoundRobinPreviewData;
+  reset: boolean;
+  nameRoundsFrom: number;
+  roundNames: Readonly<Record<string, string>>;
+}) {
   if (preview.participants.length === 0) {
     return <p className="text-sm text-muted-foreground">Add Participants to see the Pools.</p>;
   }
@@ -122,6 +172,23 @@ function RoundRobinPreview({ preview }: { preview: RoundRobinPreviewData }) {
           </section>
         );
       })}
+      {preview.bracket && (
+        <section aria-label="Bracket after the Pools" className="flex flex-col gap-4">
+          <h3 className="text-sm font-semibold">Then the Bracket</h3>
+          <p className="text-sm text-muted-foreground">
+            The Qualifiers (top {preview.bracket.layout.bracket.participantCount} of the Pools, by their
+            Bracket Seed) enter it, assuming the higher Seed wins every Match in the Pools.
+          </p>
+          <BracketDrawings
+            layout={preview.bracket.layout}
+            stages={preview.bracket.stages}
+            participants={preview.bracket.participants}
+            reset={reset}
+            nameRoundsFrom={nameRoundsFrom}
+            roundNames={roundNames}
+          />
+        </section>
+      )}
     </div>
   );
 }

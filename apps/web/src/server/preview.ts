@@ -1,4 +1,5 @@
 import {
+  projectRoundRobinBracket,
   roundRobinRounds,
   snakePools,
   tournamentLayout,
@@ -9,7 +10,7 @@ import {
   type TournamentLayout,
 } from "@tournamentarc/bracket-engine";
 import { previewBracketInput, type PreviewBracketInput } from "@tournamentarc/shared";
-import { lockTournament, parseInput, type Db } from "./operation";
+import { lockTournament, parseInput, type Db, type Tx } from "./operation";
 import { checkStored, storedStages, toEngineFormat, type SeededParticipant } from "./stage-checks";
 
 export interface PoolPreview extends PoolLayout {
@@ -45,12 +46,24 @@ export interface RoundRobinPoolPreview {
 
 export type BracketPreview =
   | {
-      /** Stage 1 is a round robin Stage: its Pools and schedule. Its Bracket, if any, comes with #272. */
+      /** Stage 1 is a round robin Stage: its Pools and schedule, and the Bracket after them if there is one. */
       status: "roundRobin";
       stageId: string;
       stageName: string;
       pools: RoundRobinPoolPreview[];
       participants: SeededParticipant[];
+      /**
+       * Pools before a Bracket: the Bracket laid out for the Cut, with the Qualifiers projected from the
+       * Pools (the higher Seed wins every Match, round-robin spec §6). `participants` are Bracket Seeds
+       * (`seed`) with the Participant projected into each, and `stages` are the Bracket's own Stages.
+       * `null` for a round robin-only Tournament, or while the checks block the Pools or the Bracket.
+       */
+      bracket?: {
+        layout: TournamentLayout;
+        stages: StagePreview[];
+        participants: SeededParticipant[];
+        reset: boolean;
+      } | null;
       /** The round robin Stage checks (spec §3.3). Blocked ones leave `pools` empty. */
       blocked: StageProblem[];
       warnings: StageProblem[];
@@ -122,6 +135,7 @@ export async function previewBracket(
         stageName: row.name,
         pools,
         participants,
+        bracket: await projectedBracket(tx, tournamentId, storedAll),
         blocked: check.blocked,
         warnings: check.warnings,
       };
@@ -135,28 +149,82 @@ export async function previewBracket(
 
     const { layout } = result;
     const bySeed = new Map(participants.map((p) => [p.seed, p]));
-    const stages = layout.stages.map((stage, i): StagePreview => {
-      const row = stageRows[i]!;
-      return {
-        ...stage,
-        stageId: row.id,
-        name: row.name,
-        pools: stage.pools.map((pool, p): PoolPreview => {
-          if (i > 0) return { ...pool, poolId: row.poolIds[p]!, participantsInPool: null, byes: null };
-          const slots = layout.bracket.slots.slice(pool.slots.start, pool.slots.end);
-          const inPool = slots
-            .flatMap((seed) => (seed === null ? [] : [bySeed.get(seed)!]))
-            .sort((a, b) => a.seed - b.seed);
-          return {
-            ...pool,
-            poolId: row.poolIds[p]!,
-            participantsInPool: inPool,
-            byes: slots.length - inPool.length,
-          };
-        }),
-      };
-    });
+    const stages = previewStages(layout, stageRows, bySeed);
 
     return { status: "ok", layout, stages, participants, warnings: result.warnings };
   });
+}
+
+/** The layout's Stages as the preview shows them, with the Participants (by the Seed the layout uses) in each first-Stage Pool. */
+function previewStages(
+  layout: TournamentLayout,
+  stageRows: { id: string; name: string; poolIds: string[] }[],
+  bySeed: ReadonlyMap<number, SeededParticipant>,
+): StagePreview[] {
+  return layout.stages.map((stage, i): StagePreview => {
+    const row = stageRows[i]!;
+    return {
+      ...stage,
+      stageId: row.id,
+      name: row.name,
+      pools: stage.pools.map((pool, p): PoolPreview => {
+        if (i > 0) return { ...pool, poolId: row.poolIds[p]!, participantsInPool: null, byes: null };
+        const slots = layout.bracket.slots.slice(pool.slots.start, pool.slots.end);
+        const inPool = slots
+          .flatMap((seed) => (seed === null ? [] : [bySeed.get(seed)!]))
+          .sort((a, b) => a.seed - b.seed);
+        return {
+          ...pool,
+          poolId: row.poolIds[p]!,
+          participantsInPool: inPool,
+          byes: slots.length - inPool.length,
+        };
+      }),
+    };
+  });
+}
+
+/**
+ * The Bracket after round robin Pools for the Participants entered so far (round-robin spec §6): laid
+ * out for the Cut, with the Qualifiers projected from the Pools as if the higher Seed won every Match and
+ * placed by Bracket Seed. `null` while the Stages or Pools are blocked.
+ */
+async function projectedBracket(
+  tx: Tx,
+  tournamentId: string,
+  stored: Awaited<ReturnType<typeof storedStages>>,
+): Promise<Extract<BracketPreview, { status: "roundRobin" }>["bracket"]> {
+  const rr = stored.definitions[0];
+  if (!stored.bracketInput || !stored.format || rr?.format !== "roundRobin") return null;
+  if (stored.participants.length === 0 || checkStored(stored).blocked.length > 0) return null;
+  const layout = tournamentLayout({ ...stored.bracketInput, format: toEngineFormat(stored.format) });
+  if (layout.status !== "ok") return null;
+  const { grandFinalsReset } = await tx.tournament.findUniqueOrThrow({
+    where: { id: tournamentId },
+    select: { grandFinalsReset: true },
+  });
+  const projection = projectRoundRobinBracket(
+    {
+      pools: snakePools(
+        stored.participants.map((p) => p.seed),
+        rr.pools,
+      ),
+      firstTo: rr.firstTo,
+      tieBreakers: rr.tieBreakers,
+      qualifiersPerPool: rr.qualifiersPerPool,
+      dqFromTournament: [],
+    },
+    [],
+    { layout: layout.layout, reset: grandFinalsReset },
+  );
+  const bySeed = new Map(stored.participants.map((p) => [p.seed, p]));
+  const placed = projection.seeding.order.flatMap((seed, i) =>
+    seed === null ? [] : [{ ...bySeed.get(seed)!, seed: i + 1 }],
+  );
+  return {
+    layout: layout.layout,
+    stages: previewStages(layout.layout, stored.stages.slice(1), new Map(placed.map((p) => [p.seed, p]))),
+    participants: placed,
+    reset: grandFinalsReset,
+  };
 }

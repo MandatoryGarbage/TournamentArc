@@ -156,6 +156,23 @@ function Draft({ page }: { page: TournamentPage }) {
           </div>
         )}
       </section>
+
+      {/* Pools before a Bracket: the Bracket after them, with the Qualifiers projected from the Pools (spec §6). */}
+      {roundRobin && page.bracket && (
+        <section aria-labelledby="projected-bracket-heading" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="projected-bracket-heading" className="text-lg font-semibold">
+              Projected Bracket
+            </h2>
+            <Badge variant="outline">Projected, may change</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            The top {roundRobinStage!.cut} of the Pools enter it by their Bracket Seed, assuming the higher
+            Seed wins every Match.
+          </p>
+          <Bracket {...page.bracket} label="Bracket" />
+        </section>
+      )}
     </>
   );
 }
@@ -211,18 +228,36 @@ function StageHeading({ stage, id }: { stage: PageStage; id?: string }) {
 /** A Stage with several Pools shows the Pool grid; a Stage with one Pool shows its Bracket. */
 function StageContent({ page, stage }: { page: TournamentPage; stage: PageStage }) {
   if (isRoundRobinStage(page, stage)) return <RoundRobinStageContent page={page} stage={stage} />;
-  if (stage.pools.length > 1) return <PoolGrid page={page} stage={stage} />;
+  // Pools before the Bracket that aren't complete yet: who is in it is projected from the Standings.
+  const projected = page.bracketProjected && (
+    <p className="text-sm text-muted-foreground" data-testid="bracket-projected">
+      <Badge variant="outline">Projected, may change</Badge> The Qualifiers are known once every Pool is
+      complete. Until then they&apos;re projected from the Standings, assuming the higher Seed wins every
+      Match.
+    </p>
+  );
+  if (stage.pools.length > 1) {
+    return (
+      <>
+        {projected}
+        <PoolGrid page={page} stage={stage} />
+      </>
+    );
+  }
   const pool = stage.pools[0];
   if (!pool || !page.bracket) return null;
   return (
-    <MatchBracket
-      {...page.bracket}
-      tournamentId={page.tournamentId}
-      slug={page.slug}
-      pageMatches={page.matches}
-      section={pool.section}
-      label={stage.name}
-    />
+    <>
+      {projected}
+      <MatchBracket
+        {...page.bracket}
+        tournamentId={page.tournamentId}
+        slug={page.slug}
+        pageMatches={page.matches}
+        section={pool.section}
+        label={stage.name}
+      />
+    </>
   );
 }
 

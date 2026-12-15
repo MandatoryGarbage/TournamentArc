@@ -319,7 +319,13 @@ describe("SettingsSection", () => {
       within(screen.getByLabelText("Format"))
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Single Elimination", "Double Elimination", "Round robin"]);
+    ).toEqual([
+      "Single Elimination",
+      "Double Elimination",
+      "Round robin",
+      "Round robin → Single Elimination",
+      "Round robin → Double Elimination",
+    ]);
     await user.selectOptions(screen.getByLabelText("Format"), "ROUND_ROBIN");
 
     expect(screen.getByRole("note")).toHaveTextContent(

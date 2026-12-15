@@ -252,7 +252,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
       {hasBracket && later.length > 0 && (
         <p className="text-sm text-muted-foreground">
           After it, {later.map((s) => s.name).join(", ")} {later.length === 1 ? "is" : "are"} the Bracket,
-          kept as it is.
+          edited below. Saving here keeps {later.length === 1 ? "it" : "them"} as saved.
         </p>
       )}
 

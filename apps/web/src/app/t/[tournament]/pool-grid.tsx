@@ -1,3 +1,4 @@
+import { bracketFormatOf } from "@tournamentarc/shared";
 import Link from "next/link";
 import { poolHref } from "@/lib/tournament-paths";
 import type { PagePool, PageStage, TournamentPage } from "@/server/tournament-page";
@@ -32,7 +33,7 @@ function PoolCard({ page, stage, pool }: { page: TournamentPage; stage: PageStag
         ? "Complete"
         : `${done} of ${matches.length} Matches done`;
   const expected = pool.qualifierCount && pool.qualifierCount.winners + pool.qualifierCount.losers;
-  const doubleElimination = page.format === "DOUBLE_ELIMINATION";
+  const doubleElimination = bracketFormatOf(page.format) === "DOUBLE_ELIMINATION";
 
   return (
     <article

@@ -43,25 +43,59 @@ const selectClass =
 
 export type SaveStages = (input: SaveStagesInput) => Promise<ActionResult<{ count: number }>>;
 
-/** The Stages section's editor (spec §5.5). Remounts on the saved Stages, so it always starts from the server's. */
-export function StagesEditor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
-  return <Editor key={JSON.stringify(setup.stages)} setup={setup} action={action} />;
+/**
+ * The Bracket's Stages as they follow round robin Pools (round-robin spec §3.2, §3.3): the Stages after
+ * the round robin Stage, checked against its Cut, which is how many Participants enter the Bracket.
+ */
+export interface BracketAfterPools {
+  /** The round robin Stage as it's saved, which stays Stage 1 whenever these are saved. */
+  roundRobin: SaveStagesInput["stages"][number];
+  /** The Cut: the Participants entering the first Bracket Stage. */
+  cut: number;
 }
 
-function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
+/**
+ * The Stages section's editor (spec §5.5). Remounts on the saved Stages, so it always starts from the
+ * server's. With `afterPools` it edits only the Stages after a round robin Stage, whose Participants are
+ * the Qualifiers (the Cut).
+ */
+export function StagesEditor({
+  setup,
+  action,
+  afterPools,
+}: {
+  setup: SetupPage;
+  action: SaveStages;
+  afterPools?: BracketAfterPools;
+}) {
+  return <Editor key={JSON.stringify(setup.stages)} setup={setup} action={action} afterPools={afterPools} />;
+}
+
+function Editor({
+  setup,
+  action,
+  afterPools,
+}: {
+  setup: SetupPage;
+  action: SaveStages;
+  afterPools?: BracketAfterPools;
+}) {
   // Only elimination Stages are edited here: a round robin Stage 1 has its own editor.
   const bracketFormat = setup.bracketFormat ?? "SINGLE_ELIMINATION";
   const format = engineFormat(bracketFormat);
-  const participants = setup.participants.length;
+  // The Stages after Pools number on from the round robin Stage, but the engine checks them as Stages 1…n.
+  const stageOffset = afterPools ? 1 : 0;
+  const stages = afterPools ? setup.stages.slice(1) : setup.stages;
+  const participants = afterPools ? afterPools.cut : setup.participants.length;
   const nameRoundsFrom = roundNamingThreshold(setup.nameRoundsFrom);
   const editable = setup.status === "DRAFT";
-  const [initial] = useState(() => draftFromSaved(setup.stages));
+  const [initial] = useState(() => draftFromSaved(stages));
   const [draft, setDraft] = useState<StageDraft[]>(initial);
   const { state, run, retry, saving } = useOperation(action);
 
   const input = toInput(draft);
   const savedJson = JSON.stringify(
-    setup.stages.map((s) => ({
+    stages.map((s) => ({
       name: s.name,
       cut: s.cut,
       poolCount: s.poolCount,
@@ -74,8 +108,19 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   const emptyName = draft.some((s) => s.name.trim() === "");
 
   const live = useMemo(() => liveCheck(format, participants, draft), [format, participants, draft]);
+  // The server numbers Stages as the Tournament does: the round robin Stage is 1, and its problems are its editor's.
+  const shift = (list: StageProblem[]) =>
+    list.flatMap((p) =>
+      p.stage === undefined
+        ? [p]
+        : p.stage - stageOffset >= 1
+          ? [{ ...p, stage: p.stage - stageOffset }]
+          : [],
+    );
   const rejected =
-    state.status === "failed" && state.error.kind === "StagesBlockedError" ? state.error : null;
+    state.status === "failed" && state.error.kind === "StagesBlockedError"
+      ? { problems: shift(state.error.problems), warnings: shift(state.error.warnings) }
+      : null;
   const problems = useMemo(
     () =>
       groupProblems(
@@ -106,7 +151,11 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!editable || saving || !input || emptyName) return;
-    void run({ tournamentId: setup.tournamentId, slug: setup.slug, stages: input });
+    void run({
+      tournamentId: setup.tournamentId,
+      slug: setup.slug,
+      stages: afterPools ? [afterPools.roundRobin, ...input] : input,
+    });
   }
 
   return (
@@ -117,9 +166,12 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        {participants} Participants, {bracketFormat === "SINGLE_ELIMINATION" ? "Single" : "Double"}{" "}
-        Elimination. Problems that depend on the number of Participants don&apos;t stop you saving, but they
-        have to be fixed before Stage 1 starts.
+        {afterPools
+          ? `The Bracket holds the Qualifiers: the Top ${participants} of the Pools, `
+          : `${participants} Participants, `}
+        {bracketFormat === "SINGLE_ELIMINATION" ? "Single" : "Double"} Elimination. Problems that depend on
+        the number of Participants don&apos;t stop you saving, but they have to be fixed before Stage 1
+        starts.
       </p>
 
       <ProblemMessages list={problems.general} />
@@ -131,6 +183,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
           <StageCard
             key={stage.key}
             index={i}
+            number={i + 1 + stageOffset}
             count={draft.length}
             stage={stage}
             format={format}
@@ -166,6 +219,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
 
 function StageCard({
   index,
+  number,
   count,
   stage,
   format,
@@ -181,6 +235,8 @@ function StageCard({
   onRemove,
 }: {
   index: number;
+  /** The Stage's number in the Tournament, which is more than `index + 1` after a round robin Stage. */
+  number: number;
   count: number;
   stage: StageDraft;
   format: ReturnType<typeof engineFormat>;
@@ -195,10 +251,9 @@ function StageCard({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
-  const number = index + 1;
   const last = index === count - 1;
   const id = `stage-${stage.key}`;
-  const fields = problems.byStage.get(number);
+  const fields = problems.byStage.get(index + 1);
   const cutNumber = whole(stage.cut);
   const poolsNumber = whole(stage.pools);
   const suggestions = validCuts(format, participants, entering);

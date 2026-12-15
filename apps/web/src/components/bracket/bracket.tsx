@@ -34,16 +34,30 @@ export function Bracket({
   const projection = useMemo(() => {
     if (!showProjected) return undefined;
     // The order of DQs only matters when both Participants of a Match were DQ'd; Seed order stands in.
-    const dqFromTournament = participants
-      .filter((p) => p.dqFromTournament)
-      .map((p) => p.seed)
-      .sort((a, b) => a - b);
+    const dqFromTournament = [
+      // A vacant Bracket Seed plays as a Participant DQ'd from the Tournament, who loses at once.
+      ...(data.vacant ?? []),
+      ...participants
+        .filter((p) => p.dqFromTournament)
+        .map((p) => p.seed)
+        .sort((a, b) => a - b),
+    ];
     return projectRemaining({ layout, reset, dqFromTournament }, matches);
-  }, [showProjected, layout, reset, matches, participants]);
+  }, [showProjected, layout, reset, matches, participants, data.vacant]);
   const view = useMemo(
     () =>
       bracketView(
-        { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, provisional },
+        {
+          layout,
+          matches,
+          participants,
+          vacant: data.vacant,
+          reset,
+          stageNames,
+          nameRoundsFrom,
+          roundNames,
+          provisional,
+        },
         section,
         projection,
       ),
@@ -53,6 +67,7 @@ export function Bracket({
       layout,
       matches,
       participants,
+      data.vacant,
       reset,
       stageNames,
       nameRoundsFrom,

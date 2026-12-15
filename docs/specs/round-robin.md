@@ -40,6 +40,7 @@ The open questions from #258, as settled on 2026-12-13:
 | 19  | A DQ'd Participant in a qualifying place              | They don't qualify and nobody is promoted. Their Bracket Seed stays empty and plays as a Bye, and the Cut stays Pools × Qualifiers per Pool (decided 2026-12-14).                                                                                         |
 | 20  | The progress line of a running round robin Tournament | On Home and the Event page it reads "[Stage name] · [played] of [total] played · [k] on now", for example "Pools · 7 of 21 played · 2 on now". The " · k on now" part is left out while nothing is on now, as a Bracket Round's is (decided 2026-12-14).  |
 | 21  | Default Qualifiers per Pool in shape 2                | 2. A new shape 2 round robin Stage starts with it and the Admin can change it (decided 2026-12-14).                                                                                                                                                       |
+| 22  | What a Qualifier's marker says                        | "→ Top {Cut}", for example "→ Top 8": the size of the Bracket they enter, not the name of the next Stage. This replaces #270's "→ [next Stage]" (decided 2026-12-14).                                                                                     |
 
 This changes two things #258 had decided or the model assumed:
 
@@ -111,7 +112,9 @@ The Bracket is built from the Qualifiers when the second Stage starts:
 2. **Spread Pools apart.** Within the same Finish, Qualifiers can swap slots so that two Participants from the same Pool are in opposite halves of the Bracket where possible (and, with three or more from a Pool, in different quarters where possible). A swap only ever happens between Qualifiers with the same Finish, so a 1st Finish never ends up in a 2nd Finish's slot. The engine does this deterministically, so the same results always give the same Bracket.
 3. **Side.** In Double Elimination every Qualifier starts in the Winners Bracket.
 
-A Participant's Tournament Seed doesn't change. The Bracket Seed is derived, and it's what the Bracket shows next to their Entry Name from Stage 2 on. Seeding still happens once: nobody sets Bracket Seeds by hand.
+A Participant's Tournament Seed doesn't change. The Bracket Seed is derived, and it's what the Bracket shows next to their Entry Name from Stage 2 on. Seeding still happens once: nobody sets Bracket Seeds by hand. It isn't stored either: the Finishes can't change once the Bracket has started (§4.4, §4.5), so working it out again always gives the same Bracket Seeds.
+
+A Match against a vacant Bracket Seed (§2.5) is a Bye: it's never created, shown or counted, and the Participant who would have played it moves on.
 
 The Stages of the Bracket are checked as today (core §4.1), with the round robin Stage's Cut as the number of Participants entering it.
 
@@ -160,6 +163,7 @@ As core §4.3, except that nobody moves on: the Match becomes Completed, the Sta
 - **DQ in a Match:** the Match completes as a DQ loss. The Participant keeps playing their other Matches.
 - **DQ from the Tournament:** results already played stand. Every Match of theirs that isn't Completed completes at once as a DQ loss, so their opponents never wait. They drop to the bottom of their Pool's Standings (§2.4) and can't be a Qualifier, even if that is still a qualifying place: the Bracket Seed they would have had stays empty and plays as a Bye (§2.5). If they get to the Bracket some other way (they were DQ'd after the Bracket started), the rules there are today's.
 - **Undoing DQ from the Tournament** clears their DQ-decided Matches back to Ready, which reopens a completed Pool. It's refused once the next Stage has started (§4.5).
+- **DQ from the Tournament after the Bracket has started** applies in the Bracket only: the Pools' Standings and Finishes stay as they were, since they put the Qualifiers in the Bracket. A Participant who didn't qualify is only marked. Undoing it follows the Bracket's rules (core §4.5).
 
 ### 4.5 Corrections
 
@@ -198,7 +202,7 @@ The Projected Bracket and **Show projected results** keep their rule: every Matc
 
 - A round robin Stage with several Pools shows a **grid of Pools**, as today: each with its progress (Matches played of total), its top Standings so far and its Qualifiers once known.
 - A round robin **Pool page** (and a one-Pool Stage page) shows:
-  - **Standings:** position, Entry Name, Seed, Matches W–L, Games W–L and Game difference, and the Tie-breaker note (§2.4). Qualifiers are marked with where they go ("→ Top 8"), and DQ'd Participants are tagged. "So far" until the Pool completes.
+  - **Standings:** position, Entry Name, Seed, Matches W–L, Games W–L and Game difference, and the Tie-breaker note (§2.4). Qualifiers are marked "→ Top {Cut}" (row 22), for example "→ Top 8", and DQ'd Participants are tagged. "So far" until the Pool completes.
   - **Match grid:** a table with every Participant as both a row and a column. Each cell is their Match, from the row's side: the Score (or "DQ"), "on now" while In Progress, and empty while Ready. Tapping a cell opens the Match panel for staff, as on the Bracket.
   - **By Round:** the same Matches listed Round by Round, the alternative view on a phone. The choice between the grid and By Round is remembered on the device, like the Bracket's views (ui-core §7.3).
   - **Show projected results** (§6) fills the grid's empty cells and the Standings with projections in the usual projected style: an empty cell becomes an italic, muted "W" or "L" in a dashed box, never a Score. It's off on every load and never remembered.

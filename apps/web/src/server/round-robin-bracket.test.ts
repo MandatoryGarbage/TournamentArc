@@ -6,16 +6,17 @@ import { correctionPreview, correctResult } from "./corrections";
 import { correctionPreviewView } from "./correction-view";
 import { dqFromTournament, undoDqFromTournament, undoDqFromTournamentPreview } from "./dq-from-tournament";
 import { matchQueue } from "./match-queue";
-import { reportResult } from "./matches";
+import { callMatch, reportResult } from "./matches";
 import { placementsForTournament } from "./placements";
 import { setSeeds } from "./seeds";
 import { defineStages } from "./stages";
 import { startStage } from "./start-stage";
-import { expectRuleViolation } from "./testing/assertions";
+import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
 import { enterParticipants, setUpTournament } from "./testing/fixtures";
 import { editTournamentSettings } from "./tournaments";
 import { tournamentPage } from "./tournament-page";
+import { progressOf, progressSelect } from "./tournament-progress";
 import type { TournamentFormat } from "@tournamentarc/shared";
 
 // Round robin Pools into a Bracket (docs/specs/round-robin.md shape 2, #272): setting it up, starting the
@@ -373,3 +374,148 @@ describe("a Participant DQ'd from the Tournament in a qualifying place", () => {
     ]);
   });
 });
+
+describe("what the pages show", () => {
+  it("projects the Bracket after the Pools in Draft, by Bracket Seed, before and as the Pools are played", async () => {
+    const t = await setUp({ count: 12, pools: 3, qualifiers: 2, reset: true });
+
+    const draft = await tournamentPage(db, t.admin.id, { slug: t.tournament.slug });
+    expect(draft.format).toBe("ROUND_ROBIN_DOUBLE_ELIMINATION");
+    expect(draft.bracketProjected).toBe(true);
+    expect(draft.roundRobin?.cut).toBe(6);
+    // The Bracket is laid out for the Cut: 6 Qualifiers in 8 slots, named by Bracket Seed.
+    expect(draft.bracket?.layout.bracket.participantCount).toBe(6);
+    expect(draft.bracket?.participants.map((p) => `${p.seed}:${p.entryName}`)).toEqual([
+      "1:Player 1",
+      "2:Player 2",
+      "3:Player 3",
+      "4:Player 4",
+      "5:Player 5",
+      "6:Player 6",
+    ]);
+    expect(draft.stages.map((s) => s.name)).toEqual(["Pools", "Bracket"]);
+    expect(draft.stages[1]!.pools[0]!.section).toEqual({ kind: "pool", stage: 1, pool: 1 });
+
+    // Once the Pools are played the projection follows the real Standings, until every Pool is complete.
+    await t.start(0);
+    await t.win(12, 1); // Pool 1's top Seed loses to its bottom one.
+    const running = await tournamentPage(db, t.admin.id, { slug: t.tournament.slug });
+    expect(running.bracketProjected).toBe(true);
+    expect(running.matches).toEqual([]);
+  });
+
+  it("shows a running Bracket's Matches with Bracket Seeds, and none against a vacant Bracket Seed", async () => {
+    const t = await setUp({ count: 6, pools: 2, qualifiers: 2, format: "ROUND_ROBIN_SINGLE_ELIMINATION" });
+    await t.start(0);
+    for (const n of [3, 6]) {
+      await dqFromTournament(db, t.organizer.id, {
+        tournamentId: t.tournamentId,
+        participantId: t.participants[n - 1]!.id,
+      });
+    }
+    for (const [a, b] of [
+      [1, 4],
+      [1, 5],
+      [4, 5],
+    ] as const)
+      await t.win(a, b);
+    await t.start(1);
+
+    const page = await tournamentPage(db, null, { slug: t.tournament.slug });
+    expect(page.bracketProjected).toBeFalsy();
+    expect(page.bracket?.vacant).toEqual([4]);
+    // Bracket Seeds 1 and 2 are the Pools' winners, 3 is Player 4; Bracket Seed 4 is empty.
+    expect(page.bracket?.participants.map((p) => `${p.seed}:${p.entryName}`)).toEqual([
+      "1:Player 1",
+      "2:Player 2",
+      "3:Player 4",
+    ]);
+    expect(page.matches.map((m) => `${m.position.round}.${m.position.position}`)).toEqual(["1.2", "2.1"]);
+    // Pool 2's Finish 2 was Player 6, DQ'd: they and Player 3 never played, so have no Placement yet, and Player 5 is 3rd of its Pool.
+    expect(page.placements.map((p) => `${p.entryName}:${p.number}`)).toEqual(["Player 5:6"]);
+
+    await t.playBracket();
+    const done = await tournamentPage(db, null, { slug: t.tournament.slug });
+    expect(done.status).toBe("COMPLETED");
+    expect(done.placements.map((p) => `${p.entryName}:${p.number}`)).toEqual([
+      "Player 1:1",
+      "Player 2:2",
+      "Player 4:3",
+      "Player 5:6",
+    ]);
+  });
+
+  it("reads the Pools and then the Bracket in the progress line on Home", async () => {
+    const t = await setUp({ count: 6, pools: 2, qualifiers: 2, format: "ROUND_ROBIN_SINGLE_ELIMINATION" });
+    const progress = async () =>
+      progressOf(
+        await db.tournament.findUniqueOrThrow({ where: { id: t.tournamentId }, select: progressSelect }),
+      );
+    await t.start(0);
+    expect(await progress()).toBe("Pools · 0 of 6 played");
+    await t.win(1, 4);
+    expect(await progress()).toBe("Pools · 1 of 6 played");
+    for (const [a, b] of [
+      [1, 5],
+      [4, 5],
+      [2, 3],
+      [2, 6],
+      [3, 6],
+    ] as const)
+      await t.win(a, b);
+    expect(await progress()).toBeNull();
+
+    await t.start(1);
+    // A Bracket of 4: Round 1 (Seeds 1 v 4, 2 v 3) is what's ready.
+    expect(await progress()).toBe("Bracket · Semis");
+    const [first] = await t.bracketRows();
+    await callMatch(db, t.organizer.id, {
+      tournamentId: t.tournamentId,
+      matchId: first!.id,
+      version: first!.version,
+    });
+    expect(await progress()).toBe("Bracket · Semis · 1 on now");
+  });
+});
+
+describe("setting it up", () => {
+  it("lays the Bracket's Stages out against the Cut, and checks them", async () => {
+    const t = await setUp({ count: 12, pools: 3, qualifiers: 2 });
+    // Top 8 isn't a Cut a Bracket of 6 passes through, and a Cut has to be smaller than the Qualifiers entering.
+    await expectStagesBlocked(
+      defineStages(db, t.admin.id, {
+        tournamentId: t.tournamentId,
+        stages: [
+          { name: "Pools", cut: null, poolCount: 3, qualifiersPerPool: 2, defaultFirstTo: 2 },
+          { name: "Top 6", cut: 8, poolCount: 1, defaultFirstTo: 2 },
+          { name: "Final", cut: null, poolCount: 1, defaultFirstTo: 2 },
+        ],
+      }),
+    );
+    const { stages } = await defineStages(db, t.admin.id, {
+      tournamentId: t.tournamentId,
+      stages: [
+        { name: "Pools", cut: null, poolCount: 3, qualifiersPerPool: 2, defaultFirstTo: 2 },
+        { name: "Top 6", cut: 4, poolCount: 1, defaultFirstTo: 2 },
+        { name: "Top 4", cut: null, poolCount: 1, defaultFirstTo: 3 },
+      ],
+    });
+    expect(stages.map((s) => [s.name, s.cut, s.qualifiersPerPool])).toEqual([
+      ["Pools", 6, 2],
+      ["Top 6", 4, null],
+      ["Top 4", null, null],
+    ]);
+  });
+
+  it("starts Stage 1 with a Bracket after it, which was refused before the Bracket could be built", async () => {
+    const t = await setUp({ count: 8, pools: 2, qualifiers: 2, format: "ROUND_ROBIN_SINGLE_ELIMINATION" });
+    const started = await t.start(0);
+    expect(started.matches).toHaveLength(12);
+    expect(started.matches.every((m) => m.side === "ROUND_ROBIN" && m.status === "READY")).toBe(true);
+  });
+});
+
+async function expectStagesBlocked(operation: Promise<unknown>) {
+  const error = await rejectionOf(operation);
+  expect((error as { name: string }).name).toBe("StagesBlockedError");
+}

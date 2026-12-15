@@ -88,14 +88,28 @@ function Drawing({ view, label }: { view: StagePage; label: string }) {
     );
   }
   return (
-    <MatchBracket
-      {...page.bracket}
-      tournamentId={page.tournamentId}
-      slug={page.slug}
-      pageMatches={page.matches}
-      section={section}
-      label={label}
-    />
+    <>
+      {page.bracketProjected && <ProjectedNote />}
+      <MatchBracket
+        {...page.bracket}
+        tournamentId={page.tournamentId}
+        slug={page.slug}
+        pageMatches={page.matches}
+        section={section}
+        label={label}
+      />
+    </>
+  );
+}
+
+/** Pools before the Bracket that aren't complete: its Qualifiers are projected from the Standings. */
+function ProjectedNote() {
+  return (
+    <p className="text-sm text-muted-foreground" data-testid="bracket-projected">
+      <Badge variant="outline">Projected, may change</Badge> The Qualifiers are known once every Pool is
+      complete. Until then they&apos;re projected from the Standings, assuming the higher Seed wins every
+      Match.
+    </p>
   );
 }
 
@@ -109,7 +123,10 @@ export function StageView({ view }: { view: StagePage }) {
         isRoundRobinStage(page, stage) ? (
           <RoundRobinStageContent page={page} stage={stage} />
         ) : (
-          <PoolGrid page={page} stage={stage} />
+          <>
+            {page.bracketProjected && <ProjectedNote />}
+            <PoolGrid page={page} stage={stage} />
+          </>
         )
       ) : (
         <Drawing view={view} label={stage.name} />

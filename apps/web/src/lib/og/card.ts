@@ -198,7 +198,13 @@ export function poolColumns(page: TournamentPage, pool: PagePool): CardColumn[] 
   if (!page.bracket) return [];
   const { layout } = page.bracket;
   const rounds = bracketNaming(layout, page.bracket.nameRoundsFrom ?? 8, page.bracket.roundNames);
-  const inPool = sectionMatches(layout, pool.section);
+  // A Match against a vacant Bracket Seed is a Bye (round-robin spec §2.5): it isn't drawn.
+  const vacant = new Set(page.bracket.vacant ?? []);
+  const confirmed = new Map(page.bracket.matches.map((m) => [positionKey(m.position), m]));
+  const inPool = sectionMatches(layout, pool.section).filter((m) => {
+    const state = confirmed.get(positionKey(m.position));
+    return !(state && [state.participantA, state.participantB].some((s) => s !== null && vacant.has(s)));
+  });
   const states = new Map(
     page.matches.filter((m) => m.poolId === pool.poolId).map((m) => [positionKey(m.position), m]),
   );

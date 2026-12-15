@@ -6,7 +6,6 @@ import {
   bracketFormatOf,
   DESCRIPTION_MAX_LENGTH,
   FORMAT_NAMES,
-  hasRoundRobin,
   keepsStages,
   ROUND_NAME_MAX_LENGTH,
   SLUG_MAX_LENGTH,
@@ -202,10 +201,12 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
             <option value="SINGLE_ELIMINATION">{FORMAT_NAMES.SINGLE_ELIMINATION}</option>
             <option value="DOUBLE_ELIMINATION">{FORMAT_NAMES.DOUBLE_ELIMINATION}</option>
             <option value="ROUND_ROBIN">{FORMAT_NAMES.ROUND_ROBIN}</option>
-            {/* Round robin with a Bracket stays hidden until the Bracket can be built from the Qualifiers (#272). */}
-            {hasRoundRobin(saved.format) && saved.format !== "ROUND_ROBIN" && (
-              <option value={saved.format}>{FORMAT_NAMES[saved.format]}</option>
-            )}
+            <option value="ROUND_ROBIN_SINGLE_ELIMINATION">
+              {FORMAT_NAMES.ROUND_ROBIN_SINGLE_ELIMINATION}
+            </option>
+            <option value="ROUND_ROBIN_DOUBLE_ELIMINATION">
+              {FORMAT_NAMES.ROUND_ROBIN_DOUBLE_ELIMINATION}
+            </option>
           </select>
           {rebuilds && (
             <p className="text-sm text-muted-foreground" role="note">
