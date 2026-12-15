@@ -1,4 +1,4 @@
-import { FORMAT_NAMES } from "@tournamentarc/shared";
+import { formatChainName } from "@tournamentarc/shared";
 import Link from "next/link";
 import { MarkdownContent } from "@/components/markdown/markdown-content";
 import { Badge } from "@/components/ui/badge";
@@ -114,7 +114,7 @@ function TournamentCard({
         <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
           <span>{t.title}</span>
           <span aria-hidden>·</span>
-          <span>{FORMAT_NAMES[t.format]}</span>
+          <span>{formatChainName(t.formatChain)}</span>
           <span aria-hidden>·</span>
           <span>{tournamentStatusNames[t.status]}</span>
           <span aria-hidden>·</span>

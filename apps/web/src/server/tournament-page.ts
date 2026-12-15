@@ -25,6 +25,7 @@ import {
   roundNamingThreshold,
   tournamentPageInput,
   type Schedule,
+  type StageFormat,
   type TournamentFormat,
   type TournamentPageInput,
 } from "@tournamentarc/shared";
@@ -41,7 +42,12 @@ import { liveImageId } from "./event-images";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
 import { tournamentAt } from "./slugs";
-import { bracketRoundNames, toEngineTieBreakers, tournamentFormat } from "./tournament-format";
+import {
+  bracketRoundNames,
+  toEngineTieBreakers,
+  tournamentFormat,
+  tournamentFormatChain,
+} from "./tournament-format";
 import { visibleTo, type ViewerId } from "./visibility";
 
 // The Tournament page read (ui-core spec §7.1, §7.2, §10; tournament-core spec §3.3): everything
@@ -162,6 +168,8 @@ export interface TournamentPage {
   eventTournaments: { slug: string; name: string; status: TournamentStatus }[];
   title: { titleId: string; name: string };
   format: TournamentFormat;
+  /** Its Format chain (stage-sequences spec §2.1), which the header shows. */
+  formatChain: StageFormat[];
   status: TournamentStatus;
   /**
    * When it's scheduled to start, in its venue's time zone (its Event's, in an Event), or `null`. Kept
@@ -507,6 +515,7 @@ export async function tournamentPage(
     eventTournaments: tournament.event?.tournaments ?? [],
     title: { titleId: tournament.title.id, name: tournament.title.name },
     format: tournamentFormat(tournament.stages),
+    formatChain: tournamentFormatChain(tournament.stages),
     status: tournament.status,
     schedule: scheduleOf(tournament),
     published: tournament.published,

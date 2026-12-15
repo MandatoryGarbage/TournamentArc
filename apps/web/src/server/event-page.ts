@@ -6,6 +6,7 @@ import {
   type EventPageInput,
   type Schedule,
   type EventStatus,
+  type StageFormat,
   type TournamentFormat,
 } from "@tournamentarc/shared";
 import { liveImageId } from "./event-images";
@@ -16,7 +17,7 @@ import { eventVisibleTo } from "./event-visibility";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
-import { tournamentFormat } from "./tournament-format";
+import { tournamentFormat, tournamentFormatChain } from "./tournament-format";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The Event page read (docs/specs/events.md §6.2): what `/e/{event}` draws from. The page is live: it
@@ -30,6 +31,8 @@ export interface EventPageTournament {
   slug: string;
   title: string;
   format: TournamentFormat;
+  /** Its Format chain (stage-sequences spec §2.1). */
+  formatChain: StageFormat[];
   status: TournamentStatus;
   participantCount: number;
   /** When it's scheduled to start, in the Event's time zone, while it's still in Draft. `null` otherwise. */
@@ -169,6 +172,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
       slug: t.slug,
       title: t.title.name,
       format: tournamentFormat(t.stages),
+      formatChain: tournamentFormatChain(t.stages),
       status: t.status,
       participantCount: t._count.participants,
       schedule: t.status === "DRAFT" ? scheduleOf({ ...t, event }) : null,

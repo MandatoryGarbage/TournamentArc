@@ -13,7 +13,8 @@ const setup: SetupPage = {
   schedule: null,
   title: { titleId: "title1", name: "Tekken 8", defaultFirstTo: 3 },
   titles: [{ titleId: "title1", name: "Tekken 8" }],
-  format: "SINGLE_ELIMINATION",
+  formatChain: ["SINGLE_ELIMINATION"],
+  preset: "SINGLE_ELIMINATION",
   bracketFormat: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
   nameRoundsFrom: "TOP_8",
@@ -37,6 +38,7 @@ const setup: SetupPage = {
     hasEnoughParticipants: false,
     stagesValid: false,
     seedsComplete: false,
+    notRunnable: null,
     ready: false,
   },
 };

@@ -66,6 +66,7 @@ function page(stages: PageStage[]): TournamentPage {
     schedule: null,
     title: { titleId: "title-1", name: "SF6" },
     format: "SINGLE_ELIMINATION",
+    formatChain: ["SINGLE_ELIMINATION"],
     status: "STARTED",
     published: true,
     registrationOpen: false,

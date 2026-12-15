@@ -83,6 +83,7 @@ describe("EventView", () => {
               slug: "sf6",
               title: "Street Fighter 6",
               format: "SINGLE_ELIMINATION",
+              formatChain: ["SINGLE_ELIMINATION"],
               status: "DRAFT",
               participantCount: 12,
               schedule: null,
@@ -143,12 +144,27 @@ describe("EventView", () => {
       slug: "sf6",
       title: "Street Fighter 6",
       format: "DOUBLE_ELIMINATION" as const,
+      formatChain: ["DOUBLE_ELIMINATION" as const],
       participantCount: 12,
       schedule: null,
       takesRegistrations: false,
       progress: null,
       top8: [],
     };
+
+    it("shows a Tournament's Format chain", () => {
+      renderWithTheme(
+        <EventView
+          page={{
+            ...page,
+            tournaments: [
+              { ...base, status: "DRAFT", formatChain: ["ROUND_ROBIN", "SINGLE_ELIMINATION", "ROUND_ROBIN"] },
+            ],
+          }}
+        />,
+      );
+      expect(screen.getByText("Round robin → Single Elimination → Round robin")).toBeVisible();
+    });
 
     it("says where a running Tournament is", () => {
       renderWithTheme(

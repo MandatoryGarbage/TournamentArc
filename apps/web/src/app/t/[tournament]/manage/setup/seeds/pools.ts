@@ -16,7 +16,8 @@ export function poolsForOrder(setup: SetupPage, ids: readonly string[]): Map<str
     );
     return new Map(ids.map((id, i) => [id, bySeed.get(i + 1)!]));
   }
-  if (!setup.bracketFormat) return null;
+  // A Stage after the first that isn't part of its Bracket (stage-sequences) can't be laid out yet.
+  if (!setup.bracketFormat || setup.stages.some((s) => s.format !== setup.bracketFormat)) return null;
   const result = tournamentLayout({
     format: setup.bracketFormat === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
     seeds: ids.map((_, i) => i + 1),

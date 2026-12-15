@@ -1,5 +1,10 @@
 import type { EventStaffRole } from "@tournamentarc/db";
-import { FORMAT_NAMES, type HomeEntry, type MyEntry, type TournamentListItem } from "@tournamentarc/shared";
+import {
+  formatChainName,
+  type HomeEntry,
+  type MyEntry,
+  type TournamentListItem,
+} from "@tournamentarc/shared";
 import Link from "next/link";
 import { SignInAgreement } from "@/components/site-footer";
 import { StartTime } from "@/components/schedule/start-time";
@@ -262,7 +267,7 @@ function TournamentRow({
           )}
           {t.title.name}
           <span aria-hidden> · </span>
-          {FORMAT_NAMES[t.format]}
+          {formatChainName(t.formatChain)}
           <span aria-hidden> · </span>
           {t.participantCount} {t.participantCount === 1 ? "Participant" : "Participants"}
         </span>

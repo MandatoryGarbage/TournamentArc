@@ -6,6 +6,8 @@ import {
   bracketFormatOf,
   DESCRIPTION_MAX_LENGTH,
   FORMAT_NAMES,
+  formatChainName,
+  type TournamentFormat,
   keepsStages,
   ROUND_NAME_MAX_LENGTH,
   SLUG_MAX_LENGTH,
@@ -32,10 +34,9 @@ const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
 
 type SaveSettings = (input: SaveSettingsInput) => Promise<ActionResult<{ slug: string }>>;
-type Settings = Pick<
-  SetupPage,
-  "name" | "slug" | "format" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"
-> & {
+type Settings = Pick<SetupPage, "name" | "slug" | "grandFinalsReset" | "nameRoundsFrom" | "roundNames"> & {
+  /** The preset, or `null` for a custom sequence of Stages, which isn't a choice (stage-sequences spec §4.2). */
+  format: TournamentFormat | null;
   titleId: string;
   /** `""` when there is none. */
   description: string;
@@ -46,7 +47,7 @@ function savedSettings(setup: SetupPage): Settings {
   return {
     name: setup.name,
     slug: setup.slug,
-    format: setup.format,
+    format: setup.preset,
     grandFinalsReset: setup.grandFinalsReset,
     nameRoundsFrom: setup.nameRoundsFrom,
     roundNames: setup.roundNames,
@@ -74,10 +75,15 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   const zone = useScheduleZone(draft.schedule);
   // Changing the Format rebuilds the Stages unless only the Bracket's Format changes. Stages the Admin has
   // set up themselves are only replaced once they say so (round-robin spec §3.1).
-  const rebuilds = draft.format !== saved.format && !keepsStages(saved.format, draft.format);
+  const picked = draft.format !== null && draft.format !== saved.format ? draft.format : null;
+  const rebuilds = picked !== null && (saved.format === null || !keepsStages(saved.format, picked));
   const needsConfirm = editable && rebuilds && stagesEdited(setup);
   const [confirmedRebuild, setConfirmedRebuild] = useState(false);
-  const bracket = bracketFormatOf(draft.format);
+  const bracket = picked ? bracketFormatOf(picked) : setup.bracketFormat;
+  // Grand Finals only follow a Double Elimination last Stage, so the Reset only shows then (spec §2.1).
+  const lastIsDoubleElimination = picked
+    ? bracketFormatOf(picked) === "DOUBLE_ELIMINATION"
+    : setup.stages.at(-1)?.format === "DOUBLE_ELIMINATION";
 
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: ({ slug }) => {
@@ -89,7 +95,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
     ...(editable && draft.name !== saved.name && { name: draft.name }),
     ...(slugEditable && draft.slug !== saved.slug && { slug: draft.slug }),
     ...(editable && draft.titleId !== saved.titleId && { titleId: draft.titleId }),
-    ...(editable && draft.format !== saved.format && { format: draft.format }),
+    ...(editable && picked !== null && { format: picked }),
     ...(editable &&
       draft.grandFinalsReset !== saved.grandFinalsReset && { grandFinalsReset: draft.grandFinalsReset }),
     ...(draft.description.trim() !== saved.description.trim() && { description: draft.description }),
@@ -191,13 +197,19 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           <select
             id="settings-format"
             className={selectClass}
-            value={draft.format}
+            value={draft.format ?? "custom"}
             disabled={!editable}
             onChange={(e) => {
               setConfirmedRebuild(false);
-              setDraft({ ...draft, format: e.target.value as Settings["format"] });
+              setDraft({ ...draft, format: e.target.value as TournamentFormat });
             }}
           >
+            {saved.format === null && (
+              // Not a choice of its own: it's what the Stages are now (spec §4.2).
+              <option value="custom" disabled>
+                Custom: {formatChainName(setup.formatChain)}
+              </option>
+            )}
             <option value="SINGLE_ELIMINATION">{FORMAT_NAMES.SINGLE_ELIMINATION}</option>
             <option value="DOUBLE_ELIMINATION">{FORMAT_NAMES.DOUBLE_ELIMINATION}</option>
             <option value="ROUND_ROBIN">{FORMAT_NAMES.ROUND_ROBIN}</option>
@@ -208,9 +220,14 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
               {FORMAT_NAMES.ROUND_ROBIN_DOUBLE_ELIMINATION}
             </option>
           </select>
-          {rebuilds && (
+          {picked === null && (
+            <p className="text-sm text-muted-foreground">
+              The Format follows the Stages: add or remove Stages to change it.
+            </p>
+          )}
+          {rebuilds && picked && (
             <p className="text-sm text-muted-foreground" role="note">
-              Saving this Format replaces the Stages with the ones {FORMAT_NAMES[draft.format]} starts with.
+              Saving this Format replaces the Stages with the ones {FORMAT_NAMES[picked]} starts with.
             </p>
           )}
           {needsConfirm && (
@@ -318,7 +335,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           </fieldset>
         )}
 
-        {bracket === "DOUBLE_ELIMINATION" && (
+        {lastIsDoubleElimination && (
           <div className="flex items-start gap-3 md:col-span-2">
             <input
               id="settings-reset"

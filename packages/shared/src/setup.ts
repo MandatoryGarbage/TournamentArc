@@ -71,6 +71,48 @@ export function formatOfStages(stages: readonly { format: StageFormat }[]): Tour
     : "ROUND_ROBIN_SINGLE_ELIMINATION";
 }
 
+/** The name of each Stage Format (docs/specs/stage-sequences.md §8). */
+export const STAGE_FORMAT_NAMES: Record<StageFormat, string> = {
+  ROUND_ROBIN: "Round robin",
+  SINGLE_ELIMINATION: "Single Elimination",
+  DOUBLE_ELIMINATION: "Double Elimination",
+};
+
+/**
+ * The Format chain (spec §2.1): each round robin Stage and each Bracket, in order. A run of consecutive
+ * elimination Stages with the same Format is one Bracket, so it counts once.
+ */
+export function formatChainOf(stages: readonly { format: StageFormat }[]): StageFormat[] {
+  const chain: StageFormat[] = [];
+  for (const stage of stages) {
+    if (stage.format !== "ROUND_ROBIN" && chain.at(-1) === stage.format) continue;
+    chain.push(stage.format);
+  }
+  return chain;
+}
+
+/** A Format chain as it is shown: "Round robin → Double Elimination". */
+export function formatChainName(chain: readonly StageFormat[]): string {
+  return chain.map((format) => STAGE_FORMAT_NAMES[format]).join(" → ");
+}
+
+/** The Format chain of each of the five presets (the Format a Tournament is created with). */
+export const PRESET_CHAINS: Record<TournamentFormat, StageFormat[]> = {
+  SINGLE_ELIMINATION: ["SINGLE_ELIMINATION"],
+  DOUBLE_ELIMINATION: ["DOUBLE_ELIMINATION"],
+  ROUND_ROBIN: ["ROUND_ROBIN"],
+  ROUND_ROBIN_SINGLE_ELIMINATION: ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
+  ROUND_ROBIN_DOUBLE_ELIMINATION: ["ROUND_ROBIN", "DOUBLE_ELIMINATION"],
+};
+
+/** The preset a Format chain is, or `null` when it is none of the five (shown as "Custom: …"). */
+export function presetOfChain(chain: readonly StageFormat[]): TournamentFormat | null {
+  const found = Object.entries(PRESET_CHAINS).find(
+    ([, preset]) => preset.length === chain.length && preset.every((format, i) => format === chain[i]),
+  );
+  return found ? (found[0] as TournamentFormat) : null;
+}
+
 /** The Tie-breakers Admins choose and order (Seed is implied last): the Stage's list as the database stores it. */
 export const tieBreaker = z.enum(["HEAD_TO_HEAD", "GAME_DIFFERENCE", "GAMES_WON"]);
 export type TieBreakerChoice = z.infer<typeof tieBreaker>;
@@ -246,6 +288,11 @@ export const firstToOverrideInput = z.object({
 
 export const stageDefinitionInput = z.object({
   name,
+  /**
+   * The Stage's Format (stage-sequences spec §4.1). Left out, it's the Format the Stage in that position has
+   * now (round robin for a first round robin Stage, otherwise the Bracket's).
+   */
+  format: stageFormat.optional(),
   /** `null` on the last Stage only. A round robin Stage's Cut is worked out, so it's ignored there. */
   cut: count.nullable(),
   poolCount: count,

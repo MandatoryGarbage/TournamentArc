@@ -110,6 +110,7 @@ describe("eventPage", () => {
         slug: published.tournament.slug,
         title: published.title.name,
         format: "DOUBLE_ELIMINATION",
+        formatChain: ["DOUBLE_ELIMINATION"],
         status: "DRAFT",
         participantCount: 0,
         schedule: null,

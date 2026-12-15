@@ -60,6 +60,7 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
+    formatChain: ["DOUBLE_ELIMINATION"],
     status: "STARTED",
     published: true,
     registrationOpen: false,

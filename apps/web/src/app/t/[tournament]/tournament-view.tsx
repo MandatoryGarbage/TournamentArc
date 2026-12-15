@@ -1,5 +1,5 @@
 import type { StageStatus, TournamentStatus } from "@tournamentarc/db";
-import { FORMAT_NAMES, hasRoundRobin } from "@tournamentarc/shared";
+import { formatChainName, hasRoundRobin } from "@tournamentarc/shared";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { EventLogo } from "@/components/event-images";
@@ -65,7 +65,7 @@ function Header({ page }: { page: TournamentPage }) {
       <p className="text-sm text-muted-foreground">
         <span>{page.title.name}</span>
         <span aria-hidden> · </span>
-        <span>{FORMAT_NAMES[page.format]}</span>
+        <span>{formatChainName(page.formatChain)}</span>
       </p>
       {/* Once it has started, the start time is no longer shown. */}
       {page.status === "DRAFT" && page.schedule && (

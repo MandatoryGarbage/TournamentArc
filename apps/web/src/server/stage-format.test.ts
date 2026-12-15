@@ -83,7 +83,7 @@ describe("a Stage's Format", () => {
     // The two disagree: only the Stage may be believed.
     await db.tournament.update({ where: { id: tournament.id }, data: { format: "DOUBLE_ELIMINATION" } });
 
-    expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).format).toBe(
+    expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).preset).toBe(
       "SINGLE_ELIMINATION",
     );
     expect((await tournamentPage(db, admin.id, { slug: tournament.slug })).format).toBe("SINGLE_ELIMINATION");

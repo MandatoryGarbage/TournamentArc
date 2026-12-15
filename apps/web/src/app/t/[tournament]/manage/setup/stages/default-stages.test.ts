@@ -16,8 +16,8 @@ const stage = (over: Partial<SetupPage["stages"][number]>): SetupPage["stages"][
   tieBreakers: ["HEAD_TO_HEAD", "GAME_DIFFERENCE", "GAMES_WON"],
   ...over,
 });
-const setup = (format: SetupPage["format"], stages: SetupPage["stages"]) => ({
-  format,
+const setup = (preset: SetupPage["preset"], stages: SetupPage["stages"]) => ({
+  preset,
   stages,
   title: { titleId: "t", name: "Tekken 8", defaultFirstTo: 3 },
 });
@@ -48,6 +48,10 @@ describe("stagesEdited", () => {
     expect(stagesEdited(setup("DOUBLE_ELIMINATION", [bracket({ cut: 8 }), bracket()]))).toBe(true);
     expect(stagesEdited(setup("DOUBLE_ELIMINATION", [bracket({ cut: 8 })]))).toBe(true);
     expect(stagesEdited(setup("DOUBLE_ELIMINATION", [bracket({ poolCount: 2 })]))).toBe(true);
+  });
+
+  it("is always true for a custom sequence, which matches no preset", () => {
+    expect(stagesEdited(setup(null, [stage({}), bracket()]))).toBe(true);
   });
 
   it("counts the Title's First To as the default", () => {

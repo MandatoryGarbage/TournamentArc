@@ -46,6 +46,10 @@ export function ReadinessChecklistView({ checklist }: { checklist: ReadinessChec
               ? "Stages valid"
               : plural(blocked.length, "Stage problem", "Stage problems")}
         </Item>
+        {checklist.notRunnable && (
+          // The reason is in the Stages section, which is where to change it: keep this panel short.
+          <Item level="blocked">Can&apos;t be started yet: see Stages</Item>
+        )}
         <Item level={warnings.length > 0 ? "warning" : "ok"}>
           {warnings.length > 0 ? plural(warnings.length, "warning", "warnings") : "No warnings"}
         </Item>
