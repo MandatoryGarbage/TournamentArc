@@ -1,7 +1,7 @@
 import type { PrismaClient } from "./generated/prisma/client";
 
 /**
- * The Titles every environment starts with: a broad list of fighting games. Site admins can add
+ * The Titles every environment starts with: mostly a broad list of fighting games. Site admins can add
  * others by typing a name while creating a Tournament; a game that should be there from the start
  * is added here and seeded.
  */
@@ -56,6 +56,7 @@ export const SEEDED_TITLES: readonly string[] = [
   "Fatal Fury: Wild Ambition",
   "Fate/Unlimited Codes",
   "Fighting EX Layer",
+  "FPS Chess",
   "Fraymakers",
   "Garou: Mark of the Wolves",
   "Granblue Fantasy Versus",
