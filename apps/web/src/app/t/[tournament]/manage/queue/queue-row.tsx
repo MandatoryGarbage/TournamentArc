@@ -58,7 +58,9 @@ export function QueueRow({
     onOpenChange?.(row.matchId, next);
   };
   /** A Score entered before the Match turned out to be reported, now offered as a correction. */
-  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number } | null>(null);
+  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number; preview?: boolean } | null>(
+    null,
+  );
   const base = { tournamentId, slug, matchId: row.matchId, version: row.version };
   const call = useOperation(callMatchAction);
   const uncall = useOperation(uncallMatchAction);
@@ -168,6 +170,15 @@ export function QueueRow({
               {row.stageName} · {row.poolLabel ?? `Pool ${row.poolNumber}`}
             </span>
             <span>{row.roundName}</span>
+            {/* Round robin: a Participant playing another Match. The Match can still be called or reported. */}
+            {row.busyParticipantIds.map((id) => (
+              <span key={id} data-busy={id} className="rounded-md bg-secondary px-1.5 text-foreground">
+                {row.participantA.participantId === id
+                  ? row.participantA.entryName
+                  : row.participantB.entryName}{" "}
+                is playing
+              </span>
+            ))}
             {row.provisional === "ready" && <span>Ready once the unsent reports are sent</span>}
             {queuedReport && offline?.snapshot && (
               <span
@@ -223,7 +234,7 @@ export function QueueRow({
         <div className="space-y-3 border-t p-3">
           {changed && (
             <>
-              <MatchChangedNotice match={changed} reported={reported} />
+              <MatchChangedNotice match={changed} reported={reported} correcting={correcting !== null} />
               <Button
                 type="button"
                 variant="outline"
@@ -238,8 +249,14 @@ export function QueueRow({
             names={names}
             firstTo={row.firstTo}
             saving={report.saving || correcting !== null}
+            keyboard
+            enterLabel={reported ? "review" : "report"}
             submitLabel={reported ? "Correct instead?" : offline?.wouldQueue ? "Queue report" : undefined}
-            onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
+            onSubmit={(score, via) =>
+              reported
+                ? setCorrecting({ ...score, preview: via.keyboard })
+                : void report.run({ ...base, ...score })
+            }
           />
           <SaveStatus
             state={queued && report.state.status === "saved" ? { status: "idle" } : report.state}

@@ -16,13 +16,16 @@ const setup: SetupPage = {
   description: null,
   eventSlug: null,
   schedule: null,
-  title: { titleId: "x", name: "Tekken 8" },
+  title: { titleId: "x", name: "Tekken 8", defaultFirstTo: 3 },
   titles: [],
-  format: "SINGLE_ELIMINATION",
+  formatChain: ["SINGLE_ELIMINATION"],
+  preset: "SINGLE_ELIMINATION",
+  bracketFormat: "SINGLE_ELIMINATION",
   grandFinalsReset: false,
   nameRoundsFrom: "TOP_8",
   roundNames: {},
   rounds: [],
+  brackets: [],
   status: "DRAFT",
   published: false,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
@@ -43,6 +46,9 @@ const setup: SetupPage = {
       poolCount: 2,
       defaultFirstTo: 2,
       firstToOverrides: [],
+      format: "SINGLE_ELIMINATION",
+      qualifiersPerPool: null,
+      tieBreakers: [],
     },
     {
       stageId: "s2",
@@ -53,6 +59,9 @@ const setup: SetupPage = {
       poolCount: 1,
       defaultFirstTo: 3,
       firstToOverrides: [],
+      format: "SINGLE_ELIMINATION",
+      qualifiersPerPool: null,
+      tieBreakers: [],
     },
   ],
   staff: [],
@@ -161,5 +170,55 @@ describe("SeedsSection", () => {
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save Seeds" })).toBeDisabled();
     expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("draggable", "false");
+  });
+});
+
+describe("SeedsSection in a round robin Tournament", () => {
+  const roundRobin = (poolCount: number, count = 7): SetupPage => ({
+    ...setup,
+    formatChain: poolCount === 1 ? ["ROUND_ROBIN"] : ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
+    preset: poolCount === 1 ? "ROUND_ROBIN" : "ROUND_ROBIN_SINGLE_ELIMINATION",
+    bracketFormat: poolCount === 1 ? null : "SINGLE_ELIMINATION",
+    participants: setup.participants.slice(0, count),
+    stages: [
+      {
+        ...setup.stages[0]!,
+        format: "ROUND_ROBIN",
+        cut: poolCount === 1 ? null : poolCount * 2,
+        poolCount,
+        qualifiersPerPool: poolCount === 1 ? null : 2,
+        tieBreakers: ["HEAD_TO_HEAD", "GAME_DIFFERENCE", "GAMES_WON"],
+      },
+    ],
+  });
+
+  it("shows the Pool the snake puts each Participant in, Pool 1 for everyone in a round robin-only one", () => {
+    renderWithTheme(<SeedsSection setup={roundRobin(1)} />);
+
+    expect(names.slice(0, 7).map(poolOf)).toEqual(Array(7).fill("Pool 1"));
+  });
+
+  it("snakes into several Pools, the larger ones first: 7 in 2 Pools is Seeds 1, 4, 5, 7 and 2, 3, 6", () => {
+    renderWithTheme(<SeedsSection setup={roundRobin(2)} />);
+
+    expect(["Ann", "Di", "Ed", "Gus"].map(poolOf)).toEqual(Array(4).fill("Pool 1"));
+    expect(["Bo", "Cy", "Flo"].map(poolOf)).toEqual(Array(3).fill("Pool 2"));
+  });
+
+  it("updates the Pool as Seeds change", async () => {
+    const { user } = renderWithTheme(<SeedsSection setup={roundRobin(2)} />);
+    expect(poolOf("Gus")).toBe("Pool 1");
+
+    // Seed 7 moves to Seed 2: Pool 2, as the Seed 2 slot is.
+    const input = screen.getByLabelText("Seed for Gus");
+    await user.clear(input);
+    await user.type(input, "2{Enter}");
+
+    expect(rows()).toEqual(["Ann", "Gus", "Bo", "Cy", "Di", "Ed", "Flo"]);
+    expect(poolOf("Gus")).toBe("Pool 2");
+    // Everyone below moved down a Seed, so the Pools of the others moved too.
+    expect(poolOf("Bo")).toBe("Pool 2");
+    expect(poolOf("Cy")).toBe("Pool 1");
+    expect(poolOf("Flo")).toBe("Pool 1");
   });
 });

@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { LiveIndicator } from "@/components/live/live-indicator";
+import { UnstartedQueue } from "@/components/unstarted/unstarted-queue";
 import type { QueueRowData } from "@/lib/offline/overlay";
+import type { NextStage } from "@tournamentarc/shared";
 import { QueueRow } from "./queue-row";
 
 export const POOL_FILTER_KEY = "tournamentarc:queue-pool:";
@@ -16,6 +18,8 @@ export interface MatchQueueProps {
   renderedAt: number;
   /** Wired to the Match panel by #59. Rows show the control disabled until then. */
   onOpenMatchPanel?: (matchId: string) => void;
+  /** The next Stage still in Draft: its Matches can be reported, which starts it. */
+  next?: NextStage | null;
 }
 
 /** Holds the choice for this page view when storage refuses it, so the filter still works. */
@@ -52,7 +56,14 @@ function subscribe(listener: () => void) {
 }
 
 /** The Match queue (ui-core spec §6.1): In Progress first, then Ready, with a remembered Pool filter. */
-export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPanel }: MatchQueueProps) {
+export function MatchQueue({
+  rows,
+  tournamentId,
+  slug,
+  renderedAt,
+  onOpenMatchPanel,
+  next = null,
+}: MatchQueueProps) {
   // The remembered filter lives in the browser, so the server render (and hydration) shows All Pools.
   const filter = useSyncExternalStore(
     subscribe,
@@ -89,9 +100,9 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
     setPrevious(rows);
     const was = new Set(previous.map((r) => r.matchId));
     const here = new Set(rows.map((r) => r.matchId));
-    const next = new Set([...fresh].filter((id) => here.has(id)));
-    for (const id of here) if (!was.has(id)) next.add(id);
-    setFresh(next);
+    const marked = new Set([...fresh].filter((id) => here.has(id)));
+    for (const id of here) if (!was.has(id)) marked.add(id);
+    setFresh(marked);
 
     // A row the Organizer has open stays when its Match leaves the queue (someone else reported
     // it), as last seen, until they correct the result or cancel (spec §6.7).
@@ -181,8 +192,11 @@ export function MatchQueue({ rows, tournamentId, slug, renderedAt, onOpenMatchPa
           </label>
         )}
       </div>
+      <UnstartedQueue tournamentId={tournamentId} stage={next} />
       {shown.length === 0 ? (
-        <p className="text-muted-foreground">No Matches are ready to play.</p>
+        !(next && !(next.status === "notReady" && next.waiting)) && (
+          <p className="text-muted-foreground">No Matches are ready to play.</p>
+        )
       ) : (
         <>
           {list(

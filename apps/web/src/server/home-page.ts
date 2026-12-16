@@ -17,8 +17,8 @@ export interface HomePageData {
 export async function homePageData(db: Db, userId: string | null, now?: Date): Promise<HomePageData> {
   const [tournaments, mine, entered] = await Promise.all([
     homeList(db, now),
-    userId === null ? Promise.resolve(null) : myTournaments(db, userId),
-    userId === null ? Promise.resolve(null) : enteredTournaments(db, userId),
+    userId === null ? Promise.resolve(null) : myTournaments(db, userId, now),
+    userId === null ? Promise.resolve(null) : enteredTournaments(db, userId, now),
   ]);
   return { tournaments, mine, entered };
 }

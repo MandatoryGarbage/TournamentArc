@@ -120,8 +120,36 @@ export function bracketView(
   const participant = (seed: number | null): BracketParticipant | null =>
     seed === null ? null : (bySeed.get(seed) ?? { seed, entryName: `Seed ${seed}` });
 
-  const matches = sectionMatches(layout, section);
-  const inSection = new Set(matches.map((m) => positionKey(m.position)));
+  const everyMatch = sectionMatches(layout, section);
+  const inSection = new Set(everyMatch.map((m) => positionKey(m.position)));
+  // A vacant Entry Seed plays as a Bye (round-robin spec §2.5): a Match against one isn't drawn, and
+  // the Participant who would have faced it is drawn where they move on to.
+  const vacant: ReadonlySet<number> = new Set(data.vacant ?? []);
+  const layoutAt = new Map(layout.matches.map((m) => [positionKey(m.position), m]));
+  /** The Seed a source gives from confirmed results, seeing through Matches against a vacant Entry Seed that haven't started. */
+  const resolve = (source: MatchSource): number | null => {
+    if (vacant.size === 0 || source.kind === "seed") return resolveSource(source, confirmed);
+    const known = resolveSource(source, confirmed);
+    const key = positionKey(source.of);
+    const from = layoutAt.get(key);
+    if (known !== null || states.has(key) || !from) return known;
+    const a = resolve(from.participantA);
+    const b = resolve(from.participantB);
+    const aVacant = a !== null && vacant.has(a);
+    const bVacant = b !== null && vacant.has(b);
+    if (!aVacant && !bVacant) return null;
+    if (source.kind === "winner") return aVacant ? (bVacant ? Math.max(a!, b!) : b) : a;
+    return aVacant ? (bVacant ? Math.min(a!, b!) : a) : b;
+  };
+  const involvesVacant = (m: TournamentMatch): boolean => {
+    if (vacant.size === 0) return false;
+    const state = states.get(positionKey(m.position));
+    const seeds = state
+      ? [state.participantA, state.participantB]
+      : [resolve(m.participantA), resolve(m.participantB)];
+    return seeds.some((seed) => seed !== null && vacant.has(seed));
+  };
+  const matches = everyMatch.filter((m) => !involvesVacant(m));
   const projectedMatches = new Map<string, ProjectedMatch>(
     (projection?.matches ?? []).map((m) => [positionKey(m.position), m]),
   );
@@ -149,8 +177,8 @@ export function bracketView(
     const state = states.get(positionKey(m.position)) ?? null;
     const projected = projectedMatches.get(positionKey(m.position)) ?? null;
     const entries: [EntryView, EntryView] = [
-      matchEntry(state, projected, m.participantA, "A", confirmed, participant, placeholder),
-      matchEntry(state, projected, m.participantB, "B", confirmed, participant, placeholder),
+      matchEntry(state, projected, m.participantA, "A", resolve, participant, placeholder),
+      matchEntry(state, projected, m.participantB, "B", resolve, participant, placeholder),
     ];
     return {
       kind: "match",
@@ -170,19 +198,29 @@ export function bracketView(
   const qualifierNode = (slot: QualifierSlot, column: number): NodeView => {
     let seed = resolveSource(slot.source, confirmed);
     let projected = false;
-    if (seed === null) {
+    if (seed === null && slot.destination) {
       const next = projectedMatches.get(positionKey(slot.destination.match));
       if (next) {
         seed = slot.destination.participant === "A" ? next.participantA : next.participantB;
         projected = true;
       }
+    } else if (seed === null && slot.source.kind !== "seed") {
+      // At a hand-over: whoever the projection has winning (or losing) the Match they leave from.
+      const from = projectedMatches.get(positionKey(slot.source.of));
+      if (from) {
+        const loser = from.winner === from.participantA ? from.participantB : from.participantA;
+        seed = slot.source.kind === "winner" ? from.winner : loser;
+        projected = true;
+      }
     }
     return {
       kind: "qualifier",
-      key: `qualifier:${positionKey(slot.destination.match)}:${slot.destination.participant}`,
+      key: slot.destination
+        ? `qualifier:${positionKey(slot.destination.match)}:${slot.destination.participant}`
+        : `qualifier:${slot.source.kind === "seed" ? `seed:${slot.source.seed}` : `${slot.source.kind}:${positionKey(slot.source.of)}`}`,
       column,
       row: 0,
-      label: `→ ${stageName(slot.nextStage)}${doubleElimination ? ` (${sideName(slot.side)})` : ""}`,
+      label: `→ ${slot.destination ? stageName(slot.nextStage) : `Top ${data.handOverCut ?? ""}`.trim()}${doubleElimination ? ` (${sideName(slot.side)})` : ""}`,
       entry: {
         participant: participant(seed),
         placeholder: null,
@@ -296,16 +334,12 @@ function matchEntry(
   projection: ProjectedMatch | null,
   source: MatchSource,
   which: "A" | "B",
-  states: MatchStates,
+  resolve: (source: MatchSource) => number | null,
   participant: (seed: number | null) => BracketParticipant | null,
   placeholder: (source: MatchSource) => string | null,
 ): EntryView {
   // A Match that exists is the truth. One that doesn't yet is filled from its sources.
-  let seed = state
-    ? which === "A"
-      ? state.participantA
-      : state.participantB
-    : resolveSource(source, states);
+  let seed = state ? (which === "A" ? state.participantA : state.participantB) : resolve(source);
   // A projection fills only what isn't known yet.
   let projected = false;
   if (projection && seed === null) {

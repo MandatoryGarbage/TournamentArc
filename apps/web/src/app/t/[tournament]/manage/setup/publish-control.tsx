@@ -17,8 +17,7 @@ export interface SetPublishedInput {
 /**
  * The Publish toggle (spec §5.3). An Admin can Unpublish from any state. In Draft it just happens;
  * once the Tournament has Started or Completed, a warning dialog says what it does first: it's hidden
- * from the public, and for one in progress Match results are paused until it's Published again.
- * (The "results paused" notice for an Unpublished one in progress is on every manage screen: see the layout.)
+ * from the public and registration closes (it only hides: results keep going through).
  *
  * In an Unpublished Event there's no Publish button: the Tournament is Published with its Event
  * (events spec §2.3), so this says so instead.
@@ -80,11 +79,6 @@ export function PublishControl({
             <>
               <p>
                 It disappears from the public pages, the homepage and its Event page, and registration closes.
-              </p>
-              <p>
-                Results are paused until you Publish it again: nobody can report or correct a Match, including
-                queued reports from offline devices, which are held and sent after you republish. Staff can
-                still view everything and edit seating and Participants.
               </p>
               <p>Publishing it again restores everything as it was.</p>
             </>

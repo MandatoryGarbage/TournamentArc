@@ -1,3 +1,4 @@
+import { legacyPage, type LegacyStage } from "@/test/legacy-page";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { bracketData, layoutFor } from "@/components/bracket/fixtures";
@@ -21,7 +22,7 @@ function pool(stage: number, number: number, extra: Partial<PagePool> = {}): Pag
   };
 }
 
-function stage(number: number, name: string, pools: PagePool[]): PageStage {
+function stage(number: number, name: string, pools: PagePool[]): LegacyStage {
   return {
     stageId: `stage-${number}`,
     name,
@@ -46,7 +47,7 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     ]),
     stage(2, "Top 4", [pool(2, 1)]),
   ];
-  const page: TournamentPage = {
+  const page: TournamentPage = legacyPage({
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
@@ -60,6 +61,7 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
+    formatChain: ["DOUBLE_ELIMINATION"],
     status: "STARTED",
     published: true,
     registrationOpen: false,
@@ -79,8 +81,8 @@ function build(): { page: TournamentPage; stages: PageStage[] } {
     bracket: bracketData(layout, { stageNames: ["Pools", "Top 4"] }),
     projected: false,
     blocked: [],
-  };
-  return { page, stages };
+  });
+  return { page, stages: page.stages };
 }
 
 const read = (stageIndex: number, poolIndex?: number): StagePage => {

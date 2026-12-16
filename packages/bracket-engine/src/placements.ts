@@ -27,6 +27,10 @@ export interface ParticipantPlacement {
  * Losers Bracket Rounds, Grand Finals and Grand Finals Reset; the loser of whichever of those last
  * two decides the Tournament is 2nd.
  *
+ * A Bracket that hands over at a Cut (its last Stage has Qualifiers, see `TournamentInput.continues`)
+ * lists only the Participants knocked out in it, each below the Qualifiers: 1 + the Cut + the number
+ * knocked out in later Rounds. Nobody in it is 1st.
+ *
  * Listed by Placement, then Seed, with Participants who get no Placement last.
  */
 export function tournamentPlacements(
@@ -36,7 +40,16 @@ export function tournamentPlacements(
   const { bracket } = t.layout;
   const singleElimination = bracket.format === "singleElimination";
   const knockoutSide = singleElimination ? "winners" : "losers";
-  const knockoutRounds = singleElimination ? bracket.rounds : bracket.losersRounds;
+  const cut = t.layout.stages[t.layout.stages.length - 1]!.qualifiers;
+  // Where the Bracket hands over, only the Rounds up to the Cut are played.
+  const knockoutRounds = cut
+    ? Math.max(
+        0,
+        ...t.layout.matches.filter((m) => m.position.side === knockoutSide).map((m) => m.position.round),
+      )
+    : singleElimination
+      ? bracket.rounds
+      : bracket.losersRounds;
 
   // How many are knocked out in each Round: one per Match that exists in it.
   const knockedOut = Array.from({ length: knockoutRounds + 1 }, () => 0);
@@ -45,7 +58,7 @@ export function tournamentPlacements(
   }
   // 1 + the winner + 2nd (Single Elimination's final is its last Round) + everyone knocked out later.
   const roundPlacement: number[] = [];
-  let above = singleElimination ? 1 : 2;
+  let above = cut ? cut.winners + cut.losers : singleElimination ? 1 : 2;
   for (let round = knockoutRounds; round >= 1; round--) {
     roundPlacement[round] = 1 + above;
     above += knockedOut[round]!;
@@ -77,7 +90,7 @@ export function tournamentPlacements(
     if (side === knockoutSide) {
       knockOut(m, roundPlacement[round]!);
       // Single Elimination's last Round decides the Tournament.
-      if (singleElimination && round === knockoutRounds) crown(m);
+      if (singleElimination && !cut && round === knockoutRounds) crown(m);
     } else if (side === "grandFinals") {
       // Grand Finals only decides the Tournament unless Grand Finals Reset is called for.
       const resetCalledFor = round === 1 && t.reset && m.result!.winner === m.participantB;

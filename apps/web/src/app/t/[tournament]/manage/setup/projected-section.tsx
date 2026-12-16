@@ -16,6 +16,8 @@ export async function ProjectedSection({ setup }: SetupSectionProps) {
       id="projected"
       title="Projected Bracket"
       description="The Bracket as it would be laid out now. It may change."
+      // Grows rightwards, beside the sidebar, as far as a big Bracket needs (issue #260).
+      className="lg:w-max lg:max-w-[calc(100vw_-_max(0px,50vw_-_32rem)_-_16.5rem)] lg:min-w-full"
     >
       <ProjectedBracketView
         preview={preview}

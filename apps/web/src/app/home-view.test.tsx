@@ -18,6 +18,7 @@ const item = (n: number, extra: Partial<TournamentListItem> = {}): TournamentLis
   slug: `weekly-${n}`,
   title: { titleId: "title-1", name: "Street Fighter 6" },
   format: "DOUBLE_ELIMINATION",
+  formatChain: ["DOUBLE_ELIMINATION"],
   status: "STARTED",
   participantCount: 12,
   progress: null,
@@ -87,6 +88,25 @@ describe("HomeView", () => {
     expect(link).toHaveTextContent("Double Elimination");
     expect(link).toHaveTextContent("Started");
     expect(link).toHaveTextContent("12 Participants");
+  });
+
+  it("shows a Tournament's Format chain", () => {
+    renderWithTheme(
+      <HomeView
+        tournaments={[
+          entry(1, { formatChain: ["ROUND_ROBIN", "ROUND_ROBIN", "DOUBLE_ELIMINATION"] }),
+          entry(2, { formatChain: ["SINGLE_ELIMINATION", "ROUND_ROBIN"] }),
+        ]}
+        mine={null}
+        entered={null}
+      />,
+    );
+    expect(screen.getByRole("link", { name: /Weekly 1/ })).toHaveTextContent(
+      "Round robin → Round robin → Double Elimination",
+    );
+    expect(screen.getByRole("link", { name: /Weekly 2/ })).toHaveTextContent(
+      "Single Elimination → Round robin",
+    );
   });
 
   it("says the beta is invite only while sign-up is closed", () => {

@@ -251,7 +251,9 @@ function MatchDetails({
 }) {
   const [dqTarget, setDqTarget] = useState<MatchPanelParticipant | null>(null);
   /** A Score entered before the Match turned out to be reported, now offered as a correction. */
-  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number } | null>(null);
+  const [correcting, setCorrecting] = useState<{ scoreA: number; scoreB: number; preview?: boolean } | null>(
+    null,
+  );
   /** The Organizer's own save is being confirmed and reloaded: it changes the Match too, so it's no news. */
   const [own, setOwn] = useState(false);
   const onSaved = () => {
@@ -379,7 +381,7 @@ function MatchDetails({
     <>
       <PanelHeader>
         <PanelTitle
-          className="flex flex-wrap items-center gap-2 pr-8"
+          className="flex flex-wrap items-center gap-2 pr-8 wrap-anywhere"
           data-provisional={provisional ? "reported" : undefined}
         >
           {a?.entryName ?? "TBD"} vs {b?.entryName ?? "TBD"}
@@ -393,7 +395,7 @@ function MatchDetails({
       <PanelBody>
         {changed && (
           <div className="space-y-3">
-            <MatchChangedNotice match={changed} reported={reported} />
+            <MatchChangedNotice match={changed} reported={reported} correcting={correcting !== null} />
             <PanelActions>
               <Button type="button" variant="outline" className="h-12" onClick={() => void reload()}>
                 {reported ? "Cancel" : "Dismiss"}
@@ -412,7 +414,7 @@ function MatchDetails({
             This result is queued on this device until you&apos;re back online.
           </p>
         )}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm wrap-anywhere">
           <dt className="text-muted-foreground">Status</dt>
           {provisionalReady ? (
             <dd data-provisional="ready" className="provisional-surface w-fit rounded-md border px-1.5">
@@ -460,8 +462,14 @@ function MatchDetails({
               names={[both[0].entryName, both[1].entryName]}
               firstTo={match.firstTo}
               saving={busy || correcting !== null}
+              keyboard
+              enterLabel={reported ? "review" : "report"}
               submitLabel={reported ? "Correct instead?" : offline?.wouldQueue ? "Queue report" : undefined}
-              onSubmit={(score) => (reported ? setCorrecting(score) : void report.run({ ...base, ...score }))}
+              onSubmit={(score, via) =>
+                reported
+                  ? setCorrecting({ ...score, preview: via.keyboard })
+                  : void report.run({ ...base, ...score })
+              }
             />
             <SaveStatus
               state={queued.report && report.state.status === "saved" ? { status: "idle" } : report.state}

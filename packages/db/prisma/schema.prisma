@@ -19,9 +19,20 @@ datasource db {
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
+/// A Stage's Format (docs/specs/round-robin.md §2.1). `Tournament.format` is the old home of it, kept in
+/// step with the Stages until the contract migration drops it; all reads go to the Stage.
 enum Format {
   SINGLE_ELIMINATION
   DOUBLE_ELIMINATION
+  ROUND_ROBIN
+}
+
+/// A round robin Stage's Tie-breakers (round-robin spec §2.4), applied in the order stored on
+/// `Stage.tieBreakers`. Seed is always last and always applies, so it isn't a value here.
+enum TieBreaker {
+  HEAD_TO_HEAD
+  GAME_DIFFERENCE
+  GAMES_WON
 }
 
 /// The Tournament's "Name Rounds from" setting (CONTEXT.md, Round): a Round is named ("Winners Semis",
@@ -57,11 +68,14 @@ enum EventStaffRole {
   EVENT_ORGANIZER
 }
 
-/// Which part of the Bracket a Match or Round is in. Single Elimination only uses WINNERS.
+/// Which part of the Bracket a Match or Round is in. Single Elimination only uses WINNERS. ROUND_ROBIN
+/// marks a round robin Pool Match, which isn't part of the Bracket at all (ADR-0007): it has its own
+/// identity, see Match.
 enum BracketSide {
   WINNERS
   LOSERS
   GRAND_FINALS
+  ROUND_ROBIN
 }
 
 enum MatchStatus {
@@ -229,19 +243,24 @@ model Tournament {
   /// Tournament. Null inside an Event, which has the zone (`Event.timeZone`), and when there's no `startsAt`.
   timeZone         String?
   titleId          String
+  /// Legacy: the Format now lives on each Stage (`Stage.format`) and every read uses that. Still written,
+  /// in step with the Stages' Format, until the contract migration drops it (round-robin spec §8).
   format           Format
   /// Only applies to Double Elimination.
   grandFinalsReset Boolean          @default(true)
   /// Display only, so unlike the other settings it can be changed at any time.
   nameRoundsFrom   NameRoundsFrom   @default(TOP_8)
   /// Custom Round names as { format, size, names }, see activeRoundNames. Null when there are none.
+  /// Superseded by `Stage.roundNames` (docs/specs/stage-sequences.md §9): nothing reads it any more. Still
+  /// written, for the first Bracket, until the contract migration drops it, so the release before this one
+  /// keeps showing the names.
   roundNames       Json?
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
   /// Published: anyone can see it. Unpublished: only its staff can (ui-core spec §5.3). A new
   /// Tournament starts Unpublished. Starting Stage 1 publishes it, and an Admin can Unpublish it
-  /// from any state; a Started one that's Unpublished has its results paused. In an Unpublished
+  /// from any state, and it only hides: results keep going through. In an Unpublished
   /// Event it's Published with the Event, not on its own (docs/specs/events.md §2.3).
   published        Boolean          @default(false)
   /// Whether this Tournament has check-in at all (docs/specs/registration.md §6.1). Off by default.
@@ -495,31 +514,52 @@ model Participant {
 
 /// One phase of a Tournament, ending at a Cut (except the last Stage, which plays to Grand Finals).
 model Stage {
-  id             String      @id @default(cuid())
-  tournamentId   String
+  id                String       @id @default(cuid())
+  tournamentId      String
   /// 1, 2, 3… in play order.
-  position       Int
+  position          Int
   /// Named by the Admin, for example "Pools" or "Top 32".
-  name           String
+  name              String
   /// Its URL under the Tournament's, `/t/{tournament}/{slug}` (ui-core spec §4). Made from the name
   /// when the Stages are defined, unique within the Tournament. Fixed once the Tournament starts,
   /// because the Stages can only be redefined in Draft.
-  slug           String
+  slug              String
   /// How many Participants this Stage sends on. Null only on the last Stage.
-  cut            Int?
-  /// A power of two. The last Stage always has 1.
-  poolCount      Int
-  defaultFirstTo Int
-  status         StageStatus @default(DRAFT)
-  startedAt      DateTime?
-  startedById    String?
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  cut               Int?
+  /// The Stage's Format. ROUND_ROBIN is only ever Stage 1 (round-robin spec §2.1, checked by the
+  /// engine). Written alongside `Tournament.format` until the contract migration drops that. A trigger
+  /// (`Stage_default_format`) fills it from the Tournament when a Stage is inserted without one, for the
+  /// release before this one; the contract migration drops it too.
+  format            Format
+  /// Round robin only (null otherwise, and null on a round robin-only Stage, which sends nobody on):
+  /// how many of each Pool's top Finishes qualify. When set, `cut` is Pools × this (CHECK constraint
+  /// `Stage_round_robin_cut`).
+  qualifiersPerPool Int?
+  /// Round robin only (empty otherwise): the Tie-breakers in the order they apply, each at most once.
+  /// A Postgres enum array: the list is short, ordered, and only ever read and written whole. A new
+  /// round robin Stage starts with DEFAULT_TIE_BREAKERS (packages/db/src/tie-breakers.ts).
+  tieBreakers       TieBreaker[] @default([])
+  /// A power of two for elimination Stages (CHECK constraint), any number for round robin. The last
+  /// Stage always has 1.
+  poolCount         Int
+  defaultFirstTo    Int
+  /// Elimination Stages that start a Bracket only (null on every other Stage, round robin included): the
+  /// custom Round names Admins gave that Bracket's Rounds, as { format, size, names } (see
+  /// activeRoundNames, docs/specs/stage-sequences.md §9). Keyed by Bracket (this Stage), side and Round:
+  /// the names key is "side:round".
+  roundNames        Json?
+  status            StageStatus  @default(DRAFT)
+  startedAt         DateTime?
+  startedById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   tournament       Tournament        @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   startedBy        User?             @relation("StageStartedBy", fields: [startedById], references: [id], onDelete: SetNull)
   firstToOverrides FirstToOverride[]
   pools            Pool[]
+  /// The Matches of the Bracket this Stage starts (`Match.bracketId`).
+  bracketMatches   Match[]           @relation("MatchBracket")
 
   @@unique([tournamentId, position])
   @@unique([tournamentId, slug])
@@ -557,14 +597,32 @@ model Pool {
 // ─── Matches ──────────────────────────────────────────────────────────────────
 
 /// One contest between two Participants inside a Pool. Never created against a Bye.
-/// Identity within the Tournament is its position in the Bracket: (side, round, position).
-/// The Grand Finals Reset is its own Match on the GRAND_FINALS side.
+/// Identity depends on `side`. A Bracket Match (WINNERS, LOSERS, GRAND_FINALS) is identified by its
+/// Bracket and its position in it: (bracketId, side, round, position), where the Bracket is the Stage that
+/// starts it (docs/specs/stage-sequences.md §9), so two Brackets of one Tournament can't clash. The Grand
+/// Finals Reset is its own Match on the GRAND_FINALS side. A round robin Match (side ROUND_ROBIN) has no
+/// Bracket and is identified within its Pool by (round, position): Rounds and positions repeat from one
+/// Pool to the next.
+///
+/// The Bracket rule is a plain unique index (`bracketId` is null on a round robin Match, and nulls never
+/// clash). The round robin rule is a partial unique index written by hand in the migration
+/// `20261214000200_round_robin_data_model`: (poolId, round, position) repeats across Bracket sides, so it
+/// can't cover them. Prisma ignores an index's WHERE clause, so the second `@@unique` below stands for it,
+/// with the same name and columns: `Match_round_robin_position_key`, WHERE side = 'ROUND_ROBIN'.
+/// `bracketId` is null exactly when `side` is ROUND_ROBIN (CHECK constraint `Match_bracket_by_side`). It's
+/// nullable and filled by a trigger when a Bracket Match is inserted without one, for the release before
+/// this one (migration `20261215000000_bracket_in_match_identity`); the contract migration drops the trigger.
+/// Nothing in the database ties `side` or the Bracket to the Stage's Format (that's a join): the
+/// operations that create Matches do.
 model Match {
   id             String      @id @default(cuid())
   /// Denormalised from Pool → Stage so position can be unique within the Tournament. Must equal the
   /// Pool's Tournament, and Participants must be from it too: the operations that create Matches ensure it.
   tournamentId   String
   poolId         String
+  /// The Stage that starts the Bracket this Match is in. Null on a round robin Match. Must be a Stage of
+  /// `tournamentId`, and an elimination one: the operations that create Matches ensure it.
+  bracketId      String?
   side           BracketSide
   round          Int
   position       Int
@@ -594,13 +652,16 @@ model Match {
 
   tournament    Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   pool          Pool         @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  bracket       Stage?       @relation("MatchBracket", fields: [bracketId], references: [id], onDelete: Cascade)
   participantA  Participant? @relation("MatchParticipantA", fields: [participantAId], references: [id], onDelete: NoAction)
   participantB  Participant? @relation("MatchParticipantB", fields: [participantBId], references: [id], onDelete: NoAction)
   winner        Participant? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: NoAction)
   dqParticipant Participant? @relation("MatchDqParticipant", fields: [dqParticipantId], references: [id], onDelete: NoAction)
   reportedBy    User?        @relation("MatchReportedBy", fields: [reportedById], references: [id], onDelete: SetNull)
 
-  @@unique([tournamentId, side, round, position])
+  @@unique([bracketId, side, round, position])
+  @@unique([poolId, round, position], map: "Match_round_robin_position_key")
+  @@index([tournamentId])
   @@index([poolId, status])
   @@index([participantAId])
   @@index([participantBId])

@@ -70,7 +70,6 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
             slug={event.slug}
             published={event.published}
             tournamentCount={tournaments.tournaments.length}
-            inProgressCount={inProgress}
             action={setEventPublishedAction}
           />
           <Badge variant="outline">

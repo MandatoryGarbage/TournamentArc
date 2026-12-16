@@ -1,22 +1,30 @@
 import {
+  isVacantMatch,
   reportResult,
+  reportRoundRobinResult,
+  roundRobinProgress,
   tournamentProgress,
+  withVacantMatches,
   type MatchSource,
-  type ProgressionProblemCode,
   type MatchState,
   type ReportedResult,
+  type RoundRobinMatchState,
   type TournamentMatch,
 } from "@tournamentarc/bracket-engine";
 import type { LiveMatch } from "@tournamentarc/shared";
 import {
-  matchPosition,
   newMatch,
   positionKey,
+  queuedPosition,
+  sameBracket,
+  roundRobinStateKey,
   sameState,
   seedIndex,
   toMatchState,
   toReportedResult,
+  toRoundRobinState,
   withState,
+  type SeedIndex,
 } from "./engine-state";
 import type { LocalRejectionReason } from "@/lib/operations/result";
 import type { BracketSnapshot, QueuedReport } from "./types";
@@ -26,6 +34,11 @@ import type { BracketSnapshot, QueuedReport } from "./types";
 // Provisional. It never starts a Stage and never computes Qualifier slots or Placements: later
 // Stages' Matches don't exist in the snapshot, so the engine has nothing to fill in there, and the
 // chain ends at the Stage boundary by itself.
+//
+// A round robin Stage runs through the engine's round robin reporting instead (round-robin spec §4.6):
+// every Match is Ready from the start, so reports never depend on each other, and a report only
+// completes its own Match. Standings, Finishes and Placements aren't drawn from the projection: they
+// come from confirmed results only.
 
 /** §6.7's notice, the reason when a Queued report no longer fits. */
 export const CHANGED_SINCE_QUEUED = "This Match changed since you queued the report.";
@@ -35,16 +48,8 @@ export const BLOCKED_BY_CONFLICT = "Waiting for an earlier report that has a con
 const HELD: ReadonlySet<QueuedReport["status"]> = new Set(["conflict", "blocked", "notAllowed"]);
 
 /** The engine's rejection codes, in the terms a refused report is shown in. */
-const engineReasons: Record<ProgressionProblemCode, LocalRejectionReason> = {
-  invalidScore: "invalidScore",
-  notInMatch: "notInMatch",
-  // The rest all mean the Match can't take a result on this projection.
-  unknownStage: "notReady",
-  stageStarted: "notReady",
-  previousStageNotComplete: "notReady",
-  unknownMatch: "notReady",
-  matchNotReady: "notReady",
-};
+const engineReason = (code: string): LocalRejectionReason =>
+  code === "invalidScore" ? "invalidScore" : code === "notInMatch" ? "notInMatch" : "notReady"; // The rest all mean the Match can't take a result on this projection.
 
 interface Refusal {
   reason: LocalRejectionReason;
@@ -82,8 +87,9 @@ export interface QueueProjection {
   stageBoundaryReached: boolean;
 }
 
-/** Every Match of the Bracket by position, Grand Finals Reset included. */
+/** Every Match of the Bracket by position, Grand Finals Reset included. Empty for a round robin Stage. */
 function layoutMatches(snapshot: BracketSnapshot): Map<string, TournamentMatch> {
+  if (!snapshot.running) return new Map();
   const { layout } = snapshot.running;
   const all = new Map(layout.matches.map((m) => [positionKey(m.position), m]));
   if (layout.grandFinalsReset)
@@ -92,19 +98,32 @@ function layoutMatches(snapshot: BracketSnapshot): Map<string, TournamentMatch> 
 }
 
 /**
+ * The Bracket's Match states as the engine needs them: every stored Match and, with a vacant Bracket
+ * Seed, the Matches against it that no row holds, rebuilt as the server does on load.
+ */
+function bracketStates(snapshot: BracketSnapshot, index: SeedIndex): MatchState[] {
+  // Pools before the Bracket: a live update can add a Pool Match (a correction after the Bracket started), which isn't in it.
+  const stored = snapshot.matches.filter((m) => m.side !== "ROUND_ROBIN").map((m) => toMatchState(m, index));
+  const started = new Set(snapshot.stages.filter((s) => s.status !== "DRAFT").map((s) => s.number));
+  return withVacantMatches(snapshot.running!, stored, started, new Set(snapshot.vacant));
+}
+
+/**
  * Which Queued reports each report waits on. A report depends on another when its Match gets a
  * Participant (as winner or loser) from the other's Match, directly or through a Match nobody
  * reported (a DQ from the Tournament can complete one). This follows the layout rather than
  * diffing projections, so it's the same for a report the projection holds back: a Conflict still
  * has dependents, whatever the snapshot says about its Match now. A Match nobody reported that the
- * snapshot has Completed ends the chain: its result is the server's.
+ * snapshot has Completed ends the chain: its result is the server's. A Match against a vacant
+ * Entry Seed that's still waiting passes the chain through.
  */
 export function reportDependencies(
   snapshot: BracketSnapshot,
   queue: readonly QueuedReport[],
 ): Map<string, string[]> {
   const layout = layoutMatches(snapshot);
-  const rows = new Map(snapshot.matches.map((m) => [positionKey(matchPosition(m)), m]));
+  const states = snapshot.running ? bracketStates(snapshot, seedIndex(snapshot.seeds)) : [];
+  const statusAt = new Map(states.map((s) => [positionKey(s.position), s.status]));
   const active = queue.filter((r) => r.status !== "sent").sort(bySeq);
   const reportsAt = new Map<string, QueuedReport[]>();
   for (const r of active) {
@@ -114,6 +133,11 @@ export function reportDependencies(
 
   const result = new Map<string, string[]>();
   for (const r of active) {
+    // Round robin Matches are all Ready from the start: nothing waits on another report.
+    if (!snapshot.running) {
+      result.set(r.id, []);
+      continue;
+    }
     const found = new Set<string>();
     const seen = new Set<string>();
     const visit = (m: TournamentMatch) => {
@@ -122,10 +146,10 @@ export function reportDependencies(
         const k = positionKey(source.of);
         if (seen.has(k)) continue;
         seen.add(k);
-        const row = rows.get(k);
+        const status = statusAt.get(k);
         const reports = reportsAt.get(k);
         if (reports) reports.forEach((q) => q.seq < r.seq && found.add(q.id));
-        else if (row && row.status !== "COMPLETED") {
+        else if (status && status !== "completed") {
           const upstream = layout.get(k);
           if (upstream) visit(upstream);
         }
@@ -160,7 +184,7 @@ export function dependentsOf(
   return dependents;
 }
 
-const resultAgrees = (m: MatchState, reported: ReportedResult): boolean =>
+const resultAgrees = (m: Pick<MatchState, "result">, reported: ReportedResult): boolean =>
   m.result !== null &&
   (reported.outcome === "played"
     ? m.result.outcome === "played" &&
@@ -168,14 +192,129 @@ const resultAgrees = (m: MatchState, reported: ReportedResult): boolean =>
       m.result.scoreB === reported.scoreB
     : m.result.outcome === "dq" && m.result.dq === reported.dq);
 
+/** A Match state the projection runs on: a Bracket Match's or a round robin Match's. */
+type AnyState = MatchState | RoundRobinMatchState;
+
+/** What differs between projecting a Bracket and projecting a round robin Pool. */
+interface Model {
+  base: AnyState[];
+  /** A state's key, the same as `positionKey` gives the stored row. */
+  keyOf(state: AnyState): string;
+  /** Applies a report the projection holds to `states`: the new states, or why it was refused. */
+  report(states: AnyState[], r: QueuedReport, reported: ReportedResult): AnyState[] | Refusal;
+  /** A Match the engine created that the snapshot has no row for. */
+  create(state: AnyState): LiveMatch;
+  /** Each Pool's completion before and after, by Pool id. */
+  pools(before: AnyState[], after: AnyState[]): Map<string, PoolProgress>;
+  /** Every Pool of a started Stage is complete while a later Stage is still Draft. */
+  stageBoundaryReached(states: AnyState[]): boolean;
+}
+
+function bracketModel(snapshot: BracketSnapshot, index: SeedIndex): Model {
+  const running = snapshot.running!;
+  const layout = layoutMatches(snapshot);
+  return {
+    base: bracketStates(snapshot, index),
+    keyOf: (state) => positionKey((state as MatchState).position),
+    report(states, r, reported) {
+      const progression = reportResult(
+        running,
+        states as MatchState[],
+        (
+          states.find(
+            (s) => positionKey((s as MatchState).position) === positionKey(r.position),
+          ) as MatchState
+        ).position,
+        reported,
+      );
+      if (progression.status === "rejected") {
+        return { reason: engineReason(progression.code), message: progression.message };
+      }
+      return progression.matches;
+    },
+    create: (state) =>
+      newMatch(
+        state as MatchState,
+        poolIdOf(snapshot, layout.get(positionKey((state as MatchState).position))),
+        index,
+      ),
+    pools(before, after) {
+      const was = tournamentProgress(running, before as MatchState[]);
+      const now = tournamentProgress(running, after as MatchState[]);
+      const out = new Map<string, PoolProgress>();
+      now.stages.forEach((stage) => {
+        const poolIds = snapshot.stages.find((s) => s.number === stage.stage)?.poolIds ?? [];
+        stage.pools.forEach(({ pool, complete }) => {
+          const id = poolIds[pool - 1];
+          if (!id) return;
+          const already = was.stages[stage.stage - 1]!.pools[pool - 1]!.complete;
+          out.set(id, { complete, provisional: complete && !already });
+        });
+      });
+      return out;
+    },
+    stageBoundaryReached(states) {
+      const progress = tournamentProgress(running, states as MatchState[]);
+      return progress.stages.some(
+        (s, i) => s.status === "completed" && progress.stages[i + 1]?.status === "draft",
+      );
+    },
+  };
+}
+
+function roundRobinModel(snapshot: BracketSnapshot, index: SeedIndex): Model {
+  const { stage } = snapshot.roundRobin!;
+  const poolIds = snapshot.stages[0]!.poolIds;
+  const poolNumber = new Map(poolIds.map((id, i) => [id, i + 1]));
+  return {
+    base: snapshot.matches
+      .filter((m) => m.side === "ROUND_ROBIN")
+      .map((m) => toRoundRobinState(m, poolNumber.get(m.poolId)!, index)),
+    keyOf: (state) => roundRobinStateKey(poolIds, state as RoundRobinMatchState),
+    report(states, r, reported) {
+      const at = states.find(
+        (s) => roundRobinStateKey(poolIds, s as RoundRobinMatchState) === positionKey(r.position),
+      );
+      const progression = reportRoundRobinResult(
+        stage,
+        states as RoundRobinMatchState[],
+        (at as RoundRobinMatchState).position,
+        reported,
+      );
+      if (progression.status === "rejected") {
+        return { reason: engineReason(progression.code), message: progression.message };
+      }
+      return progression.matches;
+    },
+    create() {
+      // Every round robin Match exists from the start, so a projection never creates one.
+      throw new Error("A round robin Match the snapshot doesn't have");
+    },
+    pools(before, after) {
+      const was = roundRobinProgress(stage, before as RoundRobinMatchState[]);
+      const now = roundRobinProgress(stage, after as RoundRobinMatchState[]);
+      return new Map(
+        now.pools.map(({ pool, complete }) => [
+          poolIds[pool - 1]!,
+          { complete, provisional: complete && !was.pools[pool - 1]!.complete },
+        ]),
+      );
+    },
+    stageBoundaryReached(states) {
+      const next = snapshot.stages[1];
+      return next?.status === "DRAFT" && roundRobinProgress(stage, states as RoundRobinMatchState[]).complete;
+    },
+  };
+}
+
 export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedReport[]): QueueProjection {
   const index = seedIndex(snapshot.seeds);
-  const { running } = snapshot;
-  const baseStates = snapshot.matches.map((m) => toMatchState(m, index));
-  const baseByKey = new Map(baseStates.map((s) => [positionKey(s.position), s]));
+  const model = snapshot.roundRobin ? roundRobinModel(snapshot, index) : bracketModel(snapshot, index);
+  const baseStates = model.base;
+  const baseByKey = new Map(baseStates.map((s) => [model.keyOf(s), s]));
   const dependsOn = reportDependencies(snapshot, queue);
 
-  let states: MatchState[] = baseStates;
+  let states: AnyState[] = baseStates;
   const held = new Set<string>();
   const settled = new Map<string, QueuedReport>();
   const satisfied: string[] = [];
@@ -192,9 +331,10 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
 
   /** Why `r` can't be applied to the current projection, `"satisfied"`, or null after applying it. */
   const apply = (r: QueuedReport): Refusal | "satisfied" | null => {
+    // A report of another Bracket's Match (the snapshot has moved on) never matches one by position.
+    if (!sameBracket(snapshot, r.bracketId)) return { reason: "notReady", message: CHANGED_SINCE_QUEUED };
     const k = positionKey(r.position);
-    const at = states.findIndex((s) => positionKey(s.position) === k);
-    const match = states[at];
+    const match = states.find((s) => model.keyOf(s) === k);
     const a = index.seedOf(r.participantAId);
     const b = index.seedOf(r.participantBId);
     if (!match || a === undefined || b === undefined) {
@@ -211,11 +351,9 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
     if (match.status !== "ready" && match.status !== "inProgress") {
       return { reason: "notReady", message: `${CHANGED_SINCE_QUEUED} It can't take a result any more.` };
     }
-    const progression = reportResult(running, states, r.position, reported);
-    if (progression.status === "rejected") {
-      return { reason: engineReasons[progression.code], message: progression.message };
-    }
-    states = progression.matches;
+    const next = model.report(states, r, reported);
+    if (!Array.isArray(next)) return next;
+    states = next;
     return null;
   };
 
@@ -239,27 +377,27 @@ export function projectQueue(snapshot: BracketSnapshot, queue: readonly QueuedRe
   }
 
   // Projected rows: unchanged Matches are the snapshot's own objects.
-  const layout = layoutMatches(snapshot);
-  const rows = new Map(snapshot.matches.map((m) => [positionKey(matchPosition(m)), m]));
+  const rows = new Map(snapshot.matches.map((m) => [positionKey(queuedPosition(m)), m]));
   const provisional = new Set<string>();
-  const matches = states.map((state): LiveMatch => {
-    const k = positionKey(state.position);
-    const row = rows.get(k);
-    if (row) {
-      if (sameState(baseByKey.get(k)!, state)) return row;
-      provisional.add(row.id);
-      return withState(row, state, index);
-    }
-    const created = newMatch(state, poolIdOf(snapshot, layout.get(k)), index);
-    provisional.add(created.id);
-    return created;
-  });
+  // A Match against a vacant Entry Seed is a Bye: never a row, and its Seed is nobody.
+  const vacant: ReadonlySet<number> = new Set(snapshot.vacant);
+  const matches = states
+    .filter((state) => !isVacantMatch(state, vacant))
+    .map((state): LiveMatch => {
+      const k = model.keyOf(state);
+      const row = rows.get(k);
+      if (row) {
+        if (sameState(baseByKey.get(k)!, state)) return row;
+        provisional.add(row.id);
+        return withState(row, state, index);
+      }
+      const created = model.create(state);
+      provisional.add(created.id);
+      return created;
+    });
 
-  const pools = poolProgress(snapshot, baseStates, states);
-  const progress = tournamentProgress(running, states);
-  const stageBoundaryReached = progress.stages.some(
-    (s, i) => s.status === "completed" && progress.stages[i + 1]?.status === "draft",
-  );
+  const pools = model.pools(baseStates, states);
+  const stageBoundaryReached = model.stageBoundaryReached(states);
 
   const kept = new Set(settled.keys());
   return {
@@ -284,24 +422,4 @@ function poolIdOf(snapshot: BracketSnapshot, match: TournamentMatch | undefined)
   const poolId = match && snapshot.stages.find((s) => s.number === match.stage)?.poolIds[match.pool - 1];
   if (!poolId) throw new Error("A Match the engine created is in no stored Pool");
   return poolId;
-}
-
-function poolProgress(
-  snapshot: BracketSnapshot,
-  before: readonly MatchState[],
-  after: readonly MatchState[],
-): Map<string, PoolProgress> {
-  const was = tournamentProgress(snapshot.running, before);
-  const now = tournamentProgress(snapshot.running, after);
-  const out = new Map<string, PoolProgress>();
-  now.stages.forEach((stage) => {
-    const poolIds = snapshot.stages.find((s) => s.number === stage.stage)?.poolIds ?? [];
-    stage.pools.forEach(({ pool, complete }) => {
-      const id = poolIds[pool - 1];
-      if (!id) return;
-      const already = was.stages[stage.stage - 1]!.pools[pool - 1]!.complete;
-      out.set(id, { complete, provisional: complete && !already });
-    });
-  });
-  return out;
 }

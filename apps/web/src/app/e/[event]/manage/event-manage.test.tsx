@@ -108,30 +108,26 @@ describe("EventPublishControl", () => {
     expect(action).toHaveBeenLastCalledWith({ eventId: "e1", slug: "fgc-monthly", published: true });
   });
 
-  it("says how many Tournaments are in progress in one combined Unpublish confirm", async () => {
+  it("says its Tournaments are Unpublished too, and nothing about pausing, in one combined Unpublish confirm", async () => {
     const action = okAction();
-    const { user } = renderWithTheme(
-      <EventPublishControl {...props} inProgressCount={2} published action={action} />,
-    );
+    const { user } = renderWithTheme(<EventPublishControl {...props} published action={action} />);
 
     await user.click(screen.getByRole("button", { name: "Unpublish" }));
     const dialog = await screen.findByRole("dialog", { name: "Unpublish this Event?" });
     expect(dialog).toHaveTextContent("Its 3 Tournaments are Unpublished too");
-    expect(dialog).toHaveTextContent("2 Tournaments are in progress");
-    expect(dialog).toHaveTextContent(/results are\s+paused until you Publish the Event again/);
+    expect(dialog).not.toHaveTextContent(/paused/i);
     expect(action).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole("button", { name: "Unpublish Event" }));
     expect(action).toHaveBeenLastCalledWith({ eventId: "e1", slug: "fgc-monthly", published: false });
   });
 
-  it("doesn't mention in-progress Tournaments when there are none, and can be cancelled", async () => {
+  it("can be cancelled without unpublishing", async () => {
     const action = okAction();
     const { user } = renderWithTheme(<EventPublishControl {...props} published action={action} />);
 
     await user.click(screen.getByRole("button", { name: "Unpublish" }));
     const dialog = await screen.findByRole("dialog", { name: "Unpublish this Event?" });
-    expect(dialog).not.toHaveTextContent(/in progress/);
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     expect(action).not.toHaveBeenCalled();

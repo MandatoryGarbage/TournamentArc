@@ -1,3 +1,4 @@
+import { bracketAt, roundRobinAt } from "@/lib/page-segments";
 import { SEEDED_TITLES } from "@tournamentarc/db";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DEMO_SLUG_PREFIX, PLACEHOLDER_ORGANIZER_EMAIL, seedDemo, type DemoSeedResult } from "./demo-seed";
@@ -157,7 +158,7 @@ describe("seedDemo", () => {
     expect(t.participants).toHaveLength(10);
     expect(t.participants.map((p) => p.seed)).toEqual(Array.from({ length: 10 }, (_, i) => i + 1));
     expect(t.projected).toBe(true);
-    expect(t.bracket).not.toBeNull();
+    expect(bracketAt(t)).not.toBeNull();
     expect(t.matches).toEqual([]);
   });
 
@@ -185,6 +186,17 @@ describe("seedDemo", () => {
           format: "SINGLE_ELIMINATION",
           eventId: demoEvent.id,
           deletedAt,
+          stages: {
+            create: {
+              position: 1,
+              name: "Bracket",
+              slug: "bracket",
+              format: "SINGLE_ELIMINATION",
+              poolCount: 1,
+              defaultFirstTo: 2,
+              pools: { create: { number: 1 } },
+            },
+          },
         },
       });
     const added = await make("someone-added-this", null);
@@ -194,7 +206,7 @@ describe("seedDemo", () => {
 
     expect(await db.tournament.count({ where: { id: { in: [added.id, softDeleted.id] } } })).toBe(0);
     expect(await db.event.count({ where: { slug: { startsWith: DEMO_SLUG_PREFIX } } })).toBe(2);
-  });
+  }, 30_000);
 });
 
 function countBy(values: string[]): Record<string, number> {

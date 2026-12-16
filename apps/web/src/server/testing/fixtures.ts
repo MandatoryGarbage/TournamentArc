@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type {
   BracketSide,
   Event,
-  Format,
   Participant,
   Player,
   Title,
@@ -12,7 +11,8 @@ import type {
 } from "@tournamentarc/db";
 import type { MatchState } from "@tournamentarc/bracket-engine";
 import { RESERVED_STAGE_SLUGS, uniqueSlugs } from "@tournamentarc/shared";
-import { loadBracket, positionKey } from "../bracket-state";
+import { positionKey } from "../bracket-state";
+import { loadBracket } from "../sequence-state";
 import { createEvent } from "../events";
 import { reportResult } from "../matches";
 import { setSeeds } from "../seeds";
@@ -20,6 +20,8 @@ import { defineStages } from "../stages";
 import { addStaff } from "../staff";
 import { startStage } from "../start-stage";
 import { createTournament, editTournamentSettings } from "../tournaments";
+import type { EliminationFormat as Format } from "../tournament-format";
+import type { TournamentFormat } from "@tournamentarc/shared";
 import { db } from "./db";
 
 // Builders for integration tests. Every row gets a unique name or email, so tests never collide.
@@ -52,7 +54,7 @@ export interface TournamentSetup {
  * writing the column directly (the operations that move Tournaments into Events are a separate issue).
  */
 export async function setUpTournament(
-  options: { format?: Format; eventId?: string } = {},
+  options: { format?: TournamentFormat; eventId?: string } = {},
 ): Promise<TournamentSetup> {
   const [admin, organizer, outsider, title] = await Promise.all([
     createUser("Admin"),
@@ -165,16 +167,15 @@ export async function createStages(
     "stage",
     RESERVED_STAGE_SLUGS,
   );
-  // Replaces the default "Bracket" Stage a new Tournament starts with.
-  await db.stage.deleteMany({ where: { tournamentId } });
-  await db.stage.createMany({
-    data: stages.map((s, i) => ({ ...s, tournamentId, position: i + 1, slug: slugs[i]! })),
-  });
-}
-
-/** Removes every Stage, including the default "Bracket" one, for tests of a Tournament with none. */
-export async function removeStages(tournamentId: string): Promise<void> {
-  await db.stage.deleteMany({ where: { tournamentId } });
+  // Replaces the default "Bracket" Stage a new Tournament starts with, keeping its Format.
+  const { format } = await db.stage.findFirstOrThrow({ where: { tournamentId }, select: { format: true } });
+  // In one transaction: Tournaments are never seen without a Stage, as Home lists them in parallel tests.
+  await db.$transaction([
+    db.stage.deleteMany({ where: { tournamentId } }),
+    db.stage.createMany({
+      data: stages.map((s, i) => ({ ...s, format, tournamentId, position: i + 1, slug: slugs[i]! })),
+    }),
+  ]);
 }
 
 /**
@@ -237,8 +238,6 @@ export async function setUpStartedStage(options: {
   }
   await startStage(db, admin.id, { tournamentId: tournament.id, stageId: stageIds[0]! });
   const match = (side: BracketSide, round: number, position: number) =>
-    db.match.findUniqueOrThrow({
-      where: { tournamentId_side_round_position: { tournamentId: tournament.id, side, round, position } },
-    });
+    db.match.findFirstOrThrow({ where: { tournamentId: tournament.id, side, round, position } });
   return { ...setup, match };
 }

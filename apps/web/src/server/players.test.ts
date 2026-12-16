@@ -5,7 +5,7 @@ import { addParticipant } from "./participants";
 import { searchPlayers } from "./players";
 import { rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
-import { createPlayer, setUpTournament } from "./testing/fixtures";
+import { createPlayer, createUser, setUpTournament } from "./testing/fixtures";
 
 // Players are shared by every Tournament, and other test files create them too, so each test
 // searches for a token of its own that only its Players' names contain.
@@ -105,6 +105,36 @@ describe("searchPlayers", () => {
       { playerId: entered.id, name: `${t} Entered`, isParticipant: true },
       { playerId: fresh.id, name: `${t} Fresh`, isParticipant: false },
     ]);
+  });
+
+  it("leaves out Players linked to a User, whole name or part of it", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const t = token();
+    const user = await createUser();
+    await db.player.create({ data: { name: `${t} Linked`, userId: user.id } });
+    const typed = await createPlayer(`${t} Typed`);
+
+    for (const query of [`${t} Linked`, `${t} Lin`, t.slice(0, 6)]) {
+      const results = await searchPlayers(db, admin.id, { tournamentId: tournament.id, query });
+      expect(results.map((r) => r.name)).not.toContain(`${t} Linked`);
+    }
+    const all = await searchPlayers(db, admin.id, { tournamentId: tournament.id, query: t });
+    expect(all).toEqual([{ playerId: typed.id, name: `${t} Typed`, isParticipant: false }]);
+  });
+
+  it("still finds an Admin-typed Player who is already a Participant", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const t = token();
+    const typed = await createPlayer(`${t} Typed`);
+    await addParticipant(db, admin.id, {
+      tournamentId: tournament.id,
+      player: { playerId: typed.id },
+      entryName: "T",
+    });
+
+    const results = await searchPlayers(db, admin.id, { tournamentId: tournament.id, query: `${t} Typed` });
+
+    expect(results).toEqual([{ playerId: typed.id, name: `${t} Typed`, isParticipant: true }]);
   });
 
   it("rejects Organizers and Users with no role in the Tournament", async () => {

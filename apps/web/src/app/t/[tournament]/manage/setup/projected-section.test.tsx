@@ -194,3 +194,69 @@ describe("StartStage1", () => {
     expect(action).toHaveBeenCalledWith(expect.objectContaining({ acceptWarnings: true }));
   });
 });
+
+describe("ProjectedBracketView for a round robin Stage", () => {
+  const person = (seed: number) => ({
+    participantId: `p${seed}`,
+    entryName: `Player ${seed}`,
+    seed,
+    seeded: true,
+  });
+  const roundRobin = (count: number): Extract<BracketPreview, { status: "roundRobin" }> => ({
+    status: "roundRobin",
+    stageId: "s1",
+    stageName: "Pools",
+    pools:
+      count < 3
+        ? []
+        : [
+            {
+              poolId: "pool1",
+              number: 1,
+              participants: Array.from({ length: count }, (_, i) => person(i + 1)),
+              rounds: [
+                { round: 1, matches: [{ position: 1, a: person(1), b: person(4) }], sitsOut: person(2) },
+                { round: 2, matches: [{ position: 1, a: person(2), b: person(3) }], sitsOut: null },
+              ],
+            },
+          ],
+    participants: Array.from({ length: count }, (_, i) => person(i + 1)),
+    blocked:
+      count < 3
+        ? [{ code: "roundRobinPoolTooSmall", stage: 1, pool: 1, message: "Pool 1 is too small" }]
+        : [],
+    warnings: [],
+  });
+
+  it("lists the Pool's Participants and its Rounds", () => {
+    renderWithTheme(
+      <ProjectedBracketView preview={roundRobin(4)} reset nameRoundsFrom={8} roundNames={{}} />,
+    );
+
+    const pool = screen.getByRole("region", { name: "Pools" });
+    expect(within(pool).getByText("1. Player 1, 2. Player 2, 3. Player 3, 4. Player 4")).toBeVisible();
+    expect(within(pool).getByText(/Round 1:/).parentElement).toHaveTextContent(
+      "Round 1: Player 1 vs Player 4 (Player 2 sits out)",
+    );
+    expect(within(pool).getByText(/Round 2:/).parentElement).toHaveTextContent(
+      "Round 2: Player 2 vs Player 3",
+    );
+  });
+
+  it("says why there are no Pools yet when the checks block them", () => {
+    renderWithTheme(
+      <ProjectedBracketView preview={roundRobin(2)} reset nameRoundsFrom={8} roundNames={{}} />,
+    );
+
+    expect(screen.getByText("The Pools can't be projected yet:")).toBeVisible();
+    expect(screen.getByText("Pool 1 is too small")).toBeVisible();
+  });
+
+  it("asks for Participants first", () => {
+    renderWithTheme(
+      <ProjectedBracketView preview={roundRobin(0)} reset nameRoundsFrom={8} roundNames={{}} />,
+    );
+
+    expect(screen.getByText("Add Participants to see the Pools.")).toBeVisible();
+  });
+});

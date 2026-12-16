@@ -65,9 +65,7 @@ export function QueueChip({ className }: { className?: string }) {
     ? paused.otherUser
       ? `Signed in as someone else. Sign in as ${paused.owner} to send ${reports(paused.count)}.`
       : `Sign in again to send ${reports(paused.count)}`
-    : offline.resultsPaused
-      ? `${notSent} held, results paused until Published`
-      : `${notSent} not sent`;
+    : `${notSent} not sent`;
   const warn = paused !== null || conflict > 0;
 
   return (

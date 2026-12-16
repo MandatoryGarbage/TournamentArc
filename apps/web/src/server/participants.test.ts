@@ -6,10 +6,10 @@ import { db } from "./testing/db";
 import { defineStages } from "./stages";
 import {
   createPlayer,
+  createUser,
   createStages,
   enterParticipants,
   setTournamentStatus,
-  removeStages,
   setUpTournament,
 } from "./testing/fixtures";
 
@@ -76,6 +76,21 @@ describe("addParticipant", () => {
         entryName: "X",
       }),
     ).rejects.toThrow(NotFoundError);
+  });
+
+  it("rejects a Player linked to a User like an unknown one", async () => {
+    const { tournament, admin } = await setUpTournament();
+    const user = await createUser();
+    const linked = await db.player.create({ data: { name: "Linked", userId: user.id } });
+
+    await expect(
+      addParticipant(db, admin.id, {
+        tournamentId: tournament.id,
+        player: { playerId: linked.id },
+        entryName: "X",
+      }),
+    ).rejects.toThrow(NotFoundError);
+    expect(await db.participant.count({ where: { tournamentId: tournament.id } })).toBe(0);
   });
 
   it("rejects Organizers and Users who aren't staff", async () => {
@@ -230,19 +245,6 @@ describe("Stage checks after a Participant change", () => {
     { name: "Bracket", cut: 4, poolCount: 1, defaultFirstTo: 2 },
     { name: "Top 4", cut: null, poolCount: 1, defaultFirstTo: 3 },
   ];
-
-  it("are skipped while no Stages are defined", async () => {
-    const { tournament, admin } = await setUpTournament();
-    await removeStages(tournament.id);
-
-    const { stageCheck } = await addParticipant(db, admin.id, {
-      tournamentId: tournament.id,
-      player: { name: "Alex" },
-      entryName: "Alex",
-    });
-
-    expect(stageCheck).toBeNull();
-  });
 
   it("rerun when a Participant is added, without failing while Stages are blocked", async () => {
     const { tournament, admin } = await setUpTournament();

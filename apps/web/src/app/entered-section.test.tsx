@@ -23,6 +23,7 @@ function entry(overrides: Partial<EnteredItem> = {}): EnteredItem {
     eventName: null,
     title: { titleId: "title1", name: "Tekken 8" },
     format: "DOUBLE_ELIMINATION",
+    formatChain: ["DOUBLE_ELIMINATION"],
     status: "DRAFT",
     participantCount: 9,
     progress: null,

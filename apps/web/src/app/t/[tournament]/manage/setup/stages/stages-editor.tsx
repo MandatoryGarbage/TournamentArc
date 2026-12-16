@@ -1,8 +1,15 @@
 "use client";
 
 import { validCuts, type StageProblem } from "@tournamentarc/bracket-engine";
-import { roundNamingThreshold } from "@tournamentarc/shared";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  formatChainName,
+  formatChainOf,
+  roundNamingThreshold,
+  STAGE_FORMAT_NAMES,
+  type StageFormat,
+  type TieBreakerChoice,
+} from "@tournamentarc/shared";
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
@@ -14,42 +21,51 @@ import { cn } from "@/lib/utils";
 import type { SetupPage } from "@/server/setup-page";
 import type { SaveStagesInput } from "../stages-actions";
 import {
+  addStageAfter,
   coverageText,
   cutLabel,
   draftFromSaved,
   engineFormat,
-  enteringCounts,
   groupProblems,
+  linkText,
   liveCheck,
   mergeProblems,
-  move,
   newKey,
-  newStage,
-  normalize,
   notWhole,
   qualifiersPerPool,
   qualifiersText,
+  removeStage,
+  stageContexts,
   stageRoundsOf,
   toInput,
   whole,
   type Field,
   type GroupedProblems,
   type ProblemList,
+  type StageContext,
   type StageDraft,
 } from "./draft";
+import { ALL_TIE_BREAKERS, moveTieBreaker, poolFigures, TIE_BREAKER_NAMES } from "./round-robin-draft";
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 aria-invalid:border-destructive md:text-sm dark:bg-input/30 dark:[&>option]:bg-background";
 
 export type SaveStages = (input: SaveStagesInput) => Promise<ActionResult<{ count: number }>>;
 
-/** The Stages section's editor (spec §5.5). Remounts on the saved Stages, so it always starts from the server's. */
+/** The Formats a Stage can be added with, in the order they're offered (stage-sequences spec §4.1). */
+const FORMATS: readonly StageFormat[] = ["ROUND_ROBIN", "SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"];
+
+/**
+ * The Stages section's editor (stage-sequences spec §4.1): any sequence of Stages, each with its own Format.
+ * Add Stage goes under the last Stage and between Stages, asking for the Format; Remove Stage is on every
+ * Stage while there's more than one. The engine's checks show inline. Remounts on the saved Stages, so it
+ * always starts from the server's.
+ */
 export function StagesEditor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   return <Editor key={JSON.stringify(setup.stages)} setup={setup} action={action} />;
 }
 
 function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
-  const format = engineFormat(setup.format);
   const participants = setup.participants.length;
   const nameRoundsFrom = roundNamingThreshold(setup.nameRoundsFrom);
   const editable = setup.status === "DRAFT";
@@ -58,22 +74,16 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   const { state, run, retry, saving } = useOperation(action);
 
   const input = toInput(draft);
-  const savedJson = JSON.stringify(
-    setup.stages.map((s) => ({
-      name: s.name,
-      cut: s.cut,
-      poolCount: s.poolCount,
-      defaultFirstTo: s.defaultFirstTo,
-      firstToOverrides: s.firstToOverrides.map((o) => ({ top: o.top, firstTo: o.firstTo })),
-    })),
-  );
+  const savedJson = JSON.stringify(toInput(initial));
   const dirty = input === null || JSON.stringify(input) !== savedJson;
   const bad = useMemo(() => notWhole(draft), [draft]);
   const emptyName = draft.some((s) => s.name.trim() === "");
 
-  const live = useMemo(() => liveCheck(format, participants, draft), [format, participants, draft]);
-  const rejected =
-    state.status === "failed" && state.error.kind === "StagesBlockedError" ? state.error : null;
+  const live = useMemo(() => liveCheck(participants, draft), [participants, draft]);
+  const rejected = useMemo(() => {
+    if (state.status !== "failed" || state.error.kind !== "StagesBlockedError") return null;
+    return { problems: state.error.problems, warnings: state.error.warnings };
+  }, [state]);
   const problems = useMemo(
     () =>
       groupProblems(
@@ -82,23 +92,11 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
       ),
     [live, rejected],
   );
-  const stageRounds = useMemo(
-    () => stageRoundsOf(format, participants, draft),
-    [format, participants, draft],
-  );
-  const entering = enteringCounts(participants, draft);
+  const stageRounds = useMemo(() => stageRoundsOf(participants, draft), [participants, draft]);
+  const contexts = useMemo(() => stageContexts(participants, draft), [participants, draft]);
 
-  function change(next: StageDraft[]) {
-    setDraft(next);
-  }
   function update(index: number, patch: Partial<StageDraft>) {
-    change(draft.map((s, i) => (i === index ? { ...s, ...patch } : s)));
-  }
-  function restructure(next: StageDraft[]) {
-    change(normalize(format, participants, next));
-  }
-  function addStage() {
-    restructure([...draft, newStage(`Stage ${draft.length + 1}`)]);
+    setDraft(draft.map((s, i) => (i === index ? { ...s, ...patch } : s)));
   }
 
   function submit(event: FormEvent) {
@@ -106,6 +104,8 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
     if (!editable || saving || !input || emptyName) return;
     void run({ tournamentId: setup.tournamentId, slug: setup.slug, stages: input });
   }
+
+  const chain = formatChainName(formatChainOf(draft));
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
@@ -115,9 +115,18 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        {participants} Participants, {setup.format === "SINGLE_ELIMINATION" ? "Single" : "Double"}{" "}
-        Elimination. Problems that depend on the number of Participants don&apos;t stop you saving, but they
-        have to be fixed before Stage 1 starts.
+        {participants} {participants === 1 ? "Participant" : "Participants"}.{" "}
+        {draft.length > 0 && (
+          <>
+            Format:{" "}
+            <span className="font-medium text-foreground" data-testid="format-chain">
+              {chain}
+            </span>
+            .{" "}
+          </>
+        )}
+        Problems that depend on the number of Participants don&apos;t stop you saving, but they have to be
+        fixed before Stage 1 starts.
       </p>
 
       <ProblemMessages list={problems.general} />
@@ -125,32 +134,50 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
       {draft.length === 0 && <p className="text-sm text-muted-foreground">No Stages yet.</p>}
 
       <ol className="flex flex-col gap-4">
-        {draft.map((stage, i) => (
-          <StageCard
-            key={stage.key}
-            index={i}
-            count={draft.length}
-            stage={stage}
-            format={format}
-            participants={participants}
-            nameRoundsFrom={nameRoundsFrom}
-            entering={entering[i]!}
-            editable={editable}
-            bad={bad}
-            problems={problems}
-            stageRounds={stageRounds?.[i]}
-            onChange={(patch) => update(i, patch)}
-            onMove={(by) => restructure(move(draft, i, i + by))}
-            onRemove={() => restructure(draft.filter((_, j) => j !== i))}
-          />
-        ))}
+        {draft.map((stage, i) => {
+          const context = contexts[i]!;
+          const add = (format: StageFormat) =>
+            setDraft(addStageAfter(draft, i, format, participants, setup.title.defaultFirstTo));
+          return (
+            <li key={stage.key} className="flex flex-col gap-3">
+              <StageCard
+                index={i}
+                count={draft.length}
+                stage={stage}
+                before={draft[i - 1]}
+                context={context}
+                nameRoundsFrom={nameRoundsFrom}
+                editable={editable}
+                bad={bad}
+                problems={problems}
+                stageRounds={stageRounds?.[i]}
+                onChange={(patch) => update(i, patch)}
+                onRemove={() => setDraft(removeStage(draft, i, participants))}
+              />
+              {editable && (
+                <AddStageControl
+                  after={stage.name.trim() || `Stage ${i + 1}`}
+                  last={i === draft.length - 1}
+                  onAdd={add}
+                />
+              )}
+            </li>
+          );
+        })}
       </ol>
+
+      {editable && draft.length === 0 && (
+        <AddStageControl
+          after="the start"
+          last
+          onAdd={(format) =>
+            setDraft(addStageAfter(draft, -1, format, participants, setup.title.defaultFirstTo))
+          }
+        />
+      )}
 
       {editable && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" onClick={addStage}>
-            <PlusIcon aria-hidden /> Add Stage
-          </Button>
           <Button type="submit" disabled={!dirty || saving || !input || emptyName}>
             Save Stages
           </Button>
@@ -162,56 +189,81 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   );
 }
 
+/** Add Stage: asks for the new Stage's Format, then adds it after this Stage (spec §4.1). */
+function AddStageControl({
+  after,
+  last,
+  onAdd,
+}: {
+  after: string;
+  last: boolean;
+  onAdd: (format: StageFormat) => void;
+}) {
+  const [format, setFormat] = useState<StageFormat>("ROUND_ROBIN");
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Add a Stage after ${after}`}>
+      <select
+        className={cn(selectClass, "w-52")}
+        aria-label={`Format of the Stage to add after ${after}`}
+        value={format}
+        onChange={(e) => setFormat(e.target.value as StageFormat)}
+      >
+        {FORMATS.map((f) => (
+          <option key={f} value={f}>
+            {STAGE_FORMAT_NAMES[f]}
+          </option>
+        ))}
+      </select>
+      <Button
+        type="button"
+        variant="outline"
+        size={last ? "default" : "sm"}
+        aria-label={`Add Stage after ${after}`}
+        onClick={() => onAdd(format)}
+      >
+        <PlusIcon aria-hidden /> {last ? "Add Stage" : "Add Stage here"}
+      </Button>
+    </div>
+  );
+}
+
 function StageCard({
   index,
   count,
   stage,
-  format,
-  participants,
+  before,
+  context,
   nameRoundsFrom,
-  entering,
   editable,
   bad,
   problems,
   stageRounds,
   onChange,
-  onMove,
   onRemove,
 }: {
   index: number;
   count: number;
   stage: StageDraft;
-  format: ReturnType<typeof engineFormat>;
-  participants: number;
+  before: StageDraft | undefined;
+  context: StageContext;
   nameRoundsFrom: number;
-  entering: number;
   editable: boolean;
   bad: Set<string>;
   problems: GroupedProblems;
   stageRounds: Parameters<typeof coverageText>[4];
   onChange: (patch: Partial<StageDraft>) => void;
-  onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
   const number = index + 1;
   const last = index === count - 1;
   const id = `stage-${stage.key}`;
-  const fields = problems.byStage.get(number);
-  const cutNumber = whole(stage.cut);
-  const poolsNumber = whole(stage.pools);
-  const suggestions = validCuts(format, participants, entering);
-  const cutIsSuggested = cutNumber !== null && suggestions.some((c) => c.cut === cutNumber);
-  const qualifiers =
-    !last && cutNumber !== null && poolsNumber !== null
-      ? qualifiersPerPool(format, participants, cutNumber, poolsNumber)
-      : null;
   const stageName = stage.name.trim() || `Stage ${number}`;
+  const note = linkText(context.link, before, stage);
+  const roundRobin = stage.format === "ROUND_ROBIN";
 
-  const setOverride = (key: string, patch: Partial<StageDraft["overrides"][number]>) =>
-    onChange({ overrides: stage.overrides.map((o) => (o.key === key ? { ...o, ...patch } : o)) });
-
-  return (
-    <li className="rounded-lg border p-4" aria-label={`Stage ${number}: ${stageName}`}>
+  const header = (
+    <>
+      {note && <p className="mb-3 text-sm text-muted-foreground">{note}</p>}
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-48 flex-1 flex-col gap-1.5">
           <Label htmlFor={`${id}-name`}>Stage {number} name</Label>
@@ -225,41 +277,285 @@ function StageCard({
             onChange={(e) => onChange({ name: e.target.value })}
           />
         </div>
-        {editable && (
-          <div className="flex gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={`Move ${stageName} up`}
-              disabled={index === 0}
-              onClick={() => onMove(-1)}
-            >
-              <ArrowUpIcon aria-hidden />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={`Move ${stageName} down`}
-              disabled={last}
-              onClick={() => onMove(1)}
-            >
-              <ArrowDownIcon aria-hidden />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={`Remove ${stageName}`}
-              onClick={onRemove}
-            >
-              <Trash2Icon aria-hidden />
-            </Button>
-          </div>
+        <p
+          className="flex h-9 items-center rounded-md bg-muted px-2.5 text-sm font-medium"
+          data-testid="stage-format"
+        >
+          {STAGE_FORMAT_NAMES[stage.format]}
+        </p>
+        {editable && count > 1 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={`Remove ${stageName}`}
+            onClick={onRemove}
+          >
+            <Trash2Icon aria-hidden />
+          </Button>
         )}
       </div>
+    </>
+  );
 
+  return (
+    <div className="rounded-lg border p-4" role="group" aria-label={`Stage ${number}: ${stageName}`}>
+      {header}
+      {roundRobin ? (
+        <RoundRobinFields
+          id={id}
+          stage={stage}
+          last={last}
+          entering={context.entering}
+          editable={editable}
+          bad={bad}
+          problems={problems.byStage.get(number)}
+          onChange={onChange}
+        />
+      ) : (
+        <EliminationFields
+          id={id}
+          stage={stage}
+          stageName={stageName}
+          number={number}
+          last={last}
+          context={context}
+          nameRoundsFrom={nameRoundsFrom}
+          editable={editable}
+          bad={bad}
+          problems={problems.byStage.get(number)}
+          stageRounds={stageRounds}
+          onChange={onChange}
+        />
+      )}
+    </div>
+  );
+}
+
+function RoundRobinFields({
+  id,
+  stage,
+  last,
+  entering,
+  editable,
+  bad,
+  problems,
+  onChange,
+}: {
+  id: string;
+  stage: StageDraft;
+  last: boolean;
+  entering: number;
+  editable: boolean;
+  bad: Set<string>;
+  problems: Map<Field, ProblemList> | undefined;
+  onChange: (patch: Partial<StageDraft>) => void;
+}) {
+  const figures = poolFigures(entering, stage.pools);
+  const pools = whole(stage.pools);
+  const qualifiers = whole(stage.qualifiers);
+  const cut = !last && pools !== null && qualifiers !== null ? pools * qualifiers : null;
+  const unused = ALL_TIE_BREAKERS.filter((t) => !stage.tieBreakers.includes(t));
+  const all = [...(problems?.values() ?? [])];
+  const blocked = all.flatMap((l) => l.blocked);
+  const warnings = all.flatMap((l) => l.warnings);
+
+  return (
+    <>
+      <div className="mt-4 grid gap-4 md:grid-cols-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-pools`}>Pools</Label>
+          <Input
+            id={`${id}-pools`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={stage.pools}
+            disabled={!editable || last}
+            aria-invalid={bad.has(`${stage.key}:pools`) ? true : undefined}
+            onChange={(e) => onChange({ pools: e.target.value })}
+          />
+          {last && <p className="text-sm text-muted-foreground">The last Stage has 1 Pool.</p>}
+        </div>
+
+        {!last && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-qualifiers`}>Qualifiers per Pool</Label>
+            <Input
+              id={`${id}-qualifiers`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              value={stage.qualifiers}
+              disabled={!editable}
+              aria-invalid={bad.has(`${stage.key}:qualifiers`) ? true : undefined}
+              onChange={(e) => onChange({ qualifiers: e.target.value })}
+            />
+            <p className="text-sm text-muted-foreground" data-testid="rr-cut">
+              Cut: {cut !== null ? `Top ${cut}` : "…"} (Pools × Qualifiers per Pool)
+            </p>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-first-to`}>First To</Label>
+          <Input
+            id={`${id}-first-to`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={stage.firstTo}
+            disabled={!editable}
+            aria-invalid={bad.has(`${stage.key}:firstTo`) ? true : undefined}
+            onChange={(e) => onChange({ firstTo: e.target.value })}
+          />
+          <p className="text-sm text-muted-foreground">Every Match in the Stage is First To this.</p>
+        </div>
+      </div>
+
+      <p className="mt-4 text-sm" aria-live="polite" data-testid="rr-figures">
+        {figures ? (
+          <>
+            <span className="font-medium">Pool sizes:</span> {figures.sizes.join(", ")}.{" "}
+            <span className="font-medium">Largest Pool:</span> {figures.matches}{" "}
+            {figures.matches === 1 ? "Match" : "Matches"} in {figures.rounds}{" "}
+            {figures.rounds === 1 ? "Round" : "Rounds"}.
+          </>
+        ) : (
+          "Add Participants and set the number of Pools to see the Pool sizes."
+        )}
+      </p>
+
+      <fieldset className="mt-4 flex flex-col gap-2">
+        <legend className="text-sm font-medium">Tie-breakers</legend>
+        <p className="text-sm text-muted-foreground">
+          Participants level on Matches won are separated by these, in this order. Seed always comes last.
+        </p>
+        <ol className="flex flex-col gap-1.5" aria-label={`Tie-breakers, ${stage.name.trim() || "Pools"}`}>
+          {stage.tieBreakers.map((t, i) => (
+            <li key={t} className="flex items-center gap-2 rounded-md border bg-card px-2 py-1.5">
+              <span className="w-6 shrink-0 text-sm text-muted-foreground">{i + 1}.</span>
+              <span className="min-w-0 flex-1 font-medium">{TIE_BREAKER_NAMES[t]}</span>
+              {editable && (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Move ${TIE_BREAKER_NAMES[t]} up`}
+                    disabled={i === 0}
+                    onClick={() => onChange({ tieBreakers: moveTieBreaker(stage.tieBreakers, i, -1) })}
+                  >
+                    <ArrowUpIcon aria-hidden />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Move ${TIE_BREAKER_NAMES[t]} down`}
+                    disabled={i === stage.tieBreakers.length - 1}
+                    onClick={() => onChange({ tieBreakers: moveTieBreaker(stage.tieBreakers, i, 1) })}
+                  >
+                    <ArrowDownIcon aria-hidden />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Remove ${TIE_BREAKER_NAMES[t]}`}
+                    onClick={() => onChange({ tieBreakers: stage.tieBreakers.filter((x) => x !== t) })}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                </>
+              )}
+            </li>
+          ))}
+          <li
+            className="flex items-center gap-2 rounded-md border border-dashed px-2 py-1.5 text-muted-foreground"
+            data-testid="rr-seed"
+          >
+            <span className="w-6 shrink-0 text-sm">{stage.tieBreakers.length + 1}.</span>
+            <span className="min-w-0 flex-1 font-medium">Seed</span>
+            <span className="text-sm">always last</span>
+          </li>
+        </ol>
+        {editable && unused.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {unused.map((t) => (
+              <Button
+                key={t}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onChange({ tieBreakers: [...stage.tieBreakers, t] as TieBreakerChoice[] })}
+              >
+                <PlusIcon aria-hidden /> Add {TIE_BREAKER_NAMES[t]}
+              </Button>
+            ))}
+          </div>
+        )}
+      </fieldset>
+
+      {(blocked.length > 0 || warnings.length > 0) && (
+        <ul className="mt-4 flex flex-col gap-0.5" aria-label="Stage problems">
+          {blocked.map((p) => (
+            <Problem key={`b-${p.code}-${p.pool ?? ""}-${p.message}`} level="blocked" message={p.message} />
+          ))}
+          {warnings.map((p) => (
+            <Problem key={`w-${p.code}-${p.pool ?? ""}-${p.message}`} level="warning" message={p.message} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function EliminationFields({
+  id,
+  stage,
+  stageName,
+  number,
+  last,
+  context,
+  nameRoundsFrom,
+  editable,
+  bad,
+  problems: fields,
+  stageRounds,
+  onChange,
+}: {
+  id: string;
+  stage: StageDraft;
+  stageName: string;
+  number: number;
+  last: boolean;
+  context: StageContext;
+  nameRoundsFrom: number;
+  editable: boolean;
+  bad: Set<string>;
+  problems: Map<Field, ProblemList> | undefined;
+  stageRounds: Parameters<typeof coverageText>[4];
+  onChange: (patch: Partial<StageDraft>) => void;
+}) {
+  const format = engineFormat(stage.format as Exclude<StageFormat, "ROUND_ROBIN">);
+  // The Cuts and Rounds are the Bracket's: it holds everyone who entered its first Stage.
+  const participants = context.bracketEntering;
+  const entering = context.entering;
+  const cutNumber = whole(stage.cut);
+  const poolsNumber = whole(stage.pools);
+  const suggestions = validCuts(format, participants, entering);
+  const cutIsSuggested = cutNumber !== null && suggestions.some((c) => c.cut === cutNumber);
+  const qualifiers =
+    !last && cutNumber !== null && poolsNumber !== null
+      ? qualifiersPerPool(format, participants, cutNumber, poolsNumber)
+      : null;
+
+  const setOverride = (key: string, patch: Partial<StageDraft["overrides"][number]>) =>
+    onChange({ overrides: stage.overrides.map((o) => (o.key === key ? { ...o, ...patch } : o)) });
+
+  return (
+    <>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-cut`}>Cut</Label>
@@ -406,7 +702,7 @@ function StageCard({
           </Button>
         )}
       </div>
-    </li>
+    </>
   );
 }
 
@@ -434,5 +730,20 @@ function ProblemMessages({ list }: { list: ProblemList | undefined }) {
       {list.blocked.map((p) => item(p, "blocked"))}
       {list.warnings.map((p) => item(p, "warning"))}
     </ul>
+  );
+}
+
+function Problem({ level, message }: { level: "blocked" | "warning"; message: string }) {
+  return (
+    <li
+      data-level={level}
+      className={cn(
+        "text-sm",
+        level === "blocked" ? "text-destructive" : "text-amber-700 dark:text-amber-400",
+      )}
+    >
+      <span className="sr-only">{level === "blocked" ? "Problem: " : "Warning: "}</span>
+      {message}
+    </li>
   );
 }

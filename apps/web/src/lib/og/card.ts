@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { roundName } from "@tournamentarc/bracket-engine";
 import { bracketNaming, positionKey, sectionMatches } from "@/components/bracket/section";
+import { poolModels, sideResult, type RoundRobinMatch } from "@/components/round-robin/model";
 import { formatVenueTime } from "@/lib/schedule/format";
 import type { PageMatch, PagePool, PageStage, TournamentPage } from "@/server/tournament-page";
+import { bracketOf, roundRobinOf } from "@/lib/page-segments";
+import type { RoundRobinData } from "@/components/round-robin/model";
 import { fitText } from "./font-coverage";
 
 // The link-preview card of a public Tournament, Stage or Pool page (ui-core spec §4 Link previews):
@@ -37,6 +40,17 @@ export interface CardResult extends CardMatch {
   round: string;
 }
 
+/** One line of a round robin Pool's Standings on the card. */
+export interface CardStanding {
+  position: number;
+  name: string;
+  /** Matches won and lost. */
+  won: number;
+  lost: number;
+  /** DQ'd from the Tournament. */
+  dq: boolean;
+}
+
 export interface CardColumn {
   /** The Round, as the Bracket names it. */
   round: string;
@@ -51,6 +65,8 @@ export type CardBody =
   | { kind: "completed"; podium: { place: number; name: string }[] }
   /** A Pool's final Rounds as a mini Bracket. */
   | { kind: "pool"; columns: CardColumn[] }
+  /** A round robin Pool's top Standings (round-robin spec §7.3): `soFar` until the Pool completes. */
+  | { kind: "standings"; rows: CardStanding[]; soFar: boolean }
   /** A Stage page with several Pools, so no one Pool to draw. */
   | { kind: "stage"; status: string; pools: number; participants: number };
 
@@ -77,6 +93,7 @@ export interface CardBranding {
 const NAME_MAX = 60;
 const ENTRY_MAX = 24;
 const COLUMN_MATCHES_MAX = 4;
+const STANDINGS_ROWS_SHOWN = 4;
 const WINNERS_ROUNDS_SHOWN = 3;
 
 const poolLabel = (pool: Pick<PagePool, "label" | "number">) => pool.label ?? `Pool ${pool.number}`;
@@ -103,10 +120,19 @@ const matchOf = (match: PageMatch | undefined): CardMatch => ({
   b: slotOf(match, "B"),
 });
 
-function naming(page: TournamentPage) {
-  return page.bracket
-    ? bracketNaming(page.bracket.layout, page.bracket.nameRoundsFrom ?? 8, page.bracket.roundNames)
-    : null;
+/** How the Bracket a Match is in names its Rounds, or `null` for a round robin Match. */
+function naming(page: TournamentPage, bracketId: string | null) {
+  const segment = page.segments.find((s) => s.kind === "bracket" && s.bracketId === bracketId);
+  const bracket = segment?.kind === "bracket" ? segment.bracket : null;
+  return bracket ? bracketNaming(bracket.layout, bracket.nameRoundsFrom ?? 8, bracket.roundNames) : null;
+}
+
+/** The round robin Stages of the page, each with its data. */
+function roundRobins(page: TournamentPage): { stage: PageStage; data: RoundRobinData }[] {
+  return page.stages.flatMap((stage) => {
+    const data = stage.format === "ROUND_ROBIN" ? roundRobinOf(page, stage) : null;
+    return data ? [{ stage, data }] : [];
+  });
 }
 
 /** The Stage a running Tournament is in: the one Started, or else the next one up. */
@@ -118,24 +144,66 @@ function currentStage(page: TournamentPage): PageStage | null {
   );
 }
 
+/** One side of a round robin Match on the card. */
+function roundRobinSlot(data: RoundRobinData, match: RoundRobinMatch, seed: number): CardSlot {
+  const name = fitText(
+    data.participants.find((p) => p.seed === seed)?.entryName ?? `Seed ${seed}`,
+    ENTRY_MAX,
+  );
+  const result = sideResult(match, seed);
+  if (!result) return { name, score: null, won: false, dq: false };
+  return {
+    name,
+    score: result.kind === "played" ? result.games : null,
+    won: result.won,
+    dq: result.kind === "dq" && result.dq,
+  };
+}
+
 /** The last three Completed Matches, newest first. `completedAt` is when each was last decided (ms), by Match id. */
 export function recentResults(
   page: TournamentPage,
   completedAt: ReadonlyMap<string, number>,
   count = 3,
 ): CardResult[] {
-  const rounds = naming(page);
-  return page.matches
-    .filter((m) => m.status === "COMPLETED" && m.result && m.participantA && m.participantB)
-    .sort(
-      (x, y) =>
-        (completedAt.get(y.matchId) ?? 0) - (completedAt.get(x.matchId) ?? 0) || y.version - x.version,
-    )
+  const all: { id: string; version: number; result: CardResult }[] = [
+    ...page.matches
+      .filter((m) => m.status === "COMPLETED" && m.result && m.participantA && m.participantB)
+      .map((m) => ({
+        id: m.matchId,
+        version: m.version,
+        result: {
+          round: fitText(
+            ((rounds) => (rounds ? roundName(rounds, m.position) : `Round ${m.round}`))(
+              naming(page, m.bracketId),
+            ),
+            NAME_MAX,
+          ),
+          ...matchOf(m),
+        },
+      })),
+    // A round robin Match has no Bracket Round to name: its Round in the Pool.
+    ...roundRobins(page).flatMap(({ data }) =>
+      data.matches
+        .filter((m) => m.status === "completed" && m.matchId !== null)
+        .map((m) => ({
+          id: m.matchId!,
+          version: m.version,
+          result: {
+            round: fitText(
+              `${data.stage.pools.length > 1 ? `Pool ${m.position.pool} · ` : ""}Round ${m.position.round}`,
+              NAME_MAX,
+            ),
+            a: roundRobinSlot(data, m, m.participantA),
+            b: roundRobinSlot(data, m, m.participantB),
+          },
+        })),
+    ),
+  ];
+  return all
+    .sort((x, y) => (completedAt.get(y.id) ?? 0) - (completedAt.get(x.id) ?? 0) || y.version - x.version)
     .slice(0, count)
-    .map((m) => ({
-      round: fitText(rounds ? roundName(rounds, m.position) : `Round ${m.round}`, NAME_MAX),
-      ...matchOf(m),
-    }));
+    .map((m) => m.result);
 }
 
 /** Participants still in: not knocked out (no Placement yet, and the winner counts as in) and not DQ'd from the Tournament. */
@@ -146,10 +214,18 @@ export function participantsStillIn(page: TournamentPage): number {
 
 /** A Pool's final Rounds: its last three Winners Bracket Rounds, its Losers Finals, and Grand Finals if it holds it. */
 export function poolColumns(page: TournamentPage, pool: PagePool): CardColumn[] {
-  if (!page.bracket) return [];
-  const { layout } = page.bracket;
-  const rounds = bracketNaming(layout, page.bracket.nameRoundsFrom ?? 8, page.bracket.roundNames);
-  const inPool = sectionMatches(layout, pool.section);
+  const stage = page.stages.find((s) => s.pools.some((p) => p.poolId === pool.poolId));
+  const bracket = stage ? bracketOf(page, stage) : null;
+  if (!bracket) return [];
+  const { layout } = bracket;
+  const rounds = bracketNaming(layout, bracket.nameRoundsFrom ?? 8, bracket.roundNames);
+  // A Match against a vacant Entry Seed is a Bye (stage-sequences spec §2.2): it isn't drawn.
+  const vacant = new Set(bracket.vacant ?? []);
+  const confirmed = new Map(bracket.matches.map((m) => [positionKey(m.position), m]));
+  const inPool = sectionMatches(layout, pool.section).filter((m) => {
+    const state = confirmed.get(positionKey(m.position));
+    return !(state && [state.participantA, state.participantB].some((s) => s !== null && vacant.has(s)));
+  });
   const states = new Map(
     page.matches.filter((m) => m.poolId === pool.poolId).map((m) => [positionKey(m.position), m]),
   );
@@ -233,7 +309,25 @@ export function selectCard(
     pool && stage.pools.length > 1 ? `${stage.name} · ${poolLabel(pool)}` : stage.name,
     NAME_MAX,
   );
-  if (stage.status === "DRAFT" || !page.bracket) {
+  // A round robin Pool (or the Stage's only Pool): its top Standings in place of a mini Bracket (spec §7.3).
+  const stageRobin = stage.format === "ROUND_ROBIN" ? roundRobinOf(page, stage) : null;
+  if (stageRobin && stage.status !== "DRAFT") {
+    const model = target && poolModels(stageRobin).find((m) => m.number === target.number);
+    if (!model) {
+      const status = stage.status === "COMPLETED" ? "Completed" : "Started";
+      return { ...head, context, body: { kind: "stage", status, pools: stage.pools.length, participants } };
+    }
+    const names = new Map(stageRobin.participants.map((p) => [p.seed, p]));
+    const rows = model.standings.slice(0, STANDINGS_ROWS_SHOWN).map((row) => ({
+      position: row.position,
+      name: fitText(names.get(row.seed)?.entryName ?? `Seed ${row.seed}`, ENTRY_MAX),
+      won: row.matchesWon,
+      lost: row.matchesLost,
+      dq: row.dqFromTournament,
+    }));
+    return { ...head, context, body: { kind: "standings", rows, soFar: !model.complete } };
+  }
+  if (stage.status === "DRAFT" || !bracketOf(page, stage)) {
     const start =
       page.status === "DRAFT" && page.schedule
         ? formatVenueTime(page.schedule.startsAt, page.schedule.timeZone)
@@ -257,6 +351,19 @@ export function maxMatchVersion(
   for (const m of page.matches) {
     if (pool ? m.poolId !== pool.poolId : stage && m.stageId !== stage.stageId) continue;
     max = Math.max(max, m.version);
+  }
+  // Round robin Matches: a Stage's are its Pools', and a Pool's are its own.
+  for (const robin of roundRobins(page)) {
+    if (
+      pool
+        ? !robin.stage.pools.some((p) => p.poolId === pool.poolId)
+        : stage && robin.stage.stageId !== stage.stageId
+    )
+      continue;
+    for (const m of robin.data.matches) {
+      if (pool && m.position.pool !== pool.number) continue;
+      max = Math.max(max, m.version);
+    }
   }
   return max;
 }
@@ -306,6 +413,10 @@ export function cardAlt(card: Card): string {
       }`;
     case "pool":
       return `${where} (${card.title}): the final Rounds of the Bracket`;
+    case "standings":
+      return `${where} (${card.title}): ${b.soFar ? "standings so far" : "final standings"}${
+        b.rows[0] ? `, led by ${b.rows[0].name}` : ""
+      }`;
     case "stage":
       return `${where} (${card.title}): ${b.status.toLowerCase()}, ${b.pools} Pools, ${count(b.participants)}`;
   }

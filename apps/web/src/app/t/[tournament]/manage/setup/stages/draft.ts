@@ -1,20 +1,29 @@
 import {
   bracketSize,
-  checkStages,
+  checkStageSequence,
   overrideCoverage,
   roundName,
-  tournamentLayout,
+  sequenceLayout,
   validCuts,
   type Format,
-  type StageDefinition,
+  type SequenceStageDefinition,
+  type StageCheck,
   type StageLayout,
   type StageProblem,
   type ValidCut,
 } from "@tournamentarc/bracket-engine";
+import {
+  formatChainName,
+  formatChainOf,
+  STAGE_FORMAT_NAMES,
+  type StageFormat,
+  type TieBreakerChoice,
+} from "@tournamentarc/shared";
 import type { SetupPage } from "@/server/setup-page";
 
 // The Stages editor's draft: what the Admin has typed, the live checks on it, and the text shown
-// next to each field. Everything here is pure, so it's tested without rendering.
+// next to each field. Everything here is pure, so it's tested without rendering. A draft is any
+// sequence of Stages (docs/specs/stage-sequences.md §4): each has its own Format.
 
 export interface OverrideDraft {
   key: string;
@@ -22,17 +31,30 @@ export interface OverrideDraft {
   firstTo: string;
 }
 
+export const DEFAULT_TIE_BREAKER_CHOICES: readonly TieBreakerChoice[] = [
+  "HEAD_TO_HEAD",
+  "GAME_DIFFERENCE",
+  "GAMES_WON",
+];
+
 export interface StageDraft {
   key: string;
   name: string;
-  /** A number, or empty on the last Stage. */
+  format: StageFormat;
+  /** Elimination Stages: a number, or empty on the last Stage. Round robin Stages work theirs out. */
   cut: string;
   pools: string;
   firstTo: string;
+  /** Elimination Stages only. */
   overrides: OverrideDraft[];
+  /** Round robin Stages only: Qualifiers per Pool, empty on the last Stage. */
+  qualifiers: string;
+  /** Round robin Stages only, in the Admin's order. Seed is implied last. */
+  tieBreakers: TieBreakerChoice[];
 }
 
-export const engineFormat = (format: SetupPage["format"]): Format =>
+/** An elimination Format as the engine names it. */
+export const engineFormat = (format: Exclude<StageFormat, "ROUND_ROBIN">): Format =>
   format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination";
 
 // Keys end up in DOM ids, so what the server renders must equal what the client hydrates: saved
@@ -45,7 +67,8 @@ export function draftFromSaved(stages: SetupPage["stages"]): StageDraft[] {
   return stages.map((s, i) => ({
     key: `s${i}`,
     name: s.name,
-    cut: s.cut === null ? "" : String(s.cut),
+    format: s.format,
+    cut: s.format === "ROUND_ROBIN" || s.cut === null ? "" : String(s.cut),
     pools: String(s.poolCount),
     firstTo: String(s.defaultFirstTo),
     overrides: s.firstToOverrides.map((o, j) => ({
@@ -53,6 +76,8 @@ export function draftFromSaved(stages: SetupPage["stages"]): StageDraft[] {
       top: String(o.top),
       firstTo: String(o.firstTo),
     })),
+    qualifiers: s.qualifiersPerPool === null ? "" : String(s.qualifiersPerPool),
+    tieBreakers: s.format === "ROUND_ROBIN" ? [...s.tieBreakers] : [],
   }));
 }
 
@@ -61,20 +86,44 @@ export const whole = (text: string): number | null => (WHOLE.test(text.trim()) ?
 
 export interface StageInput {
   name: string;
+  format: StageFormat;
   cut: number | null;
   poolCount: number;
   defaultFirstTo: number;
   firstToOverrides: { top: number; firstTo: number }[];
+  /** Round robin Stage only: `null` on the last Stage. */
+  qualifiersPerPool?: number | null;
+  /** Round robin Stage only, in order. */
+  tieBreakers?: TieBreakerChoice[];
 }
+
+const isRoundRobin = (s: Pick<StageDraft, "format">) => s.format === "ROUND_ROBIN";
 
 /** What Save sends, or `null` while a field isn't a whole number. */
 export function toInput(draft: readonly StageDraft[]): StageInput[] | null {
   const out: StageInput[] = [];
   for (const [i, s] of draft.entries()) {
     const last = i === draft.length - 1;
-    const cut = last ? null : whole(s.cut);
     const poolCount = whole(s.pools);
     const defaultFirstTo = whole(s.firstTo);
+    if (poolCount === null || defaultFirstTo === null) return null;
+    if (isRoundRobin(s)) {
+      const qualifiers = last ? null : whole(s.qualifiers);
+      if (!last && qualifiers === null) return null;
+      out.push({
+        name: s.name.trim(),
+        format: s.format,
+        // Worked out, as the server does: Pools × Qualifiers per Pool.
+        cut: qualifiers === null ? null : poolCount * qualifiers,
+        poolCount,
+        defaultFirstTo,
+        firstToOverrides: [],
+        qualifiersPerPool: qualifiers,
+        tieBreakers: [...s.tieBreakers],
+      });
+      continue;
+    }
+    const cut = last ? null : whole(s.cut);
     const overrides: { top: number; firstTo: number }[] = [];
     for (const o of s.overrides) {
       const top = whole(o.top);
@@ -82,17 +131,26 @@ export function toInput(draft: readonly StageDraft[]): StageInput[] | null {
       if (top === null || firstTo === null) return null;
       overrides.push({ top, firstTo });
     }
-    if ((!last && cut === null) || poolCount === null || defaultFirstTo === null) return null;
-    out.push({ name: s.name.trim(), cut, poolCount, defaultFirstTo, firstToOverrides: overrides });
+    if (!last && cut === null) return null;
+    out.push({
+      name: s.name.trim(),
+      format: s.format,
+      cut,
+      poolCount,
+      defaultFirstTo,
+      firstToOverrides: overrides,
+    });
   }
   return out;
 }
 
-/** The fields that aren't whole numbers: `stageKey:cut|pools|firstTo`, or `stageKey:override:key:top|firstTo`. */
+/** The fields that aren't whole numbers: `stageKey:cut|pools|firstTo|qualifiers`, or `stageKey:override:key:top|firstTo`. */
 export function notWhole(draft: readonly StageDraft[]): Set<string> {
   const bad = new Set<string>();
   draft.forEach((s, i) => {
-    if (i < draft.length - 1 && whole(s.cut) === null) bad.add(`${s.key}:cut`);
+    const last = i === draft.length - 1;
+    if (!last && !isRoundRobin(s) && whole(s.cut) === null) bad.add(`${s.key}:cut`);
+    if (!last && isRoundRobin(s) && whole(s.qualifiers) === null) bad.add(`${s.key}:qualifiers`);
     if (whole(s.pools) === null) bad.add(`${s.key}:pools`);
     if (whole(s.firstTo) === null) bad.add(`${s.key}:firstTo`);
     for (const o of s.overrides) {
@@ -103,23 +161,42 @@ export function notWhole(draft: readonly StageDraft[]): Set<string> {
   return bad;
 }
 
-function definitions(input: readonly StageInput[]): StageDefinition[] {
-  return input.map((s) => ({
-    cut: s.cut,
-    pools: s.poolCount,
-    firstTo: s.defaultFirstTo,
-    firstToOverrides: s.firstToOverrides,
-  }));
+const engineTieBreaker = (t: TieBreakerChoice) =>
+  ({ HEAD_TO_HEAD: "headToHead", GAME_DIFFERENCE: "gameDifference", GAMES_WON: "gamesWon" })[t] as
+    "headToHead" | "gameDifference" | "gamesWon";
+
+function definitions(input: readonly StageInput[]): SequenceStageDefinition[] {
+  return input.map((s): SequenceStageDefinition => {
+    if (s.format === "ROUND_ROBIN") {
+      return {
+        format: "roundRobin",
+        pools: s.poolCount,
+        qualifiersPerPool: s.qualifiersPerPool ?? null,
+        firstTo: s.defaultFirstTo,
+        tieBreakers: [...(s.tieBreakers ?? []).map(engineTieBreaker), "seed"],
+      };
+    }
+    return {
+      format: engineFormat(s.format),
+      cut: s.cut,
+      pools: s.poolCount,
+      firstTo: s.defaultFirstTo,
+      firstToOverrides: s.firstToOverrides,
+    };
+  });
 }
 
 const seedsUpTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
-/** The engine's Stage checks on the draft, for the Participants entered so far. `null` while a field isn't a number. */
-export function liveCheck(format: Format, participants: number, draft: readonly StageDraft[]) {
+/** The engine's Stage checks on the draft (stage-sequences spec §4.3), for the Participants entered so far. `null` while a field isn't a number. */
+export function liveCheck(participants: number, draft: readonly StageDraft[]): StageCheck | null {
   const input = toInput(draft);
   if (!input) return null;
-  return checkStages({ format, seeds: seedsUpTo(participants), stages: definitions(input) });
+  return checkStageSequence({ seeds: seedsUpTo(participants), stages: definitions(input) });
 }
+
+/** The Format chain the draft makes up, as it's shown: "Round robin → Double Elimination". */
+export const draftChainName = (draft: readonly StageDraft[]) => formatChainName(formatChainOf(draft));
 
 // ---------------------------------------------------------------- Cuts
 
@@ -130,16 +207,71 @@ export function cutLabel(format: Format, cut: ValidCut): string {
     : `Top ${cut.cut} (${cut.winners} + ${cut.losers})`;
 }
 
+/** How many Participants a Stage sends on: Pools × Qualifiers per Pool for round robin, otherwise its Cut. `null` when it isn't a usable number. */
+function cutOf(stage: StageDraft): number | null {
+  if (isRoundRobin(stage)) {
+    const pools = whole(stage.pools);
+    const q = whole(stage.qualifiers);
+    return pools !== null && q !== null && pools >= 1 && q >= 1 ? pools * q : null;
+  }
+  return whole(stage.cut);
+}
+
 /** How many Participants enter each Stage: the Participants for the first, the previous Cut after. */
 export function enteringCounts(participants: number, draft: readonly StageDraft[]): number[] {
   const out: number[] = [];
   let entering = participants;
   for (const [i, s] of draft.entries()) {
     out.push(entering);
-    const cut = i < draft.length - 1 ? whole(s.cut) : null;
+    const cut = i < draft.length - 1 ? cutOf(s) : null;
     if (cut !== null && cut > 0 && cut < entering) entering = cut;
   }
   return out;
+}
+
+/** What a Stage is, next to the Stage before it (spec §2.1, §2.2). */
+export type Link = "first" | "joins" | "newBracket" | "afterRoundRobin" | "roundRobin";
+
+export interface StageContext {
+  /** How many Participants enter the Stage. */
+  entering: number;
+  /** How many enter the Bracket it is part of (the first Stage of its run), for an elimination Stage. */
+  bracketEntering: number;
+  link: Link;
+}
+
+/** For each Stage: who enters it and its Bracket, and how it follows the Stage before it. */
+export function stageContexts(participants: number, draft: readonly StageDraft[]): StageContext[] {
+  const entering = enteringCounts(participants, draft);
+  let bracketEntering = participants;
+  return draft.map((s, i): StageContext => {
+    const before = draft[i - 1];
+    let link: Link;
+    if (!before) link = "first";
+    else if (isRoundRobin(s)) link = "roundRobin";
+    else if (isRoundRobin(before)) link = "afterRoundRobin";
+    else link = before.format === s.format ? "joins" : "newBracket";
+    if (link !== "joins") bracketEntering = entering[i]!;
+    return { entering: entering[i]!, bracketEntering, link };
+  });
+}
+
+/** What the editor says about how a Stage follows the one before it: Brackets join or hand over. */
+export function linkText(link: Link, before: StageDraft | undefined, stage: StageDraft): string | null {
+  if (!before) return null;
+  const format = STAGE_FORMAT_NAMES[stage.format];
+  switch (link) {
+    case "joins":
+      return `Same Format as ${before.name.trim() || "the Stage before"}, so it joins that ${format} Bracket.`;
+    case "newBracket":
+      return `A different elimination Format from ${before.name.trim() || "the Stage before"}, so it starts a new ${format} Bracket at a hand-over.`;
+    case "afterRoundRobin":
+      return `Starts a ${format} Bracket at a hand-over: the Qualifiers from ${before.name.trim() || "the Stage before"} enter it.`;
+    case "roundRobin":
+      return `Round robin Pools at a hand-over: the Qualifiers from ${before.name.trim() || "the Stage before"} enter them.`;
+    default:
+      return null;
+  }
 }
 
 /** Qualifiers per Pool on each side, or `null` when the Cut or Pools aren't usable. */
@@ -163,40 +295,79 @@ export function qualifiersText(format: Format, q: { winners: number; losers: num
 
 // ---------------------------------------------------------------- Stage edits
 
-/** A Cut to start a Stage with: the largest at most half of those entering, else the largest. */
-export function defaultCut(format: Format, participants: number, entering: number): string {
-  const cuts = validCuts(format, participants, entering);
-  const pick = cuts.find((c) => c.cut <= entering / 2) ?? cuts[0];
-  return pick ? String(pick.cut) : "";
+/** The Qualifiers per Pool a round robin Stage gets when it stops being last (round robin spec decision 21). */
+export const DEFAULT_QUALIFIERS = "2";
+
+/** The first valid Cut the editor suggests for an elimination Stage, or `""` while none fits (ui-core §5.5). */
+export function suggestedCut(format: Format, bracketEntering: number, entering: number): string {
+  const first = validCuts(format, bracketEntering, entering)[0];
+  return first ? String(first.cut) : "";
 }
 
-export function newStage(name: string): StageDraft {
-  return { key: newKey(), name, cut: "", pools: "1", firstTo: "3", overrides: [] };
+/** "Pools" or "Bracket", numbered if the name is taken: "Pools 2". */
+function freshName(format: StageFormat, draft: readonly StageDraft[]): string {
+  const base = format === "ROUND_ROBIN" ? "Pools" : "Bracket";
+  const taken = new Set(draft.map((s) => s.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+}
+
+/** A Stage with its Format's defaults (spec §4.1): 1 Pool, the Title's First To, and for round robin the default Tie-breakers. */
+export function newStage(format: StageFormat, draft: readonly StageDraft[], firstTo: number): StageDraft {
+  return {
+    key: newKey(),
+    name: freshName(format, draft),
+    format,
+    cut: "",
+    pools: "1",
+    firstTo: String(firstTo),
+    overrides: [],
+    qualifiers: "",
+    tieBreakers: format === "ROUND_ROBIN" ? [...DEFAULT_TIE_BREAKER_CHOICES] : [],
+  };
 }
 
 /**
- * After adding, removing or moving a Stage: the last has no Cut and one Pool, and every other Stage
- * has a Cut (a suggested one if it had none).
+ * After adding or removing a Stage: the last has 1 Pool and no Cut (and no Qualifiers per Pool), and every
+ * other Stage has one (spec §4.1): 2 Qualifiers per Pool for round robin, the first suggested Cut for elimination.
  */
-export function normalize(format: Format, participants: number, draft: readonly StageDraft[]): StageDraft[] {
-  let entering = participants;
+export function normalize(participants: number, draft: readonly StageDraft[]): StageDraft[] {
+  const contexts = stageContexts(participants, draft);
   return draft.map((s, i) => {
-    const last = i === draft.length - 1;
-    let next = s;
-    if (last) next = { ...s, cut: "", pools: "1" };
-    else if (s.cut.trim() === "") next = { ...s, cut: defaultCut(format, participants, entering) };
-    const cut = whole(next.cut);
-    if (!last && cut !== null && cut > 0 && cut < entering) entering = cut;
-    return next;
+    if (i === draft.length - 1) return { ...s, cut: "", pools: "1", qualifiers: "" };
+    if (isRoundRobin(s)) return s.qualifiers.trim() === "" ? { ...s, qualifiers: DEFAULT_QUALIFIERS } : s;
+    if (s.cut.trim() !== "") return s;
+    const { entering, bracketEntering } = contexts[i]!;
+    return {
+      ...s,
+      cut: suggestedCut(
+        engineFormat(s.format as Exclude<StageFormat, "ROUND_ROBIN">),
+        bracketEntering,
+        entering,
+      ),
+    };
   });
 }
 
-export function move<T>(list: readonly T[], from: number, to: number): T[] {
-  if (to < 0 || to >= list.length) return [...list];
-  const copy = [...list];
-  const [item] = copy.splice(from, 1);
-  copy.splice(to, 0, item!);
-  return copy;
+/** Adds a Stage of `format` after Stage `index` (from 0), or first when `index` is -1. */
+export function addStageAfter(
+  draft: readonly StageDraft[],
+  index: number,
+  format: StageFormat,
+  participants: number,
+  firstTo: number,
+): StageDraft[] {
+  const next = [...draft];
+  next.splice(index + 1, 0, newStage(format, draft, firstTo));
+  return normalize(participants, next);
+}
+
+/** Removes Stage `index` (from 0). */
+export function removeStage(draft: readonly StageDraft[], index: number, participants: number): StageDraft[] {
+  return normalize(
+    participants,
+    draft.filter((_, i) => i !== index),
+  );
 }
 
 // ---------------------------------------------------------------- Override coverage
@@ -246,13 +417,27 @@ export function coverageText(
   return names.length > 0 ? `Top ${top}: ${names.join(", ")}` : `Top ${top}: no Matches in this Stage`;
 }
 
-/** The Rounds each Stage plays, from the engine's layout. `null` while the Stages are blocked. */
-export function stageRoundsOf(format: Format, participants: number, draft: readonly StageDraft[]) {
+/**
+ * The Rounds each elimination Stage plays, by Stage (from 0), from the engine's layout of every Bracket.
+ * `null` while the Stages are blocked.
+ */
+export function stageRoundsOf(
+  participants: number,
+  draft: readonly StageDraft[],
+): (StageLayout | undefined)[] | null {
   // The Rounds don't depend on First To, so an override still being typed doesn't hide them.
   const input = toInput(draft.map((s) => ({ ...s, overrides: [] })));
   if (!input || participants < 2 || input.length === 0) return null;
-  const result = tournamentLayout({ format, seeds: seedsUpTo(participants), stages: definitions(input) });
-  return result.status === "ok" ? result.layout.stages : null;
+  const result = sequenceLayout({ seeds: seedsUpTo(participants), stages: definitions(input) });
+  if (result.status !== "ok") return null;
+  const rounds: (StageLayout | undefined)[] = draft.map(() => undefined);
+  for (const segment of result.layout.segments) {
+    if (segment.kind !== "bracket") continue;
+    segment.stages.forEach((number, i) => {
+      rounds[number - 1] = segment.layout.stages[i];
+    });
+  }
+  return rounds;
 }
 
 // ---------------------------------------------------------------- Problems by field

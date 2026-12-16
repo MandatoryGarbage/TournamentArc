@@ -7,11 +7,14 @@ import {
   overlayBracketMatches,
   overlayMatchRefs,
   overlayQueueRows,
+  overlayRoundRobinMatches,
   poolCompletion,
   type BracketMatchRef,
   type BracketOverlay,
   type QueueRowData,
+  type RoundRobinOverlay,
 } from "@/lib/offline/overlay";
+import type { RoundRobinMatch } from "@/components/round-robin/model";
 import { useOfflineReporting } from "./offline-reporting";
 
 // Thin hooks over lib/offline/overlay.ts. Each is the identity outside the `manage` layout, while
@@ -28,12 +31,27 @@ export function useQueueRows(rows: MatchQueueRow[]): QueueRowData[] {
 const none: ReadonlySet<string> = new Set();
 
 /** The staff Bracket's Match states with Queued reports applied, and which of them are Provisional. */
-export function useBracketOverlay(matches: readonly MatchState[]): BracketOverlay {
+export function useBracketOverlay(matches: readonly MatchState[], bracketId?: string): BracketOverlay {
   const offline = useOfflineReporting();
   const snapshot = offline?.snapshot ?? null;
   const projection = offline?.projection ?? null;
   return useMemo(
-    () => (offline ? overlayBracketMatches(matches, snapshot, projection) : { matches, provisional: none }),
+    () =>
+      offline
+        ? overlayBracketMatches(matches, snapshot, projection, bracketId)
+        : { matches, provisional: none },
+    [offline, matches, snapshot, projection, bracketId],
+  );
+}
+
+/** The staff screen's round robin Matches with Queued reports applied, and which of them are Provisional. */
+export function useRoundRobinOverlay(matches: readonly RoundRobinMatch[]): RoundRobinOverlay {
+  const offline = useOfflineReporting();
+  const snapshot = offline?.snapshot ?? null;
+  const projection = offline?.projection ?? null;
+  return useMemo(
+    () =>
+      offline ? overlayRoundRobinMatches(matches, snapshot, projection) : { matches, provisional: none },
     [offline, matches, snapshot, projection],
   );
 }
@@ -41,9 +59,15 @@ export function useBracketOverlay(matches: readonly MatchState[]): BracketOverla
 /** The Bracket's Match refs (id, position, version) plus Matches only the projection has. */
 export function useMatchRefs<T extends BracketMatchRef>(
   stored: readonly T[],
+  bracketId?: string,
 ): readonly (T | BracketMatchRef)[] {
-  const projection = useOfflineReporting()?.projection ?? null;
-  return useMemo(() => overlayMatchRefs(stored, projection), [stored, projection]);
+  const offline = useOfflineReporting();
+  const projection = offline?.projection ?? null;
+  const snapshot = offline?.snapshot ?? null;
+  return useMemo(
+    () => overlayMatchRefs(stored, projection, snapshot, bracketId),
+    [stored, projection, snapshot, bracketId],
+  );
 }
 
 /** A Pool's completion with Queued reports applied. */

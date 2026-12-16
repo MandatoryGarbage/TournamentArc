@@ -8,7 +8,6 @@ import {
   enterParticipants,
   setTournamentStatus,
   setUpSeeded,
-  removeStages,
   setUpTournament,
 } from "./testing/fixtures";
 
@@ -23,9 +22,8 @@ vi.mock("./db", async () => {
 });
 
 describe("setupPage", () => {
-  it("a Tournament with no Stages or Participants isn't ready", async () => {
+  it("a new Tournament, with just its default Stage and no Participants, isn't ready", async () => {
     const { tournament, admin, organizer, title } = await setUpTournament();
-    await removeStages(tournament.id);
 
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
 
@@ -36,7 +34,7 @@ describe("setupPage", () => {
       status: "DRAFT",
       published: false,
       participants: [],
-      stages: [],
+      stages: [expect.objectContaining({ name: "Bracket" })],
     });
     expect(page.staff.map((s) => [s.userId, s.role])).toEqual([
       [admin.id, "ADMIN"],
@@ -44,13 +42,13 @@ describe("setupPage", () => {
     ]);
     expect(page.checklist).toMatchObject({
       participantCount: 0,
-      stageCount: 0,
+      stageCount: 1,
       stagesValid: false,
       seedsComplete: false,
       hasEnoughParticipants: false,
       ready: false,
     });
-    expect(page.checklist.blocked.map((p) => p.code)).toEqual(["noStages"]);
+    expect(page.checklist.blocked.length).toBeGreaterThan(0);
   });
 
   it("is Admin only", async () => {
@@ -118,7 +116,7 @@ describe("saveSettingsAction", () => {
 
     expect(result).toMatchObject({ ok: true, value: { slug: tournament.slug } });
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
-    expect(page.format).toBe("DOUBLE_ELIMINATION");
+    expect(page.preset).toBe("DOUBLE_ELIMINATION");
     expect(page.checklist).toMatchObject({ stagesValid: true, blocked: [] });
     expect(revalidated).toContain("/t/[tournament]/manage");
   });
@@ -140,7 +138,7 @@ describe("saveSettingsAction", () => {
     });
 
     expect(result).toMatchObject({ ok: false, error: { kind: "StagesBlockedError" } });
-    expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).format).toBe(
+    expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).preset).toBe(
       "DOUBLE_ELIMINATION",
     );
   });

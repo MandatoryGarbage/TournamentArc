@@ -3,7 +3,8 @@ import { failureMessage } from "@/lib/operations/messages";
 import type { OperationFailure } from "@/lib/operations/result";
 import {
   isSyntheticMatchId,
-  matchPosition,
+  queuedPosition,
+  sameBracket,
   mergeMatches,
   positionKey,
   resultOf,
@@ -38,10 +39,8 @@ export type ReplayResult = {
   /**
    * `done`: nothing left to try (some reports may be Conflicts). `offline`: the connection failed;
    * retry on a backoff. `paused`: signed out; resume after signing in. `notAllowed`: access was removed.
-   * `resultsPaused`: the Tournament is Unpublished while in progress, so the server refuses results
-   * (RESULTS_PAUSED); every report is held, in order, and retried on a backoff until it's Published again.
    */
-  outcome: "done" | "offline" | "paused" | "notAllowed" | "resultsPaused";
+  outcome: "done" | "offline" | "paused" | "notAllowed";
   reason?: "signedOut";
   /** Every report with its final status. Reports that were sent stay, as `sent`; see `removeSent`. */
   queue: QueuedReport[];
@@ -63,8 +62,10 @@ const withMatches = (snapshot: BracketSnapshot, incoming: readonly LiveMatch[]):
 /** The latest known server copy of a report's Match: by id, or by position for a Match that was only Provisional. */
 function serverCopy(snapshot: BracketSnapshot, r: QueuedReport): LiveMatch | undefined {
   const byId = isSyntheticMatchId(r.matchId) ? undefined : snapshot.matches.find((m) => m.id === r.matchId);
+  // Positions repeat across Brackets: a report of another Bracket's Match is never matched by position.
+  if (!sameBracket(snapshot, r.bracketId)) return byId;
   const key = positionKey(r.position);
-  return byId ?? snapshot.matches.find((m) => positionKey(matchPosition(m)) === key);
+  return byId ?? snapshot.matches.find((m) => positionKey(queuedPosition(m)) === key);
 }
 
 const samePeople = (m: LiveMatch, r: QueuedReport) =>
@@ -175,13 +176,6 @@ export async function replayQueue(input: ReplayInput): Promise<ReplayResult> {
       return finish("notAllowed");
     }
 
-    if (error.kind === "RuleViolationError" && error.rule === "RESULTS_PAUSED") {
-      // The Tournament is in progress but Unpublished: results are paused, not refused for good. The
-      // report is kept as it is, with everything behind it, and sent once it's Published again.
-      update(r.id, { status: "queued" });
-      return finish("resultsPaused");
-    }
-
     const lostResponseCandidate =
       error.kind === "StaleMatchVersionError" ||
       (error.kind === "RuleViolationError" && error.rule === "MATCH_NOT_READY");
@@ -279,10 +273,15 @@ export async function recheckAfterResolve(
 
 /** The report's own Match and every Match upstream of it that the snapshot holds. */
 function upstreamRows(snapshot: BracketSnapshot, r: QueuedReport): LiveMatch[] {
+  // A round robin Match has nothing upstream: just its own row.
+  if (!snapshot.running) {
+    const own = serverCopy(snapshot, r);
+    return own ? [own] : [];
+  }
   const layout = new Map(snapshot.running.layout.matches.map((m) => [positionKey(m.position), m]));
   const reset = snapshot.running.layout.grandFinalsReset;
   if (reset) layout.set(positionKey(reset.position), reset);
-  const rows = new Map(snapshot.matches.map((m) => [positionKey(matchPosition(m)), m]));
+  const rows = new Map(snapshot.matches.map((m) => [positionKey(queuedPosition(m)), m]));
   const seen = new Set<string>();
   const out: LiveMatch[] = [];
   const visit = (k: string) => {

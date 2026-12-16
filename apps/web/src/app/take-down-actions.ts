@@ -8,10 +8,13 @@ import {
   revalidateManage,
   revalidatePublicPages,
 } from "@/server/revalidate-tournament";
+import type { TakeDownTarget } from "@tournamentarc/shared";
 import { takeDownEvent, takeDownTournament } from "@/server/take-down";
+import { lookUpTakeDownTarget } from "@/server/take-down-lookup";
 
 // Server Actions for a site admin's Take down (ADR-0005, Moderation), used from the public Tournament
-// and Event pages. The pages are a 404 afterwards, so the client leaves them for `/`.
+// and Event pages (the client leaves them for `/`, as they're a 404 afterwards) and from the Take down
+// page (`/admin/take-down`), which also looks things up.
 
 export async function takeDownTournamentAction(input: { tournamentId: string }) {
   return runOperation(async () => {
@@ -29,4 +32,9 @@ export async function takeDownEventAction(input: { eventId: string }) {
     revalidateManage();
     revalidateEventPages();
   });
+}
+
+/** What a pasted link or slug points to, for the Take down page. Site admins only. */
+export async function lookUpTakeDownTargetAction(input: TakeDownTarget) {
+  return runOperation(async () => lookUpTakeDownTarget(getDb(), (await requireUser()).id, input));
 }

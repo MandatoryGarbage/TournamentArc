@@ -1,5 +1,12 @@
 import { doubleEliminationLayout } from "./double-elimination";
-import type { BracketLayout, BracketSide, LayoutMatch, MatchPosition, MatchSource } from "./layout";
+import type {
+  BracketLayout,
+  BracketSide,
+  LayoutMatch,
+  MatchDestination,
+  MatchPosition,
+  MatchSource,
+} from "./layout";
 import { bracketSize, standardSeedOrder } from "./seeding";
 import { singleEliminationLayout } from "./single-elimination";
 
@@ -36,6 +43,13 @@ export interface TournamentInput {
    */
   seeds: readonly number[];
   stages: readonly StageDefinition[];
+  /**
+   * Whether the Tournament carries on after this Bracket (stage sequences spec §2.1): its last
+   * Stage then has a Cut like any other, plays to it and hands over, instead of playing to the
+   * end of the Bracket. The layout holds only the Matches played up to the Cut: no Grand Finals,
+   * and a Match's `winnerTo` (or `loserTo`) is dropped where it would lead past the Cut.
+   */
+  continues?: boolean;
 }
 
 export type StageProblemCode =
@@ -56,8 +70,18 @@ export type StageProblemCode =
   | "invalidOverride"
   | "overrideOutsideStage"
   | "duplicateOverride"
+  // Round robin (see stage-sequence.ts)
+  | "roundRobinOnlyPools"
+  | "invalidPools"
+  | "roundRobinPoolTooSmall"
+  | "roundRobinPoolTooLarge"
+  | "invalidQualifiersPerPool"
+  | "poolNotLargerThanQualifiers"
+  | "cutTooSmall"
+  | "invalidTieBreakers"
   // Warnings
-  | "poolUnderTwiceQualifiers";
+  | "poolUnderTwiceQualifiers"
+  | "roundRobinPoolLong";
 
 /** Something wrong with the Stage definitions, for showing to an Admin. */
 export interface StageProblem {
@@ -250,7 +274,7 @@ function plan(input: TournamentInput): { check: StageCheck; stages: PlannedStage
 
   stages.forEach((definition, i) => {
     const number = i + 1;
-    const last = i === stages.length - 1;
+    const last = i === stages.length - 1 && input.continues !== true;
     const problem = (code: StageProblemCode, message: string) =>
       blocked.push({ code, stage: number, message });
 
@@ -434,17 +458,25 @@ function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayou
     return i;
   };
 
+  const continues = input.continues === true;
+  // Rounds past the last Stage's Cut aren't played here: they take the last Stage's Pool count.
+  const poolsAt = (round: number): number => {
+    const i = planned.findIndex((s) => s.winnersRounds.includes(round));
+    return planned[i < 0 ? planned.length - 1 : i]!.definition.pools;
+  };
+
   const ranked: BracketLayout =
     format === "singleElimination"
       ? singleEliminationLayout(n)
       : doubleEliminationLayout(
           n,
-          range(1, Math.log2(size)).map((round) => planned[stageOf("winners", round)]!.definition.pools),
+          range(1, Math.log2(size)).map((round) => poolsAt(round)),
         );
-  const bracket = withStoredSeeds(
+  const stored = withStoredSeeds(
     ranked,
     [...input.seeds].sort((a, b) => a - b),
   );
+  const bracket = continues ? cutAtLastStage(stored, planned) : stored;
 
   const stages = planned.map((s, i): StageLayout => {
     const pools = s.definition.pools;
@@ -479,9 +511,40 @@ function build(input: TournamentInput, planned: PlannedStage[]): TournamentLayou
     bracket,
     stages,
     matches: bracket.matches.map(annotate),
-    grandFinalsReset: bracket.format === "doubleElimination" ? annotate(bracket.grandFinalsReset) : null,
+    grandFinalsReset:
+      bracket.format === "doubleElimination" && !continues ? annotate(bracket.grandFinalsReset) : null,
   };
 }
+
+/**
+ * The Bracket with only the Matches played up to the last Stage's Cut. A destination that would
+ * lead past the Cut is dropped: a winner goes on to the next Stage of the Tournament, and a
+ * Winners Bracket loser waiting to drop is simply still in (the Qualifier).
+ */
+function cutAtLastStage<L extends BracketLayout>(layout: L, planned: readonly PlannedStage[]): L {
+  const lastWinners = Math.max(0, ...planned.flatMap((s) => s.winnersRounds));
+  const lastLosers = Math.max(0, ...planned.flatMap((s) => s.losersRounds));
+  const played = ({ side, round }: MatchPosition) =>
+    side === "winners" ? round <= lastWinners : side === "losers" && round <= lastLosers;
+  const kept = layout.matches.filter((m) => played(m.position));
+  const exists = new Set(kept.map((m) => positionKey(m.position)));
+  const reachable = (d: MatchDestination | undefined) =>
+    d && exists.has(positionKey(d.match)) ? d : undefined;
+  return {
+    ...layout,
+    matches: kept.map((m): LayoutMatch => {
+      const { loserTo, ...rest } = m;
+      const drop = reachable(loserTo);
+      return {
+        ...rest,
+        winnerTo: reachable(m.winnerTo ?? undefined) ?? null,
+        ...(drop ? { loserTo: drop } : {}),
+      };
+    }),
+  };
+}
+
+const positionKey = (p: MatchPosition) => `${p.side}:${p.round}:${p.position}`;
 
 /** Swaps each Seed rank (1 = top) in a layout for the stored Seed at that rank. */
 function withStoredSeeds<L extends BracketLayout>(layout: L, sorted: readonly number[]): L {

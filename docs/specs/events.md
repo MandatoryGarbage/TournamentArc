@@ -55,7 +55,7 @@ An Event has no Title, Format or First To. Those stay on each Tournament. Two To
 - An Event Admin **Publishes** it to announce it. Registration opens only on a Published Event ([registration spec](registration.md) §3.2).
 - **Publishing an Event publishes all its Tournaments with it**, in the same transaction: every Tournament in it that still exists (not deleted or taken down) becomes Published, and one that already was stays as it is. The Event Admin is the actor for all of them and needs no role in each Tournament. Publishing an Event that's already Published changes nothing.
 - An Unpublished Event's Tournaments can't be seen, whatever their own state. **Publishing a Tournament, or starting its Stage 1, publishes its Event automatically.**
-- **An Event Admin can Unpublish the Event from any state**, including while Tournaments in it are in progress or Completed. It cascades: in the same transaction every Tournament in it that still exists is Unpublished too and its registration closed. Publishing the Event again restores everything intact. A Tournament in progress that's Unpublished has its results paused (UI core §5.3).
+- **An Event Admin can Unpublish the Event from any state**, including while Tournaments in it are in progress or Completed. It cascades: in the same transaction every Tournament in it that still exists is Unpublished too and its registration closed. Publishing the Event again restores everything intact.
 - A Published Event can hold Unpublished Tournaments: one **created in** an already-Published Event stays Unpublished until its own Admin Publishes it (for example a side bracket added late). They stay hidden until they're Published.
 
 ### 2.4 Status
@@ -169,7 +169,7 @@ From top to bottom:
 3. **Players:** one row per Registration, with the Tournaments they entered. Only **Entry Names** are shown, never the Player's own name (for a self-registered Player that's their Discord display name): the row is labelled with the Entry Name of their first Tournament, and an entry under a different Entry Name says so. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
 4. **Register:** while the Event's registration is open ([registration spec](registration.md) §4.2).
 
-It updates live from its Tournaments' live updates.
+It updates live from its Tournaments' live updates, a few seconds behind: each viewer waits a random moment before reading it again, so they don't all reload it at once.
 
 ### 6.3 The Event dashboard
 
@@ -179,7 +179,7 @@ Sections for **Settings** (§2.1), **Branding** (§2.2), **Registration** (one s
 
 - **A Tournament page inside an Event** uses the Event's branding. Its header links back to the Event ("FGC Monthly #12 › SF6"), and a **switcher** jumps to the Event's other Published Tournaments. Otherwise it's the same as a standalone Tournament page.
 - **Staff:** the `/manage` navigation (UI core §4) has a **Tournament switcher** for staff with roles in more than one of the Event's Tournaments. It opens the same screen (Queue, Bracket, Participants, Setup) in the other Tournament.
-- **Home:** a Published Event is **one card**, with its Published Tournaments nested inside. It's ordered with standalone Tournaments by when its first Tournament started, or by its start date while Upcoming. Its Tournaments aren't listed again on their own. Standalone Tournaments that haven't started and have a start time come first (UI core §4), and the cards of an Event's Tournaments show their start.
+- **Home:** a Published Event is **one card**, with its Published Tournaments nested inside. It's ordered with standalone Tournaments by when its first Tournament started, or by its start date while Upcoming. Its Tournaments aren't listed again on their own. It's listed while any of its Published Tournaments is, so an Event whose only Published Tournaments are Drafts more than 14 days past their start time leaves Home too (not My Tournaments). Standalone Tournaments that haven't started and whose start time is still ahead come first (UI core §4), and the cards of an Event's Tournaments show their start.
 - **My Tournaments:** an Event where the User has an Event role shows as one card. A Tournament where they only have a Tournament role shows on its own, with the Event's name on it.
 
 ## 7. Placements across an Event

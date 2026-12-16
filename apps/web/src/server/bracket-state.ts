@@ -1,5 +1,5 @@
 import {
-  tournamentLayout,
+  isVacantMatch,
   type BracketSide as EngineSide,
   type Correction,
   type MatchPosition,
@@ -13,7 +13,9 @@ import {
 import type { BracketSide, Match, MatchStatus, Prisma } from "@tournamentarc/db";
 import { StaleMatchVersionError } from "./errors";
 import type { Tx } from "./operation";
-import { storedStages, toEngineFormat, type SeededParticipant, type StoredStages } from "./stage-checks";
+import type { LoadedSequence } from "./sequence-state";
+import { bracketSide, type BracketMatchSide } from "./tournament-format";
+import type { SeededParticipant, StoredStages } from "./stage-checks";
 
 // The bridge between stored Matches and the bracket engine's Match states (spec §2, "The engine and
 // the database"). The engine names Participants by stored Seed and Matches by position in the
@@ -26,7 +28,7 @@ const sides: Record<EngineSide, BracketSide> = {
   losers: "LOSERS",
   grandFinals: "GRAND_FINALS",
 };
-const engineSides: Record<BracketSide, EngineSide> = {
+const engineSides: Record<BracketMatchSide, EngineSide> = {
   WINNERS: "winners",
   LOSERS: "losers",
   GRAND_FINALS: "grandFinals",
@@ -98,7 +100,7 @@ export function toMatchState(row: MatchStateColumns, seeds: SeedMap): MatchState
         : { outcome: "played", winner, scoreA: row.scoreA!, scoreB: row.scoreB! };
   }
   return {
-    position: { side: engineSides[row.side], round: row.round, position: row.position },
+    position: { side: engineSides[bracketSide(row.side)], round: row.round, position: row.position },
     participantA: seed(row.participantAId),
     participantB: seed(row.participantBId),
     status: engineStatuses[row.status],
@@ -130,87 +132,47 @@ export function toMatchColumns(state: MatchState, seeds: SeedMap): MatchStateCol
 /** A Tournament's Bracket as stored, ready to hand to the engine. */
 export interface LoadedBracket {
   tournamentId: string;
+  /**
+   * This Bracket's identity: the Stage that starts it (`Match.bracketId`, docs/specs/stage-sequences.md
+   * §9). It's `stages[0]`, since a Bracket's Stages are the elimination ones.
+   */
+  bracketId: string;
   /** The layout, Grand Finals Reset setting and DQs from the Tournament. */
   running: RunningTournament;
   /** Every stored Match, as the engine sees it. */
   matches: MatchState[];
   /** Warnings from the Stage checks (spec §4.1 rule 6). */
   warnings: StageProblem[];
-  /** Every Participant, top Seed first. */
+  /**
+   * Every Participant in the Bracket, top Seed first. With Pools before it these are the Qualifiers, by
+   * Entry Seed (the engine's Seed in the Bracket, round-robin spec §2.6): `seed` is that.
+   */
   participants: SeededParticipant[];
-  /** The stored Stages in play order, each with its Pool ids in order. */
+  /**
+   * The Bracket's Stages in play order, each with its Pool ids in order: the engine's Stage `n` is
+   * `stages[n - 1]`. With Pools before it these leave out the round robin Stage (`stageOffset`).
+   */
   stages: StoredStages["stages"];
+  /** Participant id ↔ the Seed the engine knows them by: the Entry Seed, with Pools before the Bracket. */
   seeds: SeedMap;
-  /** Each stored Match's row, by positionKey. */
+  /** Each stored Match's row, by positionKey. A Match against a vacant Entry Seed has none (`phantom`). */
   rows: ReadonlyMap<string, Match>;
-}
-
-export type BracketLoad =
-  | ({ status: "ok" } & LoadedBracket)
-  | {
-      /** The Stages can't be laid out: only possible in Draft, since Start Stage needs them to pass. */
-      status: "blocked";
-      blocked: StageProblem[];
-      warnings: StageProblem[];
-      participants: SeededParticipant[];
-    };
-
-/**
- * Reads a Tournament's layout and stored Matches. Call it after lockTournament, in the same
- * transaction, so nothing changes underneath.
- *
- * In Draft, Participants without a Seed get placeholder Seeds (see storedStages). No Match exists
- * then, and Start Stage refuses to start Stage 1 until everyone is seeded, so a placeholder Seed is
- * never written to a Match.
- */
-export async function loadBracket(tx: Tx, tournamentId: string): Promise<BracketLoad> {
-  // One after another: a transaction has one connection, and pg warns about overlapping queries on it.
-  const stored = await storedStages(tx, tournamentId);
-  const tournament = await tx.tournament.findUniqueOrThrow({
-    where: { id: tournamentId },
-    select: {
-      grandFinalsReset: true,
-      participants: {
-        where: { tournamentDqAt: { not: null } },
-        select: { id: true },
-        orderBy: [{ tournamentDqAt: "asc" }, { id: "asc" }],
-      },
-    },
-  });
-  // In Bracket order: the engine returns the Matches it changes in the order given, so this is the
-  // order operations return them in. Without it, Postgres may return rows in any order.
-  const rows = await tx.match.findMany({
-    where: { tournamentId },
-    orderBy: [{ side: "asc" }, { round: "asc" }, { position: "asc" }],
-  });
-
-  const result = tournamentLayout({ ...stored.input, format: toEngineFormat(stored.format) });
-  if (result.status === "blocked") {
-    return {
-      status: "blocked",
-      blocked: result.blocked,
-      warnings: result.warnings,
-      participants: stored.participants,
-    };
-  }
-
-  const seeds = seedMap(stored.participants);
-  const matches = rows.map((row) => toMatchState(row, seeds));
-  return {
-    status: "ok",
-    tournamentId,
-    running: {
-      layout: result.layout,
-      reset: tournament.grandFinalsReset,
-      dqFromTournament: tournament.participants.map((p) => seeds.seedOf(p.id)),
-    },
-    matches,
-    warnings: result.warnings,
-    participants: stored.participants,
-    stages: stored.stages,
-    seeds,
-    rows: new Map(rows.map((row, i) => [positionKey(matches[i]!.position), row])),
-  };
+  /** The segment's place in the sequence, from 0. */
+  segment: number;
+  /** Whether it holds the last Stage: it plays to the end of the Tournament instead of handing over. */
+  last: boolean;
+  /** Whether the segment after it has started: who leaves it can no longer change. */
+  nextStarted: boolean;
+  /** The whole Tournament this Bracket was read with, for Placements. */
+  sequence: LoadedSequence;
+  /**
+   * The vacant Entry Seeds (round-robin spec §2.5, decision 19): a Participant DQ'd from the
+   * Tournament in a qualifying place doesn't qualify and isn't replaced, so nobody holds their Bracket
+   * Seed and it plays as a Bye. The engine expresses that with a Participant DQ'd from the Tournament,
+   * so Matches involving one complete by DQ at once. They're hidden everywhere and never stored: the
+   * states in `matches` have them, `rows` doesn't, and `saveProgression` never writes them.
+   */
+  phantom: ReadonlySet<number>;
 }
 
 export interface SaveOptions {
@@ -219,6 +181,22 @@ export interface SaveOptions {
    * the engine completed (a DQ from the Tournament) is recorded with no reporter.
    */
   reportedBy?: { position: MatchPosition; userId: string };
+  /** Collects the rows deleted because a vacant Entry Seed reached them (a Bye isn't a Match). */
+  removed?: Match[];
+}
+
+/** The Pool a Match at `position` is stored in, as the layout places it. */
+export function poolIdOf(bracket: LoadedBracket, position: MatchPosition): string {
+  const key = positionKey(position);
+  const reset = bracket.running.layout.grandFinalsReset;
+  const layout =
+    reset && positionKey(reset.position) === key
+      ? reset
+      : bracket.running.layout.matches.find((m) => positionKey(m.position) === key);
+  if (!layout) throw new Error(`${key} isn't in the Bracket layout`);
+  const poolId = bracket.stages[layout.stage - 1]?.poolIds[layout.pool - 1];
+  if (!poolId) throw new Error(`Stage ${layout.stage} has no stored Pool ${layout.pool}`);
+  return poolId;
 }
 
 /**
@@ -238,9 +216,6 @@ export async function saveProgression(
 ): Promise<Match[]> {
   const now = new Date();
   const states = new Map(progression.matches.map((m) => [positionKey(m.position), m]));
-  const layoutMatches = new Map(bracket.running.layout.matches.map((m) => [positionKey(m.position), m]));
-  const reset = bracket.running.layout.grandFinalsReset;
-  if (reset) layoutMatches.set(positionKey(reset.position), reset);
   const reportedKey = options.reportedBy && positionKey(options.reportedBy.position);
 
   /** Who reported the result and when, given the columns being written and the row before (if any). */
@@ -263,14 +238,21 @@ export async function saveProgression(
     return state;
   };
 
-  const created: Prisma.MatchCreateManyInput[] = progression.created.map((position) => {
+  // A Match against a vacant Entry Seed is a Bye, not a Match: it's never stored.
+  const phantom = (state: MatchState) => isVacantMatch(state, bracket.phantom);
+  const real = progression.created.filter((position) => !phantom(stateAt(position)));
+
+  const created: Prisma.MatchCreateManyInput[] = real.map((position) => {
     const state = stateAt(position);
-    const layout = layoutMatches.get(positionKey(position));
-    if (!layout) throw new Error(`${positionKey(position)} isn't in the Bracket layout`);
-    const poolId = bracket.stages[layout.stage - 1]?.poolIds[layout.pool - 1];
-    if (!poolId) throw new Error(`Stage ${layout.stage} has no stored Pool ${layout.pool}`);
+    const poolId = poolIdOf(bracket, position);
     const columns = toMatchColumns(state, bracket.seeds);
-    return { tournamentId: bracket.tournamentId, poolId, ...columns, ...reporting(state, columns, null) };
+    return {
+      tournamentId: bracket.tournamentId,
+      bracketId: bracket.bracketId,
+      poolId,
+      ...columns,
+      ...reporting(state, columns, null),
+    };
   });
   const inserted =
     created.length === 0
@@ -278,13 +260,18 @@ export async function saveProgression(
       : await tx.match.createManyAndReturn({ data: created }).then((rows) => {
           // createManyAndReturn doesn't promise to keep the input order.
           const byKey = new Map(rows.map((r) => [positionKey(toMatchState(r, bracket.seeds).position), r]));
-          return progression.created.map((p) => byKey.get(positionKey(p))!);
+          return real.map((p) => byKey.get(positionKey(p))!);
         });
 
   const updated: Match[] = [];
   for (const position of progression.updated) {
     const state = stateAt(position);
     const row = bracket.rows.get(positionKey(position));
+    if (phantom(state)) {
+      // Stored while it was waiting on someone, and a vacant Entry Seed has since reached it: it's a Bye now.
+      if (row) options.removed?.push(await deleteMatch(tx, row));
+      continue;
+    }
     if (!row) throw new Error(`${positionKey(position)} isn't stored, so it can't be updated`);
     const columns = toMatchColumns(state, bracket.seeds);
     updated.push(await writeMatch(tx, row, { ...columns, ...reporting(state, columns, row) }));
@@ -336,7 +323,7 @@ export async function saveCorrection(
     if (!row) throw new Error(`${positionKey(position)} isn't stored, so it can't be removed`);
     removed.push(await deleteMatch(tx, row));
   }
-  const written = await saveProgression(tx, bracket, correction, options);
+  const written = await saveProgression(tx, bracket, correction, { ...options, removed });
   return { written, removed };
 }
 

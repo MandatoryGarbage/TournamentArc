@@ -3,11 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
+  bracketFormatOf,
   DESCRIPTION_MAX_LENGTH,
+  FORMAT_NAMES,
   SLUG_MAX_LENGTH,
   slugify,
   type CreateTitleInput,
   type ScheduleInput,
+  type TournamentFormat,
 } from "@tournamentarc/shared";
 import { MarkdownField } from "@/components/markdown/markdown-field";
 import { SaveStatus } from "@/components/save-status";
@@ -21,7 +24,7 @@ import { NO_SCHEDULE, scheduleToCreate, type ScheduleDraft } from "@/lib/schedul
 import { tournamentHref, tournamentManageHref } from "@/lib/tournament-paths";
 import { TitlePicker, type TitleOption } from "./title-picker";
 
-type Format = "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
+type Format = TournamentFormat;
 
 export interface CreateTournamentFormInput {
   name: string;
@@ -90,7 +93,7 @@ export function CreateTournamentForm({
       titleId,
       format,
       // The Reset only applies to Double Elimination, and is on by default.
-      grandFinalsReset: format === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
+      grandFinalsReset: bracketFormatOf(format) === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
       ...(description.trim() !== "" && { description }),
       ...(schedule.startsAt !== "" && { schedule: scheduleToCreate(schedule, zone, event !== undefined) }),
       ...(event && { eventId: event.eventId, checkInEnabled }),
@@ -171,10 +174,17 @@ export function CreateTournamentForm({
         >
           <option value="DOUBLE_ELIMINATION">Double Elimination</option>
           <option value="SINGLE_ELIMINATION">Single Elimination</option>
+          <option value="ROUND_ROBIN">{FORMAT_NAMES.ROUND_ROBIN}</option>
+          <option value="ROUND_ROBIN_SINGLE_ELIMINATION">
+            {FORMAT_NAMES.ROUND_ROBIN_SINGLE_ELIMINATION}
+          </option>
+          <option value="ROUND_ROBIN_DOUBLE_ELIMINATION">
+            {FORMAT_NAMES.ROUND_ROBIN_DOUBLE_ELIMINATION}
+          </option>
         </select>
       </div>
 
-      {format === "DOUBLE_ELIMINATION" && (
+      {bracketFormatOf(format) === "DOUBLE_ELIMINATION" && (
         <div className="flex items-start gap-3">
           <input
             id="tournament-reset"

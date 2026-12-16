@@ -443,3 +443,54 @@ describe("dependencies between reports", () => {
     expect(projectQueue(snapshot, queue).dependsOn.get("r21")).toEqual(["r11", "r12"]);
   });
 });
+
+describe("a Bracket with a vacant Entry Seed (round-robin spec decision 19)", () => {
+  // Double Elimination for 8 with Entry Seeds 5 and 8 vacant. Winners Round 1 is 1 v 8 and 4 v 5,
+  // both Byes, so Losers Round 1 Match 1 is nobody v nobody. 2 v 7 and 3 v 6 are played.
+  const vacancies = () => makeSnapshot({ format: "doubleElimination", seeds: 8, vacant: [5, 8] });
+
+  it("moves a loser past the Bye, with no Match against it", () => {
+    // Seed 8 alone vacant: the loser of 4 v 5 has nobody to play in Losers Round 1.
+    const snapshot = makeSnapshot({ format: "doubleElimination", seeds: 8, vacant: [8] });
+    const queue = queueReport(snapshot, [], winnersAt(1, 2), aWins, "w12");
+
+    const projection = projectQueue(snapshot, queue);
+
+    expect(statusesOf(projection.queue)).toEqual(["queued"]);
+    const loser = rowAt(snapshot.matches, winnersAt(1, 2)).participantBId;
+    const next = rowAt(projection.matches, losersAt(2, 1));
+    expect([next.participantAId, next.participantBId]).toContain(loser);
+    expect(projection.matches.map((m) => m.id).sort()).toEqual(snapshot.matches.map((m) => m.id).sort());
+  });
+
+  it("depends on a report through a Match against a Bye that is still waiting", () => {
+    // Seed 8 alone vacant: Losers Round 1 Match 1 waits on the loser of 4 v 5, who then moves on.
+    const snapshot = makeSnapshot({ format: "doubleElimination", seeds: 8, vacant: [8] });
+    let queue = queueReport(snapshot, [], winnersAt(1, 2), aWins, "w12");
+    queue = queueReport(snapshot, queue, winnersAt(1, 3), aWins, "w13");
+    queue = queueReport(snapshot, queue, winnersAt(1, 4), aWins, "w14");
+    queue = queueReport(snapshot, queue, winnersAt(2, 2), aWins, "w22");
+    // The loser of Winners Round 2 Match 2 drops into Losers Round 2 Match 1 against the loser of 4 v 5.
+    queue = queueReport(snapshot, queue, losersAt(2, 1), aWins, "l21");
+
+    expect(reportDependencies(snapshot, queue).get("l21")).toEqual(["w12", "w22"]);
+  });
+
+  it("plays out the whole Bracket as the server would, Grand Finals Reset included", () => {
+    const snapshot = vacancies();
+    const queue = playOut(snapshot, [], { result: () => bWins });
+    const server = new FakeServer(snapshot);
+    for (const r of queue) server.external(r.position as MatchPosition, r.result);
+
+    const projection = projectQueue(snapshot, queue);
+
+    expect(queue.map((r) => positionKey(r.position))).toContain(positionKey(GRAND_FINALS_RESET));
+    expect(statusesOf(projection.queue)).toEqual(queue.map(() => "queued"));
+    const shown = (matches: typeof projection.matches) =>
+      matches
+        .map((m) => [positionKey(matchPosition(m)), m.participantAId, m.participantBId, m.status, m.winnerId])
+        .sort();
+    expect(shown(projection.matches)).toEqual(shown(server.fetch().matches));
+    expect(projection.pools.get("pool-1-1")).toEqual({ complete: true, provisional: true });
+  });
+});

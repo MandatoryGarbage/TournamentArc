@@ -15,6 +15,7 @@ import {
 import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import type { Db } from "./operation";
 import { scheduleOf } from "./schedule";
+import { tournamentFormat, tournamentFormatChain } from "./tournament-format";
 import { progressOf, progressSelect } from "./tournament-progress";
 
 // The home page's lists (ui-core spec §4, §10; events spec §6.4): the public list of Published
@@ -27,8 +28,11 @@ import { progressOf, progressSelect } from "./tournament-progress";
  * How long a Completed Tournament stays in the home list: it's "recent" while any of its Matches
  * changed (was reported, corrected or DQ'd) in the last 14 days. The last Match to change is when
  * the Tournament completed, unless a correction came later, which keeps it listed a little longer.
- * Draft and Started Tournaments are always listed: Draft ones are coming up, Started ones in progress.
- * An Event is listed while any of its Published Tournaments is.
+ * Started Tournaments are always listed (in progress). So is a Draft one with no start time. A Draft one
+ * with a start time is listed until that start time is more than 14 days past, so one nobody started
+ * leaves Home as a Completed one does (it stays in My Tournaments, which lists everything).
+ * An Event is listed while any of its Published Tournaments is, so one whose only Published Tournaments
+ * are such stale Drafts leaves Home too.
  */
 export const RECENT_DAYS = 14;
 
@@ -65,7 +69,8 @@ function toListItem(row: ListRow, event: EventRef | null): TournamentListItem {
     slug: row.slug,
     eventSlug: event?.slug ?? null,
     title: { titleId: row.title.id, name: row.title.name },
-    format: row.format,
+    format: tournamentFormat(row.stages),
+    formatChain: tournamentFormatChain(row.stages),
     status: row.status,
     participantCount: row._count.participants,
     progress: progressOf(row),
@@ -74,16 +79,26 @@ function toListItem(row: ListRow, event: EventRef | null): TournamentListItem {
   };
 }
 
-/** When it started, or for a Draft Tournament when it was created. */
+/**
+ * When it started; for a Published Draft Tournament with a start time, that start time (which has
+ * passed, or it would be upcoming); for any other Draft Tournament, when it was created.
+ */
 const sortTime = (row: ListRow): number =>
-  (row.stages.find((s) => s.position === 1)?.startedAt ?? row.createdAt).getTime();
+  (
+    row.stages.find((s) => s.position === 1)?.startedAt ??
+    (row.published && row.status === "DRAFT" ? row.startsAt : null) ??
+    row.createdAt
+  ).getTime();
 
 /**
- * When a Published Tournament that hasn't started is scheduled to, or `null` if it has no start time
- * or has started. These sort first, soonest first (ui-core spec §4).
+ * When a Published Tournament that hasn't started is scheduled to, or `null` if it has no start time,
+ * has started, or its start time has passed (`startsAt <= now`). These sort first, soonest first
+ * (ui-core spec §4); once the start time has passed, the Tournament sorts among the rest by it.
  */
-const upcomingStart = (row: ListRow): number | null =>
-  row.published && row.status === "DRAFT" && row.startsAt ? row.startsAt.getTime() : null;
+const upcomingStart = (row: ListRow, now: Date): number | null =>
+  row.published && row.status === "DRAFT" && row.startsAt && row.startsAt > now
+    ? row.startsAt.getTime()
+    : null;
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -101,8 +116,8 @@ function eventSortTime(startDate: Date, tournaments: ListRow[]): number {
 }
 
 /**
- * Upcoming Tournaments with a start time come first, soonest first. The rest follow, newest first,
- * then by id.
+ * Upcoming Tournaments (a start time still ahead) come first, soonest first. The rest follow, newest
+ * first, then by id.
  */
 function homeOrder<T extends { time: number; id: string; upcoming?: number | null }>(a: T, b: T): number {
   const [upA, upB] = [a.upcoming ?? null, b.upcoming ?? null];
@@ -115,9 +130,10 @@ function homeOrder<T extends { time: number; id: string; upcoming?: number | nul
 /**
  * Public. The home list: Published Tournaments that are coming up (Draft), in progress (Started) or
  * recent (Completed, see RECENT_DAYS), and Published Events with such a Tournament. Standalone
- * Tournaments that haven't started and have a start time come first, soonest first. The rest are
- * newest first by when they started, Draft ones (and Upcoming Events, by their start date) by when they
- * were created. An Event is one entry with its Published Tournaments nested (all of them, whatever
+ * Tournaments that haven't started and whose start time is still ahead come first, soonest first. The
+ * rest are newest first by when they started, Draft ones whose start time has passed by that, other Draft
+ * ones (and Upcoming Events, by their start date) by when they were created. A Draft one more than
+ * RECENT_DAYS past its start time isn't listed. An Event is one entry with its Published Tournaments nested (all of them, whatever
  * their status), and those aren't listed on their own. Unpublished Tournaments and Events are never
  * in it, even for their staff: they have My Tournaments. `now` is for tests.
  */
@@ -125,7 +141,8 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
   const recentSince = new Date(now.getTime() - RECENT_DAYS * DAY_MS);
   const homeWorthy: Prisma.TournamentWhereInput = {
     OR: [
-      { status: { in: ["DRAFT", "STARTED"] } },
+      { status: "STARTED" },
+      { status: "DRAFT", OR: [{ startsAt: null }, { startsAt: { gte: recentSince } }] },
       { status: "COMPLETED", matches: { some: { updatedAt: { gte: recentSince } } } },
     ],
   };
@@ -159,7 +176,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
   const entries = [
     ...standalone.map((row) => ({
       time: sortTime(row),
-      upcoming: upcomingStart(row),
+      upcoming: upcomingStart(row, now),
       id: row.id,
       entry: { kind: "tournament", ...toListItem(row, null) } as HomeEntry,
     })),
@@ -191,7 +208,7 @@ export async function homeList(db: Db, now: Date = new Date()): Promise<HomeEntr
  * Tournament they're staff of by a Tournament role only, on its own with its Event's name. A
  * Tournament they hold a role in and also reach through an Event role is only in the Event's card.
  */
-export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> {
+export async function myTournaments(db: Db, userId: string, now: Date = new Date()): Promise<MyEntry[]> {
   const eventRole = { deletedAt: null, roles: { some: { userId } } } satisfies Prisma.EventWhereInput;
   const [events, tournaments] = await Promise.all([
     db.event.findMany({
@@ -231,7 +248,7 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
       };
       return {
         time: sortTime(row),
-        upcoming: upcomingStart(row),
+        upcoming: upcomingStart(row, now),
         id: row.id,
         entry: { kind: "tournament", ...item } as MyEntry,
       };
@@ -264,7 +281,11 @@ export async function myTournaments(db: Db, userId: string): Promise<MyEntry[]> 
  * of the User's Player in a Tournament that hasn't Completed, standalone or in an Event (the view
  * groups them by Event), in the same order as the other lists.
  */
-export async function enteredTournaments(db: Db, userId: string): Promise<EnteredItem[]> {
+export async function enteredTournaments(
+  db: Db,
+  userId: string,
+  now: Date = new Date(),
+): Promise<EnteredItem[]> {
   const rows = await db.participant.findMany({
     where: {
       player: { userId },
@@ -288,7 +309,7 @@ export async function enteredTournaments(db: Db, userId: string): Promise<Entere
   return rows
     .map((row) => ({
       time: sortTime(row.tournament),
-      upcoming: upcomingStart(row.tournament),
+      upcoming: upcomingStart(row.tournament, now),
       id: row.tournament.id,
       item: {
         ...toListItem(row.tournament, row.tournament.event),

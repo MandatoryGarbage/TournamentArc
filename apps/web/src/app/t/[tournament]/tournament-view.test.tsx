@@ -1,6 +1,9 @@
+import { legacyPage, type LegacyStage } from "@/test/legacy-page";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { bracketData, layoutFor, oneStage, Played, W } from "@/components/bracket/fixtures";
+import type { BracketData } from "@/components/bracket/types";
+import type { RoundRobinData } from "@/components/round-robin/model";
 import type {
   PagePlacement,
   PagePool,
@@ -40,7 +43,7 @@ function pool(stage: number, number: number, extra: Partial<PagePool> = {}): Pag
   };
 }
 
-function stage(number: number, name: string, pools: PagePool[], extra: Partial<PageStage> = {}): PageStage {
+function stage(number: number, name: string, pools: PagePool[], extra: Partial<PageStage> = {}): LegacyStage {
   return {
     stageId: `stage-${number}`,
     name,
@@ -53,8 +56,16 @@ function stage(number: number, name: string, pools: PagePool[], extra: Partial<P
   };
 }
 
-function page(extra: Partial<TournamentPage>): TournamentPage {
-  return {
+type Legacy = {
+  bracket?: BracketData | null;
+  roundRobin?: RoundRobinData | null;
+  bracketProjected?: boolean;
+};
+
+function page(
+  extra: Omit<Partial<TournamentPage>, "stages"> & Legacy & { stages?: LegacyStage[] },
+): TournamentPage {
+  return legacyPage({
     tournamentId: "t1",
     name: "Friday Weekly",
     slug: "friday-weekly",
@@ -68,6 +79,7 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     schedule: null,
     title: { titleId: "title-1", name: "Street Fighter 6" },
     format: "DOUBLE_ELIMINATION",
+    formatChain: ["DOUBLE_ELIMINATION"],
     status: "STARTED",
     published: true,
     registrationOpen: false,
@@ -84,11 +96,10 @@ function page(extra: Partial<TournamentPage>): TournamentPage {
     })),
     matches: [],
     placements: [],
-    bracket: null,
     projected: false,
     blocked: [],
     ...extra,
-  };
+  });
 }
 
 const qualifier = (seed: number, side: "winners" | "losers"): PageQualifier => ({
@@ -130,6 +141,13 @@ function poolsThenTop4(): TournamentPage {
 }
 
 describe("TournamentView", () => {
+  it("shows the Format chain in the header", () => {
+    renderWithTheme(
+      <TournamentView page={{ ...poolsThenTop4(), formatChain: ["ROUND_ROBIN", "DOUBLE_ELIMINATION"] }} />,
+    );
+    expect(screen.getByText("Round robin → Double Elimination")).toBeInTheDocument();
+  });
+
   it("shows the name, Title, Format and status in the header", () => {
     renderWithTheme(<TournamentView page={poolsThenTop4()} />);
     expect(screen.getByRole("heading", { level: 1, name: "Friday Weekly" })).toBeInTheDocument();
@@ -301,6 +319,7 @@ describe("TournamentView", () => {
         <TournamentView
           page={page({
             format: "SINGLE_ELIMINATION",
+            formatChain: ["SINGLE_ELIMINATION"],
             bracket: played.data(["Bracket"]),
             stages: [stage(1, "Main", [pool(1, 1)])],
           })}
@@ -423,7 +442,15 @@ describe("TournamentView", () => {
         <TournamentView
           page={{
             ...draft(),
-            bracket: null,
+            segments: [
+              {
+                kind: "bracket",
+                bracketId: "stage-1",
+                stageIds: ["stage-1"],
+                bracket: null,
+                projected: false,
+              },
+            ],
             blocked: [{ code: "tooFewParticipants", message: "Add at least 2 Participants." }] as never,
           }}
         />,

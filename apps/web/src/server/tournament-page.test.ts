@@ -1,5 +1,8 @@
+import { bracketAt, roundRobinAt } from "@/lib/page-segments";
+import { bracketSide } from "./tournament-format";
 import { describe, expect, it } from "vitest";
-import { loadBracket, positionKey } from "./bracket-state";
+import { positionKey } from "./bracket-state";
+import { loadBracket } from "./sequence-state";
 import { dqFromTournament } from "./dq-from-tournament";
 import { NotFoundError } from "./errors";
 import { reportResult } from "./matches";
@@ -11,9 +14,9 @@ import {
   playStage,
   setUpSeeded,
   setUpStartedStage,
-  removeStages,
   setUpTournament,
   type StageInput,
+  createStages,
 } from "./testing/fixtures";
 import {
   pageMatchAt,
@@ -125,7 +128,7 @@ describe("tournamentPage", () => {
       });
     }
 
-    const bracket = page.bracket!;
+    const bracket = bracketAt(page)!;
     expect(bracket.matches).toEqual([]);
     expect(bracket.reset).toBe(true);
     expect(bracket.stageNames).toEqual(["Pools", "Top 4"]);
@@ -154,19 +157,23 @@ describe("tournamentPage", () => {
       [late!.id, null],
     ]);
     // The Projected Bracket still places them, with a placeholder Seed after the last stored one.
-    expect(page.bracket!.participants.at(-1)).toMatchObject({ seed: 5, entryName: late!.entryName });
+    expect(bracketAt(page)!.participants.at(-1)).toMatchObject({ seed: 5, entryName: late!.entryName });
   });
 
   it("returns no Bracket, and why, when the Stages can't be laid out yet", async () => {
     const { tournament, admin } = await setUpTournament();
-    await removeStages(tournament.id);
     await enterParticipants(tournament.id, 3);
+    // A Cut larger than the Participants there are.
+    await createStages(tournament.id, [
+      { name: "Pools", cut: 8, poolCount: 2, defaultFirstTo: 2 },
+      { name: "Top 8", cut: null, poolCount: 1, defaultFirstTo: 3 },
+    ]);
 
     const page = await tournamentPage(db, admin.id, { slug: tournament.slug });
 
-    expect(page.bracket).toBeNull();
+    expect(bracketAt(page)).toBeNull();
     expect(page.blocked.length).toBeGreaterThan(0);
-    expect(page.stages).toEqual([]);
+    expect(page.stages).toHaveLength(2);
   });
 
   it("returns every Match of a Started Double Elimination Tournament with Pools, ready to act on", async () => {
@@ -193,8 +200,9 @@ describe("tournamentPage", () => {
         version: m.version,
         stageId: stageIds[0],
         poolId: m.poolId,
+        bracketId: stageIds[0],
         position: {
-          side: { WINNERS: "winners", LOSERS: "losers", GRAND_FINALS: "grandFinals" }[m.side],
+          side: { WINNERS: "winners", LOSERS: "losers", GRAND_FINALS: "grandFinals" }[bracketSide(m.side)],
           round: m.round,
           position: m.position,
         },
@@ -216,8 +224,8 @@ describe("tournamentPage", () => {
       })),
     );
     // The Bracket gets every Match state, and a staff screen can map a chosen Match back to its row.
-    expect(page.bracket!.matches).toHaveLength(stored.length);
-    const first = page.bracket!.matches[0]!;
+    expect(bracketAt(page)!.matches).toHaveLength(stored.length);
+    const first = bracketAt(page)!.matches[0]!;
     expect(pageMatchAt(page, first.position)).toMatchObject({ matchId: stored[0]!.id, version: 0 });
     expect(pageMatchAt(page, { side: "grandFinals", round: 1, position: 1 })).toBeUndefined();
   });
@@ -293,7 +301,7 @@ describe("tournamentPage", () => {
 
     expect(page.participants.find((p) => p.participantId === dqd.id)!.dqFromTournament).toBe(true);
     expect(page.participants.filter((p) => p.dqFromTournament)).toHaveLength(1);
-    expect(page.bracket!.participants.find((p) => p.seed === 4)!.dqFromTournament).toBe(true);
+    expect(bracketAt(page)!.participants.find((p) => p.seed === 4)!.dqFromTournament).toBe(true);
     const dqMatch = page.matches.find((m) => m.result?.outcome === "DQ")!;
     expect(dqMatch.result).toMatchObject({ dqParticipantId: dqd.id, winnerId: participants[0]!.id });
   });

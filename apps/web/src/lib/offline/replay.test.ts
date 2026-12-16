@@ -9,6 +9,7 @@ import {
   GRAND_FINALS_RESET,
   aWins,
   bWins,
+  losersAt,
   makeSnapshot,
   played,
   queueReport,
@@ -322,32 +323,6 @@ describe("replaying the queue", () => {
       expect(resumed.outcome).toBe("done");
     });
 
-    it("holds every report, in order and unharmed, while results are paused, and sends them after republish", async () => {
-      const { server, run } = setup(chain);
-      const paused: Fault = {
-        before: {
-          kind: "RuleViolationError",
-          rule: "RESULTS_PAUSED",
-          message: "Unpublished, results paused",
-        },
-      };
-      server.faults.push(null, paused);
-      const result = await run();
-
-      // r11 was sent before the Tournament was Unpublished. The refused r12 and everything behind it are
-      // held as they were: not a Conflict, and nothing discarded.
-      expect(result.outcome).toBe("resultsPaused");
-      expect(statuses(result.queue)).toEqual({ r11: "sent", r12: "queued", r21: "queued", r13: "queued" });
-      expect(result.queue.every((r) => r.conflictReason === undefined)).toBe(true);
-      expect(server.calls).toHaveLength(2);
-
-      // Published again: the same queue goes through.
-      const resumed = await run({ snapshot: result.snapshot, queue: result.queue });
-      expect(resumed.outcome).toBe("done");
-      expect(resumed.sent).toEqual(["r12", "r21", "r13"]);
-      expect(server.at(winnersAt(2, 1)).status).toBe("COMPLETED");
-    });
-
     it("marks that report and every remaining one Not allowed when access was removed, and stops", async () => {
       const { server, run } = setup(chain);
       server.faults.push(null, { before: { kind: "ForbiddenError", required: "ORGANIZER" } });
@@ -531,5 +506,27 @@ describe("after a Conflict is resolved", () => {
     const { server, snapshot, queue } = setup(build);
     const result = await recheckAfterResolve({ snapshot, queue, loadMatch: server.loadMatch });
     expect(result).toEqual({ queue, snapshot, offline: false });
+  });
+});
+
+describe("replaying in a Bracket with a vacant Entry Seed", () => {
+  it("sends every report, past the Byes, at the versions the server holds", async () => {
+    const { server, run } = setup(
+      (snapshot) => {
+        let q = queueReport(snapshot, [], winnersAt(1, 2), aWins, "w12");
+        // The loser of 4 v 5 has already moved past the Bye into Losers Round 2.
+        q = queueReport(snapshot, q, winnersAt(1, 3), aWins, "w13");
+        q = queueReport(snapshot, q, winnersAt(1, 4), aWins, "w14");
+        q = queueReport(snapshot, q, winnersAt(2, 2), bWins, "w22");
+        return queueReport(snapshot, q, losersAt(2, 1), aWins, "l21");
+      },
+      { format: "doubleElimination", seeds: 8, vacant: [8] },
+    );
+
+    const result = await run();
+
+    expect(result.outcome).toBe("done");
+    expect(result.sent).toEqual(["w12", "w13", "w14", "w22", "l21"]);
+    expect(server.at(losersAt(2, 1)).status).toBe("COMPLETED");
   });
 });

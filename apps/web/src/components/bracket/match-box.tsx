@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckIcon, ChevronRightIcon, TrophyIcon } from "lucide-react";
+import { createContext, useContext } from "react";
 import { useFlashing } from "@/components/live/live-context";
 import { cn } from "@/lib/utils";
 import { positionKey } from "./section";
@@ -9,6 +10,9 @@ import type { EntryView, NodeView } from "./view";
 
 // The boxes both views draw: a Match, the faded "Reset (if needed)" slot and a Qualifier slot. Each
 // fills its container, so the tree sizes them on its grid and Round-by-Round as list rows.
+
+/** Which Matches are tappable, when not all of them are (see `BracketProps.canSelect`). */
+export const CanSelectContext = createContext<BracketProps["canSelect"]>(undefined);
 
 /** Box height in pixels: two Entry rows and the line between them. */
 export const BOX_HEIGHT = 64;
@@ -84,6 +88,7 @@ function MatchBox({
   const onNow = node.status === "inProgress";
   // A Match that just changed on a live page flashes (ui-core spec §8).
   const flash = useFlashing().has(positionKey(node.position));
+  const canSelect = useContext(CanSelectContext);
   const content = (
     <>
       <EntryRow entry={a} />
@@ -110,7 +115,7 @@ function MatchBox({
     onNow && "border-primary ring-1 ring-primary",
     flash && "match-flash",
   );
-  if (onMatchSelect) {
+  if (onMatchSelect && (canSelect?.(node.position) ?? true)) {
     return (
       <button
         type="button"

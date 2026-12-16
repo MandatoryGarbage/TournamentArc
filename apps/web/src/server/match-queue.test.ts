@@ -133,6 +133,7 @@ describe("matchQueue", () => {
         entryName: participants.find((p) => p.id === stored.participantBId)!.entryName,
         seed: seedOf(stored.participantBId!),
       },
+      busyParticipantIds: [],
     });
     expect(row!.participantA.seed).toBe(1);
   });

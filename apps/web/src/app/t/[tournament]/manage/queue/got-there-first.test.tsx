@@ -41,6 +41,7 @@ const row: MatchQueueRow = {
   firstTo: 3,
   participantA: { participantId: "a", entryName: "Alice", seed: 1 },
   participantB: { participantId: "b", entryName: "Bob", seed: 2 },
+  busyParticipantIds: [],
 };
 
 const reportedByOther: MatchPanelMatch = {
@@ -85,9 +86,9 @@ describe("when another Organizer gets there first (expanded queue row)", () => {
     // The live refresh: the Match is no longer Ready, so it's gone from the queue.
     rerender(queue([]));
 
-    expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
-      "3–0 to Bob",
-    );
+    const notice = (await screen.findByText(/This Match was just reported/)).closest('[role="status"]');
+    expect(notice).toHaveTextContent("Bob wins");
+    expect(notice).toHaveTextContent("3–0 over Alice");
     expect(screen.getByRole("button", { name: "Alice vs Bob" })).toBeVisible();
     expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
@@ -112,9 +113,9 @@ describe("when another Organizer gets there first (expanded queue row)", () => {
 
     await user.click(screen.getByRole("button", { name: "Submit Score" }));
 
-    expect((await screen.findByText(/This Match was just reported:/)).closest("p")).toHaveTextContent(
-      "3–0 to Bob",
-    );
+    const notice = (await screen.findByText(/This Match was just reported/)).closest('[role="status"]');
+    expect(notice).toHaveTextContent("Bob wins");
+    expect(notice).toHaveTextContent("3–0 over Alice");
     expect(selectedGames("Bob")).toBe(1);
     expect(screen.getByRole("button", { name: "Correct instead?" })).toBeVisible();
     expect(actions.correct).not.toHaveBeenCalled();
@@ -126,7 +127,13 @@ describe("when another Organizer gets there first (expanded queue row)", () => {
     rerender(queue([]));
     await user.click(await screen.findByRole("button", { name: "Correct instead?" }));
 
-    await user.click(await screen.findByRole("button", { name: /Confirm/ }));
+    const confirm = await screen.findByRole("button", { name: "Confirm: Alice wins" });
+    expect(screen.getByRole("alertdialog", { name: "Alice wins" })).toHaveTextContent("Was: Bob won 3–0");
+    // The notice shrinks to a line, so the new winner is the only one in large type.
+    expect(screen.queryByText("Bob wins")).not.toBeInTheDocument();
+    expect(screen.getByText(/Current result: Bob won 3–0/)).toBeVisible();
+    expect(actions.correct).not.toHaveBeenCalled();
+    await user.click(confirm);
     expect(actions.correct).toHaveBeenCalledWith(
       expect.objectContaining({
         matchId: "m1",

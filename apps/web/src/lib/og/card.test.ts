@@ -1,3 +1,7 @@
+import type { BracketData } from "@/components/bracket/types";
+import type { RoundRobinData } from "@/components/round-robin/model";
+import { roundRobinAt } from "@/lib/page-segments";
+import { legacyPage } from "@/test/legacy-page";
 import { describe, expect, it } from "vitest";
 import type { PageMatch, PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import {
@@ -10,6 +14,7 @@ import {
   type Card,
 } from "./card";
 import { fitText, renderable } from "./font-coverage";
+import { played, roundRobinData } from "@/components/round-robin/fixtures";
 
 const participant = (id: string, name = id) => ({ participantId: id, entryName: name, seed: 1 });
 
@@ -19,6 +24,7 @@ function match(id: string, over: Partial<PageMatch> = {}): PageMatch {
     version: 1,
     stageId: "s1",
     poolId: "p1",
+    bracketId: "s1",
     position: { side: "winners", round: 1, position: 1 },
     side: "WINNERS",
     round: 1,
@@ -43,8 +49,11 @@ const stage = (over: Partial<PageStage> = {}): PageStage =>
     ...over,
   }) as PageStage;
 
-function page(over: Partial<TournamentPage> = {}): TournamentPage {
-  return {
+type Legacy = { bracket?: BracketData | null; roundRobin?: RoundRobinData | null };
+
+function page(over: Partial<TournamentPage> & Legacy = {}): TournamentPage {
+  return legacyPage({
+    format: "SINGLE_ELIMINATION",
     tournamentId: "t1",
     name: "Weekly #12",
     title: { titleId: "x", name: "Tekken 8" },
@@ -61,9 +70,8 @@ function page(over: Partial<TournamentPage> = {}): TournamentPage {
     })),
     matches: [],
     placements: [],
-    bracket: null,
     ...over,
-  } as unknown as TournamentPage;
+  } as never);
 }
 
 const placement = (id: string, number: number): PagePlacement => ({
@@ -157,7 +165,7 @@ describe("selectCard", () => {
       { poolId: "p2", number: 2, label: null },
     ] as PageStage["pools"];
     const started = stage({ name: "Pools", pools });
-    const withBracket = page({ stages: [started], bracket: {} as TournamentPage["bracket"] });
+    const withBracket = page({ stages: [started], bracket: {} as BracketData });
     expect(selectCard(withBracket, started, null).body).toEqual({
       kind: "stage",
       status: "Started",
@@ -245,5 +253,72 @@ describe("cardPath", () => {
     expect(cardPath({ event: "monthly", tournament: "sf6", stage: "bracket" })).toBe(
       "/og/e/monthly/sf6/bracket",
     );
+  });
+});
+
+describe("a round robin Pool's card (round-robin spec §7.3)", () => {
+  const pools = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      poolId: `p${i + 1}`,
+      number: i + 1,
+      label: null,
+      complete: false,
+      qualifierCount: null,
+      qualifiers: [],
+      section: { kind: "pool", stage: 1, pool: i + 1 },
+    }));
+  const rr = (data = roundRobinData(5, [played(1, 2), played(1, 3, 1), played(2, 3)])) =>
+    page({
+      format: "ROUND_ROBIN",
+      roundRobin: data,
+      stages: [stage({ pools: pools(data.stage.pools.length) as PageStage["pools"] })],
+    });
+
+  it("shows the top four Standings with Matches W–L, so far, instead of a mini Bracket", () => {
+    const p = rr();
+    const card = selectCard(p, p.stages[0]!, null);
+    expect(card.body.kind).toBe("standings");
+    if (card.body.kind !== "standings") return;
+    expect(card.body.soFar).toBe(true);
+    expect(card.body.rows).toHaveLength(4);
+    expect(card.body.rows[0]).toMatchObject({ position: 1, name: "Alder", won: 2, lost: 0 });
+  });
+
+  it("is final once the Pool is complete", () => {
+    const p = rr(roundRobinData(3, [played(1, 2), played(1, 3), played(2, 3)]));
+    const card = selectCard(p, p.stages[0]!, p.stages[0]!.pools[0]!);
+    expect(card.body).toMatchObject({ kind: "standings", soFar: false });
+  });
+
+  it("a Stage with several Pools gets the one-line summary, and one that hasn't started the Draft card", () => {
+    const several = rr(roundRobinData([3, 3]));
+    expect(selectCard(several, several.stages[0]!, null).body.kind).toBe("stage");
+    const draft = rr();
+    draft.stages[0]!.status = "DRAFT";
+    expect(selectCard(draft, draft.stages[0]!, null).body.kind).toBe("upcoming");
+  });
+
+  it("changes its version with the results", () => {
+    const version = (p: TournamentPage) => {
+      const s = p.stages[0]!;
+      return cardVersion({
+        card: selectCard(p, s, null),
+        status: s.status,
+        participantCount: 5,
+        maxMatchVersion: maxMatchVersion(p, s, null),
+        branding: null,
+      });
+    };
+    const before = rr();
+    const after = rr(roundRobinData(5, [played(1, 2), played(1, 3, 1), played(2, 3), played(4, 1)]));
+    roundRobinAt(after)!.matches.forEach((m) => (m.version += m.status === "completed" ? 1 : 0));
+    expect(version(after)).not.toBe(version(before));
+  });
+
+  it("the Tournament card's recent results include round robin Matches", () => {
+    const p = rr();
+    const recent = recentResults(p, new Map());
+    expect(recent).toHaveLength(3);
+    expect(recent[0]!.round).toMatch(/^Round \d$/);
   });
 });

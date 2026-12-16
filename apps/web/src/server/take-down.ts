@@ -17,7 +17,7 @@ import { isSiteAdmin, siteAdminDiscordIds } from "./titles";
 // stays reserved. A Take down also records who did it (`takenDownById`), which is how one is told from
 // an Admin's delete when it's undone by hand. There's no undo in the app, and nobody is told.
 
-async function requireSiteAdmin(
+export async function requireSiteAdmin(
   db: Db,
   actingUserId: string,
   adminDiscordIds: readonly string[],

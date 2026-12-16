@@ -1,14 +1,21 @@
-import { tournamentPlacements, tournamentProgress, type MatchState } from "@tournamentarc/bracket-engine";
-import type { Format, Placement } from "@tournamentarc/db";
+import {
+  resolveSequence,
+  sequencePlacements,
+  type SegmentMatches,
+  type SequenceRun,
+} from "@tournamentarc/bracket-engine";
+import type { Placement } from "@tournamentarc/db";
+import type { TournamentFormat } from "@tournamentarc/shared";
 import {
   playerPlacementsInput,
   tournamentPlacementsInput,
   type PlayerPlacementsInput,
   type TournamentPlacementsInput,
 } from "@tournamentarc/shared";
-import type { LoadedBracket } from "./bracket-state";
+import { withSegmentMatches, type LoadedSequence } from "./sequence-state";
 import { NotFoundError } from "./errors";
 import { parseInput, type Db, type Tx } from "./operation";
+import { tournamentFormat } from "./tournament-format";
 
 // Placements (spec §3.3, §4.6). The engine derives them from Match results. They're stored once the
 // Tournament completes, so the per-Player read (the base for future rankings) doesn't recompute
@@ -20,29 +27,45 @@ import { parseInput, type Db, type Tx } from "./operation";
  */
 const snapshot = { isolationLevel: "RepeatableRead" } as const;
 
+/** Whether the last Stage of the run is Completed: the Tournament is. */
+export function runComplete(run: SequenceRun): boolean {
+  const last = resolveSequence(run).at(-1);
+  return last?.status === "known" && last.complete;
+}
+
 /**
- * Replaces the Tournament's stored Placements with the engine's, for `matches` (every Match of the
- * Tournament, as they now are). While the Tournament isn't complete it stores none. Running it again
- * on the same Matches gives the same rows, so it's safe to call after any write that might complete
- * the Tournament, or reopen one that was complete (a correction or a DQ undone, spec §4.4–4.5).
+ * Keeps the Tournament's stored Placements in step with its Matches (spec §3.3, stage-sequences §6):
+ * `matches` is one segment's Match states after a write (`segment` is its index). They're stored once
+ * the Tournament completes, deleted when a correction reopens it, and recomputed when a correction
+ * leaves it complete, so this is the one place they're written. Running it again on the same Matches
+ * gives the same rows. While the Tournament isn't complete (before or after) it does nothing.
  *
  * Participants who never played a Match get no Placement, so get no row. Each row keeps whether a
  * DQ decided it, so rankings can leave those out.
  *
  * Call it in the transaction that writes the Matches, after lockTournament.
  */
-export async function storePlacements(
+export async function syncPlacements(
   tx: Tx,
-  bracket: LoadedBracket,
-  matches: readonly MatchState[],
+  sequence: LoadedSequence,
+  segment: number,
+  matches: SegmentMatches,
 ): Promise<Placement[]> {
-  await tx.placement.deleteMany({ where: { participant: { tournamentId: bracket.tournamentId } } });
-  if (!tournamentProgress(bracket.running, matches).completed) return [];
-
-  const data = tournamentPlacements(bracket.running, matches).flatMap((p) =>
+  const after = withSegmentMatches(sequence.run, segment, matches);
+  const completeAfter = runComplete(after);
+  if (!completeAfter && !runComplete(sequence.run)) return [];
+  await tx.placement.deleteMany({ where: { participant: { tournamentId: sequence.tournamentId } } });
+  if (!completeAfter) return [];
+  const data = sequencePlacements(after).flatMap((p) =>
     p.placement === null
       ? []
-      : [{ participantId: bracket.seeds.participantIdOf(p.seed), number: p.placement, byDq: p.byDq }],
+      : [
+          {
+            participantId: sequence.tournamentSeeds.participantIdOf(p.seed),
+            number: p.placement,
+            byDq: p.byDq,
+          },
+        ],
   );
   return tx.placement.createManyAndReturn({ data });
 }
@@ -101,7 +124,7 @@ export interface PlayerPlacement {
   tournamentName: string;
   titleId: string;
   titleName: string;
-  format: Format;
+  format: TournamentFormat;
   /** How many Participants the Tournament had, so a Placement can be read against its size. */
   participantCount: number;
   participantId: string;
@@ -134,7 +157,7 @@ export async function placementsForPlayer(db: Db, input: PlayerPlacementsInput):
                 select: {
                   id: true,
                   name: true,
-                  format: true,
+                  stages: { select: { format: true }, orderBy: { position: "asc" } },
                   title: { select: { id: true, name: true } },
                   _count: { select: { participants: true } },
                 },
@@ -153,7 +176,7 @@ export async function placementsForPlayer(db: Db, input: PlayerPlacementsInput):
     tournamentName: tournament.name,
     titleId: tournament.title.id,
     titleName: tournament.title.name,
-    format: tournament.format,
+    format: tournamentFormat(tournament.stages),
     participantCount: tournament._count.participants,
     participantId: p.id,
     entryName: p.entryName,

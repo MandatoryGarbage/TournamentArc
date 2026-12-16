@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidateEventPages, revalidatePublicPages } from "@/server/revalidate-tournament";
-import type { NameRoundsFrom, RoundNames, ScheduleInput } from "@tournamentarc/shared";
+import type { NameRoundsFrom, RoundNames, ScheduleInput, TournamentFormat } from "@tournamentarc/shared";
 import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { setCheckInEnabled } from "@/server/check-in";
@@ -23,12 +23,14 @@ export interface SaveSettingsInput {
   name?: string;
   slug?: string;
   titleId?: string;
-  format?: "SINGLE_ELIMINATION" | "DOUBLE_ELIMINATION";
+  format?: TournamentFormat;
   grandFinalsReset?: boolean;
   /** Markdown. Empty clears it. */
   description?: string;
   nameRoundsFrom?: NameRoundsFrom;
   roundNames?: RoundNames;
+  /** The Round names of other Brackets, each by its first Stage's id. */
+  bracketRoundNames?: { bracketId: string; names: RoundNames }[];
   /** The start date and time, `null` to clear it. */
   schedule?: ScheduleInput | null;
 }

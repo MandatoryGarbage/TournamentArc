@@ -86,8 +86,8 @@ export interface QualifierSlot {
   side: "winners" | "losers";
   /** Where they come from inside the Pool: a Match's winner or loser, or a Seed with Byes all the way. */
   source: MatchSource;
-  /** The Match and slot they take in the next Stage. */
-  destination: MatchDestination;
+  /** The Match and slot they take in the next Stage. `null` at a hand-over: they leave the Bracket for a Stage of another kind. */
+  destination: MatchDestination | null;
 }
 
 /**
@@ -107,6 +107,8 @@ export function qualifierSlots(layout: TournamentLayout, section: BracketSection
   const stageLayout = layout.stages[stage - 1]!;
   const poolLayout = stageLayout.pools.find((p) => p.pool === pool)!;
   if (stageLayout.qualifiers === null) return [];
+  // A Bracket that hands over at its Cut has nothing after its last Stage to go to.
+  if (stage === layout.stages.length) return handOverSlots(layout, section, poolLayout.slots);
 
   const inPool = new Set(sectionMatches(layout, section).map((m) => positionKey(m.position)));
   const poolSeeds =
@@ -135,10 +137,54 @@ export function qualifierSlots(layout: TournamentLayout, section: BracketSection
   return slots.sort(
     (a, b) =>
       sideOrder[a.side] - sideOrder[b.side] ||
-      a.destination.match.round - b.destination.match.round ||
-      a.destination.match.position - b.destination.match.position ||
-      a.destination.participant.localeCompare(b.destination.participant),
+      (a.destination?.match.round ?? 0) - (b.destination?.match.round ?? 0) ||
+      (a.destination?.match.position ?? 0) - (b.destination?.match.position ?? 0) ||
+      (a.destination?.participant ?? "").localeCompare(b.destination?.participant ?? ""),
   );
+}
+
+/**
+ * The Qualifier slots of a Pool section whose Bracket hands over at its Cut (stage-sequences spec §3, §8):
+ * the winner of each of its last Winners or Losers Matches, in Double Elimination the loser of a Winners
+ * Match who is still waiting to drop (the Losers side), and a Seed whose Byes carry them past the Cut.
+ * They have no destination: they leave for the next Stage by their Entry Seed.
+ */
+function handOverSlots(
+  layout: TournamentLayout,
+  section: Extract<BracketSection, { kind: "pool" }>,
+  slots: { start: number; end: number },
+): QualifierSlot[] {
+  const nextStage = section.stage + 1;
+  const matches = sectionMatches(layout, section);
+  const found: QualifierSlot[] = [];
+  const doubleElimination = layout.bracket.format === "doubleElimination";
+  for (const m of matches) {
+    if (m.position.side !== "grandFinals" && !m.winnerTo) {
+      found.push({
+        nextStage,
+        side: m.position.side === "losers" ? "losers" : "winners",
+        source: { kind: "winner", of: m.position },
+        destination: null,
+      });
+    }
+    if (doubleElimination && m.position.side === "winners" && !m.loserTo) {
+      found.push({ nextStage, side: "losers", source: { kind: "loser", of: m.position }, destination: null });
+    }
+  }
+  if (section.stage === 1) {
+    const played = new Set(
+      layout.matches.flatMap((m) =>
+        [m.participantA, m.participantB].flatMap((s) => (s.kind === "seed" ? [s.seed] : [])),
+      ),
+    );
+    for (const seed of layout.bracket.slots.slice(slots.start, slots.end)) {
+      if (seed !== null && !played.has(seed)) {
+        found.push({ nextStage, side: "winners", source: { kind: "seed", seed }, destination: null });
+      }
+    }
+  }
+  const order = { winners: 0, losers: 1 };
+  return found.sort((a, b) => order[a.side] - order[b.side]);
 }
 
 /**

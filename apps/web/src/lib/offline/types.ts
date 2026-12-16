@@ -1,4 +1,4 @@
-import type { MatchPosition, RunningTournament } from "@tournamentarc/bracket-engine";
+import type { MatchPosition, RoundRobinStage, RunningTournament } from "@tournamentarc/bracket-engine";
 import type { LiveMatch } from "@tournamentarc/shared";
 import type { LocalRejectionReason, OperationFailure } from "@/lib/operations/result";
 
@@ -13,12 +13,36 @@ import type { LocalRejectionReason, OperationFailure } from "@/lib/operations/re
  */
 export interface BracketSnapshot {
   tournamentId: string;
-  /** Layout, Grand Finals Reset setting and DQs from the Tournament, in the engine's terms (Seeds). */
-  running: RunningTournament;
-  /** Every stored Match, in Bracket order (side, round, position). */
+  /**
+   * Layout, Grand Finals Reset setting and DQs from the Tournament, in the engine's terms (Seeds).
+   * `null` while the first Stage is a round robin Stage (`roundRobin`): its Matches never chain, so
+   * there's no Bracket to lay out (round-robin spec §4.6).
+   */
+  running: RunningTournament | null;
+  /**
+   * The Bracket these Matches are in: its first Stage's id (`Match.bracketId`). Positions repeat across
+   * Brackets, so a Queued report is only matched by position within this one. `null` for a round robin
+   * Stage. Absent in a snapshot made before Brackets were told apart, which means "the only Bracket".
+   */
+  bracketId?: string | null;
+  /**
+   * The round robin Stage (Stage 1) when it is one: Pools by Seed, First To, Tie-breakers and the
+   * Participants DQ'd from the Tournament. Pool 1 is `stages[0].poolIds[0]`.
+   */
+  roundRobin: { stage: RoundRobinStage } | null;
+  /** Every stored Match, in Bracket order (side, round, position); round robin Matches by Round, then position. */
   matches: LiveMatch[];
-  /** Participant id → stored Seed, for every seeded Participant. The engine names Participants by Seed. */
+  /**
+   * Participant id → the Seed the engine knows them by, for every seeded Participant. The engine names
+   * Participants by Seed. With Pools before the Bracket these are the Qualifiers' Entry Seeds.
+   */
   seeds: Record<string, number>;
+  /**
+   * The vacant Entry Seeds (round-robin spec §2.5, decision 19): nobody holds them, and they play as
+   * Byes. `matches` has no Match against one, so the browser rebuilds those before running the engine
+   * (`withVacantMatches`). Empty for every other Bracket.
+   */
+  vacant: number[];
   /** Stored Stage status, in play order. A Queued report never crosses a Stage boundary. */
   stages: { id: string; number: number; status: "DRAFT" | "STARTED" | "COMPLETED"; poolIds: string[] }[];
   /**
@@ -49,6 +73,13 @@ export interface SnapshotPool {
 /** Key into `BracketSnapshot.roundNames`: the stored side and Round number. */
 export const snapshotRoundKey = (side: LiveMatch["side"], round: number): string => `${side}:${round}`;
 
+/**
+ * A Match's identity in the Tournament: its place in the Bracket, or for a round robin Match its
+ * Pool (by id, as the browser has it), Round and position.
+ */
+export type QueuedPosition =
+  MatchPosition | { side: "roundRobin"; poolId: string; round: number; position: number };
+
 /** A result as an Organizer reports it, in database terms (Participant ids). */
 export type QueuedResult =
   { outcome: "PLAYED"; scoreA: number; scoreB: number } | { outcome: "DQ"; dqParticipantId: string };
@@ -70,7 +101,13 @@ export interface QueuedReport {
   /** Entry order; the queue is sent in this order. Strictly increasing. */
   seq: number;
   matchId: string;
-  position: MatchPosition;
+  position: QueuedPosition;
+  /**
+   * The Bracket the Match is in when it was queued (`BracketSnapshot.bracketId`), so a report is never
+   * matched to a same-position Match of another Bracket. Absent in a queue saved before Brackets were
+   * told apart, which is read as "the snapshot's Bracket".
+   */
+  bracketId?: string | null;
   /** The Match's two Participants when the report was entered. Sent only if the server still has them. */
   participantAId: string;
   participantBId: string;

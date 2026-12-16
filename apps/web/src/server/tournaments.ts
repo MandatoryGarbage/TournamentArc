@@ -1,13 +1,18 @@
 import { bracketSize, type StageCheck } from "@tournamentarc/bracket-engine";
 import { Prisma, type Tournament } from "@tournamentarc/db";
 import {
+  bracketFormatOf,
   createTournamentInput,
+  hasRoundRobin,
+  keepsStages,
+  presetOfChain,
   deleteTournamentInput,
   editTournamentSettingsInput,
   publishTournamentInput,
   unpublishTournamentInput,
   withoutBlankNames,
   type CreateTournamentInput,
+  type TournamentFormat,
   type DeleteTournamentInput,
   type EditTournamentSettingsInput,
   type PublishTournamentInput,
@@ -21,8 +26,15 @@ import { livePublisher, publishAfterCommit, type LiveUpdatePublisher } from "./l
 import { lockTournament, parseInput, requireDraft, type Db, type Tx } from "./operation";
 import { isReservedTournamentSlug, slugScope, suggestTournamentSlug } from "./slugs";
 import { NO_START, startColumns } from "./schedule";
-import { checkFormatChange } from "./stage-checks";
-import { DEFAULT_STAGE_NAME, DEFAULT_STAGE_SLUG } from "./stages";
+import { checkFormatChange, runStageChecks } from "./stage-checks";
+import { defaultStages } from "./stages";
+import {
+  bracketFormat,
+  bracketParticipantCount,
+  bracketsOf,
+  firstBracketStage,
+  tournamentFormatChain,
+} from "./tournament-format";
 
 /**
  * Any User can create a Tournament. The creator becomes its first Admin. It starts Unpublished, with
@@ -70,23 +82,20 @@ export async function createTournament(
           name,
           slug: slug ?? (await suggestTournamentSlug(tx, name, undefined, eventId ?? null)),
           titleId,
-          format,
+          // Only written, in step with the Stages: nothing reads it (see tournament-format.ts).
+          format: bracketFormatOf(format) ?? "SINGLE_ELIMINATION",
           grandFinalsReset,
           description: description || null,
           ...start,
           checkInEnabled: checkInEnabled ?? eventDefault,
           createdById: actingUserId,
-          // The default Stage runs the whole Bracket: one Pool, no Cut.
+          // The default Stage runs the whole Bracket: one Pool, no Cut. A round robin Format starts with
+          // its Pools Stage (and, in shape 2, a Bracket Stage after it): round-robin spec §3.1.
           stages: {
-            create: {
-              position: 1,
-              name: DEFAULT_STAGE_NAME,
-              slug: DEFAULT_STAGE_SLUG,
-              cut: null,
-              poolCount: 1,
-              defaultFirstTo: title.defaultFirstTo,
+            create: defaultStages(format, title.defaultFirstTo).map((stage) => ({
+              ...stage,
               pools: { create: { number: 1 } },
-            },
+            })),
           },
           ...(eventId ? { eventId } : { roles: { create: { userId: actingUserId, role: "ADMIN" } } }),
         },
@@ -113,7 +122,9 @@ export interface EditTournamentSettingsResult {
  * is Unpublished, so no shared link breaks, and one another Tournament has is refused with
  * SlugTakenError. A Format change is rejected with
  * StagesBlockedError if it would block the defined Stages, for example a Double Elimination Cut
- * of Top 48 under Single Elimination.
+ * of Top 48 under Single Elimination. A change to or from a round robin Format (or between round
+ * robin-only and a round robin Bracket) rebuilds the Stages as that Format's defaults, replacing any
+ * the Admin set (round-robin spec §3.1): the settings screen confirms that first when they were edited.
  */
 export async function editTournamentSettings(
   db: Db,
@@ -121,10 +132,14 @@ export async function editTournamentSettings(
   input: EditTournamentSettingsInput,
   publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<EditTournamentSettingsResult> {
-  const { tournamentId, roundNames, description, schedule, ...settings } = parseInput(
-    editTournamentSettingsInput,
-    input,
-  );
+  const {
+    tournamentId,
+    roundNames,
+    bracketRoundNames: perBracket,
+    description,
+    schedule,
+    ...settings
+  } = parseInput(editTournamentSettingsInput, input);
   const displayOnly = (key: string) => key === "nameRoundsFrom";
   const draftOnly =
     schedule !== undefined || Object.entries(settings).some(([k, v]) => !displayOnly(k) && v !== undefined);
@@ -137,9 +152,15 @@ export async function editTournamentSettings(
 
       const current = await tx.tournament.findUniqueOrThrow({
         where: { id: tournamentId },
-        select: { format: true, slug: true, published: true, eventId: true, titleId: true },
+        select: { slug: true, published: true, eventId: true, titleId: true, roundNames: true },
       });
-      const { format } = current;
+      const currentStages = await tx.stage.findMany({
+        where: { tournamentId },
+        orderBy: { position: "asc" },
+        select: { id: true, format: true, cut: true },
+      });
+      // The preset the Stages are, or `null` when they match none of the five (a custom sequence).
+      const preset = presetOfChain(tournamentFormatChain(currentStages));
       if (settings.slug !== undefined && settings.slug !== current.slug) {
         if (current.published) {
           throw new RuleViolationError(
@@ -149,33 +170,100 @@ export async function editTournamentSettings(
         }
         await requireFreeSlug(tx, settings.slug, current.eventId, tournamentId);
       }
-      const stageCheck =
-        settings.format && settings.format !== format
-          ? await checkFormatChange(tx, tournamentId, settings.format)
-          : null;
+      // A Format change keeps the Stages when only the Bracket's Format changes (Single ↔ Double
+      // Elimination, with or without a round robin Stage before it), and rebuilds them otherwise: the
+      // Stages of a round robin Format are different Stages (round-robin spec §3.1).
+      // A custom sequence is no preset, so choosing one always replaces its Stages.
+      const changing = settings.format !== undefined && settings.format !== preset;
+      const rebuilding =
+        changing &&
+        (preset === null ||
+          ((hasRoundRobin(settings.format!) || hasRoundRobin(preset)) &&
+            !keepsStages(preset, settings.format!)));
+      const bracket = settings.format ? bracketFormatOf(settings.format) : bracketFormat(currentStages);
+      let stageCheck: StageCheck | null = null;
+      if (changing && !rebuilding) {
+        stageCheck = await checkFormatChange(tx, tournamentId, bracket!);
+      }
 
-      const data: Prisma.TournamentUpdateInput = { ...settings };
+      const { format: _format, ...otherSettings } = settings;
+      const data: Prisma.TournamentUpdateInput = { ...otherSettings };
+      if (settings.format) data.format = bracketFormatOf(settings.format) ?? "SINGLE_ELIMINATION";
       if (description !== undefined) data.description = description || null;
       if (schedule !== undefined) {
         Object.assign(data, schedule === null ? NO_START : await startColumns(tx, current.eventId, schedule));
       }
-      if (roundNames !== undefined) {
+      // The custom Round names are the Bracket's, kept on its first Stage (spec §9). `Tournament.roundNames`
+      // is only written, in step with them, for the release before this one.
+      let bracketRoundNames: Prisma.InputJsonValue | typeof Prisma.DbNull | undefined;
+      if (roundNames !== undefined && bracket === null) {
+        // A round robin-only Tournament has no Bracket to name the Rounds of.
+        data.roundNames = Prisma.DbNull;
+      } else if (roundNames !== undefined) {
         // Tied to the Format and Bracket size they were written for: see activeRoundNames.
         const names = withoutBlankNames(roundNames);
         const participants = await tx.participant.count({ where: { tournamentId } });
-        data.roundNames =
+        data.roundNames = bracketRoundNames =
           Object.keys(names).length === 0
             ? Prisma.DbNull
             : {
-                format:
-                  (settings.format ?? format) === "SINGLE_ELIMINATION"
-                    ? "singleElimination"
-                    : "doubleElimination",
-                size: bracketSize(Math.max(2, participants)),
+                format: bracket === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+                // With Pools before it, the Bracket holds the Qualifiers: the Cut.
+                size: bracketSize(Math.max(2, bracketParticipantCount(currentStages, participants))),
                 names,
               };
       }
       const tournament = await tx.tournament.update({ where: { id: tournamentId }, data });
+      const bracketStage = firstBracketStage(currentStages);
+      // Other Brackets' names: each Bracket keeps its own on its first Stage, tied to its Format and size.
+      if (perBracket !== undefined && !rebuilding) {
+        const participants = await tx.participant.count({ where: { tournamentId } });
+        const brackets = bracketsOf(currentStages, participants);
+        for (const { bracketId, names: raw } of perBracket) {
+          const found = brackets.find((b) => b.first.id === bracketId);
+          if (!found) throw new NotFoundError("Stage", bracketId);
+          const names = withoutBlankNames(raw);
+          const stored =
+            Object.keys(names).length === 0
+              ? Prisma.DbNull
+              : {
+                  format: found.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+                  size: bracketSize(Math.max(2, found.entering)),
+                  names,
+                };
+          await tx.stage.update({ where: { id: bracketId }, data: { roundNames: stored } });
+          // The first Bracket's names are also kept on the Tournament, for the release before this one.
+          if (bracketId === bracketStage?.id)
+            await tx.tournament.update({ where: { id: tournamentId }, data: { roundNames: stored } });
+        }
+      }
+      if (bracketRoundNames !== undefined && bracketStage && !rebuilding) {
+        await tx.stage.update({ where: { id: bracketStage.id }, data: { roundNames: bracketRoundNames } });
+      }
+      // The Format lives on the Stages: `Tournament.format` is only kept in step with them (written above).
+      if (rebuilding) {
+        const defaultFirstTo = (newTitle ?? (await requireTitle(tx, current.titleId))).defaultFirstTo;
+        await tx.stage.deleteMany({ where: { tournamentId } });
+        for (const stage of defaultStages(settings.format!, defaultFirstTo)) {
+          await tx.stage.create({ data: { ...stage, tournamentId, pools: { create: { number: 1 } } } });
+        }
+        // The names stay with the Bracket (and are ignored if its Format or size changed): carry them to its new Stage.
+        const kept =
+          bracketRoundNames ??
+          (current.roundNames === null ? undefined : (current.roundNames as Prisma.InputJsonValue));
+        const first = firstBracketStage(
+          await tx.stage.findMany({ where: { tournamentId }, orderBy: { position: "asc" } }),
+        );
+        if (first && kept !== undefined) {
+          await tx.stage.update({ where: { id: first.id }, data: { roundNames: kept } });
+        }
+        stageCheck = await runStageChecks(tx, tournamentId);
+      } else if (settings.format && bracket) {
+        await tx.stage.updateMany({
+          where: { tournamentId, format: { not: "ROUND_ROBIN" } },
+          data: { format: bracket },
+        });
+      }
       if (newTitle && newTitle.id !== current.titleId) {
         await followTitleDefaultFirstTo(tx, tournamentId, current.titleId, newTitle);
       }
@@ -183,7 +271,10 @@ export async function editTournamentSettings(
     }),
   );
   const { tournament } = result;
-  if ((settings.nameRoundsFrom !== undefined || roundNames !== undefined) && tournament.status !== "DRAFT") {
+  if (
+    (settings.nameRoundsFrom !== undefined || roundNames !== undefined || perBracket !== undefined) &&
+    tournament.status !== "DRAFT"
+  ) {
     await publishAfterCommit(publisher, [
       { type: "tournament.updated", tournamentId, nameRoundsFrom: tournament.nameRoundsFrom },
     ]);
@@ -229,9 +320,8 @@ export async function publishTournament(
  * else changes: Publishing it again restores it with all its data intact. Unpublishing one that's
  * already Unpublished changes nothing.
  *
- * A Started Tournament that's Unpublished has its results paused: reporting and correcting Match
- * results is refused with RESULTS_PAUSED (requireResultsOpen) until it's Published again, while
- * seating and everything else staff do carries on. Unpublishing a Tournament doesn't touch its Event.
+ * Unpublishing only hides: a Started Tournament that's Unpublished keeps taking results, seating and
+ * everything else staff do. Unpublishing a Tournament doesn't touch its Event.
  */
 export async function unpublishTournament(
   db: Db,

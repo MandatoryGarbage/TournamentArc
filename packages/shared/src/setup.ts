@@ -16,7 +16,106 @@ const description = z
   .max(DESCRIPTION_MAX_LENGTH)
   .refine(hasFewEnoughImages, TOO_MANY_DESCRIPTION_IMAGES);
 
-export const format = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
+/**
+ * The five Formats a Tournament has (docs/specs/round-robin.md §2.1): what Create and Edit settings take,
+ * and what its header and Home show. The last two are shape 2, a round robin Stage followed by a Bracket.
+ */
+export const format = z.enum([
+  "SINGLE_ELIMINATION",
+  "DOUBLE_ELIMINATION",
+  "ROUND_ROBIN",
+  "ROUND_ROBIN_SINGLE_ELIMINATION",
+  "ROUND_ROBIN_DOUBLE_ELIMINATION",
+]);
+export type TournamentFormat = z.infer<typeof format>;
+/** Every Format a single Stage can have (docs/specs/round-robin.md §2.1). */
+export const stageFormat = z.enum(["SINGLE_ELIMINATION", "DOUBLE_ELIMINATION", "ROUND_ROBIN"]);
+export type StageFormat = z.infer<typeof stageFormat>;
+
+/** The names shown for each Format (spec §2.1). */
+export const FORMAT_NAMES: Record<TournamentFormat, string> = {
+  SINGLE_ELIMINATION: "Single Elimination",
+  DOUBLE_ELIMINATION: "Double Elimination",
+  ROUND_ROBIN: "Round robin",
+  ROUND_ROBIN_SINGLE_ELIMINATION: "Round robin → Single Elimination",
+  ROUND_ROBIN_DOUBLE_ELIMINATION: "Round robin → Double Elimination",
+};
+
+/** The Format of the Bracket in a Tournament Format, or `null` when it has none (round robin only). */
+export function bracketFormatOf(choice: TournamentFormat): Exclude<StageFormat, "ROUND_ROBIN"> | null {
+  if (choice === "ROUND_ROBIN") return null;
+  return choice.endsWith("DOUBLE_ELIMINATION") ? "DOUBLE_ELIMINATION" : "SINGLE_ELIMINATION";
+}
+
+/** Whether a Tournament Format starts with a round robin Stage. */
+export const hasRoundRobin = (choice: TournamentFormat): boolean => choice.startsWith("ROUND_ROBIN");
+
+/**
+ * Whether changing a Tournament's Format keeps its Stages: only the Bracket's Format changes (Single ↔
+ * Double Elimination, with or without a round robin Stage before it). Any other change rebuilds them as
+ * the new Format's defaults (round-robin spec §3.1).
+ */
+export function keepsStages(from: TournamentFormat, to: TournamentFormat): boolean {
+  return hasRoundRobin(from) === hasRoundRobin(to) && (from === "ROUND_ROBIN") === (to === "ROUND_ROBIN");
+}
+
+/** The Tournament Format its Stages' Formats (in play order) make up. */
+export function formatOfStages(stages: readonly { format: StageFormat }[]): TournamentFormat {
+  const first = stages[0];
+  const last = stages.at(-1);
+  if (!first || !last) throw new Error("A Tournament always has at least one Stage");
+  if (first.format !== "ROUND_ROBIN") return last.format;
+  if (stages.length === 1) return "ROUND_ROBIN";
+  return last.format === "DOUBLE_ELIMINATION"
+    ? "ROUND_ROBIN_DOUBLE_ELIMINATION"
+    : "ROUND_ROBIN_SINGLE_ELIMINATION";
+}
+
+/** The name of each Stage Format (docs/specs/stage-sequences.md §8). */
+export const STAGE_FORMAT_NAMES: Record<StageFormat, string> = {
+  ROUND_ROBIN: "Round robin",
+  SINGLE_ELIMINATION: "Single Elimination",
+  DOUBLE_ELIMINATION: "Double Elimination",
+};
+
+/**
+ * The Format chain (spec §2.1): each round robin Stage and each Bracket, in order. A run of consecutive
+ * elimination Stages with the same Format is one Bracket, so it counts once.
+ */
+export function formatChainOf(stages: readonly { format: StageFormat }[]): StageFormat[] {
+  const chain: StageFormat[] = [];
+  for (const stage of stages) {
+    if (stage.format !== "ROUND_ROBIN" && chain.at(-1) === stage.format) continue;
+    chain.push(stage.format);
+  }
+  return chain;
+}
+
+/** A Format chain as it is shown: "Round robin → Double Elimination". */
+export function formatChainName(chain: readonly StageFormat[]): string {
+  return chain.map((format) => STAGE_FORMAT_NAMES[format]).join(" → ");
+}
+
+/** The Format chain of each of the five presets (the Format a Tournament is created with). */
+export const PRESET_CHAINS: Record<TournamentFormat, StageFormat[]> = {
+  SINGLE_ELIMINATION: ["SINGLE_ELIMINATION"],
+  DOUBLE_ELIMINATION: ["DOUBLE_ELIMINATION"],
+  ROUND_ROBIN: ["ROUND_ROBIN"],
+  ROUND_ROBIN_SINGLE_ELIMINATION: ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
+  ROUND_ROBIN_DOUBLE_ELIMINATION: ["ROUND_ROBIN", "DOUBLE_ELIMINATION"],
+};
+
+/** The preset a Format chain is, or `null` when it is none of the five (shown as "Custom: …"). */
+export function presetOfChain(chain: readonly StageFormat[]): TournamentFormat | null {
+  const found = Object.entries(PRESET_CHAINS).find(
+    ([, preset]) => preset.length === chain.length && preset.every((format, i) => format === chain[i]),
+  );
+  return found ? (found[0] as TournamentFormat) : null;
+}
+
+/** The Tie-breakers Admins choose and order (Seed is implied last): the Stage's list as the database stores it. */
+export const tieBreaker = z.enum(["HEAD_TO_HEAD", "GAME_DIFFERENCE", "GAMES_WON"]);
+export type TieBreakerChoice = z.infer<typeof tieBreaker>;
 export const role = z.enum(["ADMIN", "ORGANIZER"]);
 
 /** The "Name Rounds from" setting (CONTEXT.md, Round). */
@@ -76,6 +175,14 @@ export const editTournamentSettingsInput = z.object({
   nameRoundsFrom: nameRoundsFrom.optional(),
   /** Replaces every custom Round name. Display only, so also changeable at any time. */
   roundNames: roundNames.optional(),
+  /**
+   * Replaces the custom Round names of the listed Brackets (stage-sequences spec §9), each named by its
+   * first Stage's id. `roundNames` is the first Bracket's. Display only, so also changeable at any time.
+   */
+  bracketRoundNames: z
+    .array(z.object({ bracketId: id, names: roundNames }))
+    .max(50)
+    .optional(),
 });
 export type EditTournamentSettingsInput = z.input<typeof editTournamentSettingsInput>;
 
@@ -189,11 +296,20 @@ export const firstToOverrideInput = z.object({
 
 export const stageDefinitionInput = z.object({
   name,
-  /** `null` on the last Stage only. */
+  /**
+   * The Stage's Format (stage-sequences spec §4.1). Left out, it's the Format the Stage in that position has
+   * now (round robin for a first round robin Stage, otherwise the Bracket's).
+   */
+  format: stageFormat.optional(),
+  /** `null` on the last Stage only. A round robin Stage's Cut is worked out, so it's ignored there. */
   cut: count.nullable(),
   poolCount: count,
   defaultFirstTo: count,
   firstToOverrides: z.array(firstToOverrideInput).default([]),
+  /** Round robin Stage only, when a Bracket follows: how many of each Pool's top Finishes qualify. */
+  qualifiersPerPool: count.nullable().optional(),
+  /** Round robin Stage only, in the Admin's order (Seed is implied last). Left out, it stays as it was. */
+  tieBreakers: z.array(tieBreaker).max(3).optional(),
 });
 
 /** Replaces every Stage with this list, in play order. */

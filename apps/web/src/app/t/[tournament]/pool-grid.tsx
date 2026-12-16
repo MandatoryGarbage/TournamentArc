@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { bracketOf } from "@/lib/page-segments";
 import { poolHref } from "@/lib/tournament-paths";
 import type { PagePool, PageStage, TournamentPage } from "@/server/tournament-page";
 
@@ -24,6 +25,7 @@ export function PoolGrid({ page, stage }: { page: TournamentPage; stage: PageSta
 function PoolCard({ page, stage, pool }: { page: TournamentPage; stage: PageStage; pool: PagePool }) {
   const name = poolName(pool);
   const matches = page.matches.filter((m) => m.poolId === pool.poolId);
+  const cut = bracketOf(page, stage)?.handOverCut;
   const done = matches.filter((m) => m.status === "COMPLETED").length;
   const progress =
     stage.status === "DRAFT"
@@ -32,7 +34,7 @@ function PoolCard({ page, stage, pool }: { page: TournamentPage; stage: PageStag
         ? "Complete"
         : `${done} of ${matches.length} Matches done`;
   const expected = pool.qualifierCount && pool.qualifierCount.winners + pool.qualifierCount.losers;
-  const doubleElimination = page.format === "DOUBLE_ELIMINATION";
+  const doubleElimination = stage.format === "DOUBLE_ELIMINATION";
 
   return (
     <article
@@ -55,6 +57,10 @@ function PoolCard({ page, stage, pool }: { page: TournamentPage; stage: PageStag
         <div className="flex flex-col gap-1">
           <p className="text-xs font-medium text-muted-foreground">
             {pool.complete ? "Qualifiers" : "Qualifiers so far"} ({pool.qualifiers.length} of {expected})
+            {cut !== undefined &&
+              stage.number === page.stages.findLast((s) => s.segment === stage.segment)?.number && (
+                <span className="ml-1 font-semibold text-success">→ Top {cut}</span>
+              )}
           </p>
           {pool.qualifiers.length === 0 ? (
             <p className="text-sm text-muted-foreground">None yet</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { projectRemaining } from "@tournamentarc/bracket-engine";
+import { projectBracket, projectRemaining } from "@tournamentarc/bracket-engine";
 import { ListIcon } from "lucide-react";
 import { BracketIcon } from "@/components/icons/bracket-icon";
 import { useId, useMemo, useState } from "react";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { BracketTree } from "./bracket-tree";
+import { CanSelectContext } from "./match-box";
 import { RoundByRound } from "./round-by-round";
 import type { BracketProps } from "./types";
 import { setBracketViewChoice, useBracketViewChoice, type BracketViewChoice } from "./view-choice";
@@ -23,6 +24,7 @@ import { bracketView } from "./view";
 export function Bracket({
   section = { kind: "bracket" },
   onMatchSelect,
+  canSelect,
   label = "Bracket",
   className,
   ...data
@@ -34,16 +36,36 @@ export function Bracket({
   const projection = useMemo(() => {
     if (!showProjected) return undefined;
     // The order of DQs only matters when both Participants of a Match were DQ'd; Seed order stands in.
-    const dqFromTournament = participants
-      .filter((p) => p.dqFromTournament)
-      .map((p) => p.seed)
-      .sort((a, b) => a - b);
-    return projectRemaining({ layout, reset, dqFromTournament }, matches);
-  }, [showProjected, layout, reset, matches, participants]);
+    const dqFromTournament = [
+      // A vacant Entry Seed plays as a Participant DQ'd from the Tournament, who loses at once.
+      ...(data.vacant ?? []),
+      ...participants
+        .filter((p) => p.dqFromTournament)
+        .map((p) => p.seed)
+        .sort((a, b) => a - b),
+    ];
+    const running = { layout, reset, dqFromTournament };
+    // A Bracket that hands over at its Cut has no winner of its own: only its Matches are projected.
+    if (layout.stages.at(-1)?.qualifiers) {
+      return { matches: projectBracket(running, matches).matches, winner: 0, winnerProjected: true };
+    }
+    return projectRemaining(running, matches);
+  }, [showProjected, layout, reset, matches, participants, data.vacant]);
   const view = useMemo(
     () =>
       bracketView(
-        { layout, matches, participants, reset, stageNames, nameRoundsFrom, roundNames, provisional },
+        {
+          layout,
+          matches,
+          participants,
+          vacant: data.vacant,
+          reset,
+          stageNames,
+          nameRoundsFrom,
+          roundNames,
+          provisional,
+          handOverCut: data.handOverCut,
+        },
         section,
         projection,
       ),
@@ -53,11 +75,13 @@ export function Bracket({
       layout,
       matches,
       participants,
+      data.vacant,
       reset,
       stageNames,
       nameRoundsFrom,
       roundNames,
       provisional,
+      data.handOverCut,
       sectionKey,
       projection,
     ],
@@ -85,11 +109,13 @@ export function Bracket({
 
   return (
     <section aria-label={label} className={cn("flex flex-col gap-2", className)}>
-      {choice === "rounds" ? (
-        <RoundByRound view={view} onMatchSelect={onMatchSelect} controls={toggle} />
-      ) : (
-        <BracketTree view={view} onMatchSelect={onMatchSelect} controls={toggle} />
-      )}
+      <CanSelectContext value={canSelect}>
+        {choice === "rounds" ? (
+          <RoundByRound view={view} onMatchSelect={onMatchSelect} controls={toggle} />
+        ) : (
+          <BracketTree view={view} onMatchSelect={onMatchSelect} controls={toggle} />
+        )}
+      </CanSelectContext>
     </section>
   );
 }

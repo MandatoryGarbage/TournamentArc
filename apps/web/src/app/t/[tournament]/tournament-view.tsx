@@ -1,4 +1,5 @@
-import type { Format, StageStatus, TournamentStatus } from "@tournamentarc/db";
+import type { StageStatus, TournamentStatus } from "@tournamentarc/db";
+import { formatChainName } from "@tournamentarc/shared";
 import Link from "next/link";
 import { Bracket } from "@/components/bracket";
 import { EventLogo } from "@/components/event-images";
@@ -15,15 +16,12 @@ import { tournamentHref } from "@/lib/tournament-paths";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PagePlacement, PageStage, TournamentPage } from "@/server/tournament-page";
 import { PoolGrid } from "./pool-grid";
+import { bracketOf, isProjectedStage, matchesOfBracket } from "@/lib/page-segments";
+import { isRoundRobinStage, RoundRobinStageContent } from "./round-robin-pool-grid";
 import { RegisterPanel } from "./register-panel";
 
 // What the Tournament page draws (ui-core spec §7.1) from the Tournament page read. Plain data in,
 // so the route (a Server Component) renders it directly and tests render it with a fixture.
-
-const formatNames: Record<Format, string> = {
-  SINGLE_ELIMINATION: "Single Elimination",
-  DOUBLE_ELIMINATION: "Double Elimination",
-};
 
 export const statusNames: Record<TournamentStatus | StageStatus, string> = {
   DRAFT: "Draft",
@@ -68,7 +66,7 @@ function Header({ page }: { page: TournamentPage }) {
       <p className="text-sm text-muted-foreground">
         <span>{page.title.name}</span>
         <span aria-hidden> · </span>
-        <span>{formatNames[page.format]}</span>
+        <span>{formatChainName(page.formatChain)}</span>
       </p>
       {/* Once it has started, the start time is no longer shown. */}
       {page.status === "DRAFT" && page.schedule && (
@@ -109,6 +107,11 @@ function Header({ page }: { page: TournamentPage }) {
 
 /** A Published Tournament in Draft: the Participants in Seed order and the Projected Bracket. */
 function Draft({ page }: { page: TournamentPage }) {
+  const segments = page.stages.flatMap((stage) => {
+    const first = page.stages.find((s) => s.segment === stage.segment);
+    return first === stage ? [stage] : [];
+  });
+  const count = (round: boolean) => segments.filter((s) => (s.format === "ROUND_ROBIN") === round).length;
   return (
     <>
       <section aria-labelledby="participants-heading" className="flex flex-col gap-3">
@@ -132,26 +135,74 @@ function Draft({ page }: { page: TournamentPage }) {
         )}
       </section>
 
-      <section aria-labelledby="projected-heading" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      {segments.length === 0 && (
+        <section aria-labelledby="projected-heading" className="flex flex-col gap-3">
           <h2 id="projected-heading" className="text-lg font-semibold">
             Projected Bracket
           </h2>
-          <Badge variant="outline">Projected, may change</Badge>
-        </div>
-        {page.bracket ? (
-          <Bracket {...page.bracket} />
-        ) : (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
             <p>The Bracket can&apos;t be laid out yet.</p>
             {page.blocked.map((problem) => (
               <p key={problem.code}>{problem.message}</p>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
+      {segments.map((stage, i) => {
+        const round = stage.format === "ROUND_ROBIN";
+        const stagesOf = page.stages.filter((s) => s.segment === stage.segment);
+        const several = count(round) > 1;
+        const base = round
+          ? stage.pools.length > 1
+            ? "Projected Pools"
+            : "Projected Pool"
+          : "Projected Bracket";
+        const heading = several ? `${base}: ${stagesOf.map((s) => s.name).join(", ")}` : base;
+        const before = i > 0 ? page.stages.findLast((s) => s.segment === stage.segment - 1) : undefined;
+        return (
+          <section
+            key={stage.stageId}
+            aria-labelledby={`projected-heading-${i}`}
+            className="flex flex-col gap-3"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id={`projected-heading-${i}`} className="text-lg font-semibold">
+                {heading}
+              </h2>
+              <Badge variant="outline">Projected, may change</Badge>
+            </div>
+            {before?.cut != null && (
+              <p className="text-sm text-muted-foreground">
+                The top {before.cut} of {before.name} enter it by their Entry Seed, assuming the higher Seed
+                wins every Match.
+              </p>
+            )}
+            {round ? (
+              // A round robin Stage shows its Pool or Pools and their schedule (round-robin spec §6).
+              <RoundRobinStageContent page={page} stage={stage} />
+            ) : (
+              <BracketOfStage page={page} stage={stage} label={i > 0 ? "Bracket" : undefined} />
+            )}
+          </section>
+        );
+      })}
     </>
   );
+}
+
+function BracketOfStage({ page, stage, label }: { page: TournamentPage; stage: PageStage; label?: string }) {
+  const bracket = bracketOf(page, stage);
+  if (!bracket) {
+    return (
+      <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+        <p>The Bracket can&apos;t be laid out yet.</p>
+        {page.blocked.map((problem) => (
+          <p key={problem.code}>{problem.message}</p>
+        ))}
+      </div>
+    );
+  }
+  return <Bracket {...bracket} label={label} />;
 }
 
 /** The Stage to open on: the latest one that has started, or else the first. */
@@ -204,18 +255,38 @@ function StageHeading({ stage, id }: { stage: PageStage; id?: string }) {
 
 /** A Stage with several Pools shows the Pool grid; a Stage with one Pool shows its Bracket. */
 function StageContent({ page, stage }: { page: TournamentPage; stage: PageStage }) {
-  if (stage.pools.length > 1) return <PoolGrid page={page} stage={stage} />;
+  if (isRoundRobinStage(page, stage)) return <RoundRobinStageContent page={page} stage={stage} />;
+  // Pools before the Bracket that aren't complete yet: who is in it is projected from the Standings.
+  const bracket = bracketOf(page, stage);
+  const projected = isProjectedStage(page, stage) && (
+    <p className="text-sm text-muted-foreground" data-testid="bracket-projected">
+      <Badge variant="outline">Projected, may change</Badge> Who is in it is known once the Stage before is
+      Completed. Until then it&apos;s projected from its results so far, assuming the higher Seed wins every
+      Match.
+    </p>
+  );
+  if (stage.pools.length > 1) {
+    return (
+      <>
+        {projected}
+        <PoolGrid page={page} stage={stage} />
+      </>
+    );
+  }
   const pool = stage.pools[0];
-  if (!pool || !page.bracket) return null;
+  if (!pool || !bracket) return null;
   return (
-    <MatchBracket
-      {...page.bracket}
-      tournamentId={page.tournamentId}
-      slug={page.slug}
-      pageMatches={page.matches}
-      section={pool.section}
-      label={stage.name}
-    />
+    <>
+      {projected}
+      <MatchBracket
+        {...bracket}
+        tournamentId={page.tournamentId}
+        slug={page.slug}
+        pageMatches={matchesOfBracket(page, bracket)}
+        section={pool.section}
+        label={stage.name}
+      />
+    </>
   );
 }
 
@@ -239,7 +310,11 @@ function Placements({ page }: { page: TournamentPage }) {
         {final ? "Placements" : "Placements so far"}
       </h2>
       {groups.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nobody has been knocked out yet.</p>
+        <p className="text-sm text-muted-foreground">
+          {page.stages.at(-1)?.format === "ROUND_ROBIN"
+            ? "Placements are set once the Pool completes. The Standings show the order so far."
+            : "Nobody has been knocked out yet."}
+        </p>
       ) : (
         <ol className="divide-y rounded-lg border">
           {groups.map((group) => {

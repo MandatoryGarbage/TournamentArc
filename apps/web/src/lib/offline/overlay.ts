@@ -1,6 +1,14 @@
 import type { MatchPosition, MatchState } from "@tournamentarc/bracket-engine";
 import type { LiveMatch, MatchPanelMatch, MatchPanelParticipant, MatchQueueRow } from "@tournamentarc/shared";
-import { matchPosition, positionKey, seedIndex, toMatchState } from "./engine-state";
+import { matchKey, type RoundRobinMatch } from "@/components/round-robin/model";
+import {
+  matchPosition,
+  sameBracket,
+  positionKey,
+  seedIndex,
+  toMatchState,
+  toRoundRobinState,
+} from "./engine-state";
 import type { QueueProjection } from "./project";
 import { snapshotRoundKey, type BracketSnapshot, type QueuedReport, type QueuedReportStatus } from "./types";
 
@@ -65,10 +73,11 @@ function displayRow(
     firstTo: match.firstTo,
     participantA: { participantId: a.id, entryName: a.entryName, seed: a.seed },
     participantB: { participantId: b.id, entryName: b.entryName, seed: b.seed },
+    busyParticipantIds: [],
   };
 }
 
-const sideOrder = { WINNERS: 0, LOSERS: 1, GRAND_FINALS: 2 } as const;
+const sideOrder = { ROUND_ROBIN: 0, WINNERS: 1, LOSERS: 2, GRAND_FINALS: 3 } as const;
 
 /**
  * The server's Match queue with Queued reports applied: Matches a report completes stay in the list
@@ -224,8 +233,12 @@ export function overlayBracketMatches(
   matches: readonly MatchState[],
   snapshot: BracketSnapshot | null,
   projection: QueueProjection | null,
+  /** The Bracket being drawn (its first Stage's id). A snapshot of another Bracket never applies to it. */
+  bracketId?: string,
 ): BracketOverlay {
-  if (!snapshot || !hasProvisional(projection)) return { matches, provisional: noPositions };
+  // A round robin Stage has no Bracket to draw.
+  if (!snapshot || snapshot.roundRobin || !hasProvisional(projection) || !sameBracket(snapshot, bracketId))
+    return { matches, provisional: noPositions };
   const index = seedIndex(snapshot.seeds);
   const projected = new Map<string, MatchState>();
   for (const m of projection.matches) {
@@ -240,6 +253,42 @@ export function overlayBracketMatches(
   return { matches: next, provisional: new Set(projected.keys()) };
 }
 
+export interface RoundRobinOverlay {
+  /** The Matches with Queued reports applied. The page's own array, unchanged, when nothing is Provisional. */
+  matches: readonly RoundRobinMatch[];
+  /** `matchKey`s of the Matches a Queued report decides. */
+  provisional: ReadonlySet<string>;
+}
+
+/**
+ * The staff screen's round robin Matches with Queued reports applied (round-robin spec §4.6): each
+ * Match a report decides is drawn with the reported result and marked Provisional. They're for
+ * drawing the grid and By Round only: the Standings, Finishes and Qualifiers keep following the
+ * confirmed Matches.
+ */
+export function overlayRoundRobinMatches(
+  matches: readonly RoundRobinMatch[],
+  snapshot: BracketSnapshot | null,
+  projection: QueueProjection | null,
+): RoundRobinOverlay {
+  if (!snapshot?.roundRobin || !hasProvisional(projection)) return { matches, provisional: noPositions };
+  const index = seedIndex(snapshot.seeds);
+  const poolNumber = new Map(snapshot.pools.map((p) => [p.id, p.number]));
+  const projected = new Map<string, RoundRobinMatch>();
+  for (const m of projection.matches) {
+    const number = poolNumber.get(m.poolId);
+    if (!projection.provisionalMatchIds.has(m.id) || m.side !== "ROUND_ROBIN" || number === undefined) {
+      continue;
+    }
+    projected.set(m.id, { ...toRoundRobinState(m, number, index), matchId: m.id, version: m.version });
+  }
+  if (projected.size === 0) return { matches, provisional: noPositions };
+  return {
+    matches: matches.map((m) => (m.matchId !== null && projected.get(m.matchId)) || m),
+    provisional: new Set([...projected.values()].map((m) => matchKey(m.position))),
+  };
+}
+
 /** A Match of the staff Bracket as the page gives it to the Match panel: its id, position and version. */
 export interface BracketMatchRef {
   matchId: string;
@@ -251,11 +300,18 @@ export interface BracketMatchRef {
 export function overlayMatchRefs<T extends BracketMatchRef>(
   stored: readonly T[],
   projection: QueueProjection | null,
+  snapshot?: Pick<BracketSnapshot, "bracketId"> | null,
+  bracketId?: string,
 ): readonly (T | BracketMatchRef)[] {
-  if (!hasProvisional(projection)) return stored;
+  if (!hasProvisional(projection) || (snapshot && !sameBracket(snapshot, bracketId))) return stored;
   const held = new Set(stored.map((m) => positionKey(m.position)));
   const extra = projection.matches
-    .filter((m) => !held.has(positionKey(matchPosition(m))) && projection.provisionalMatchIds.has(m.id))
+    .filter(
+      (m) =>
+        m.side !== "ROUND_ROBIN" &&
+        !held.has(positionKey(matchPosition(m))) &&
+        projection.provisionalMatchIds.has(m.id),
+    )
     .map((m): BracketMatchRef => ({ matchId: m.id, position: matchPosition(m), version: m.version }));
   return extra.length === 0 ? stored : [...stored, ...extra];
 }

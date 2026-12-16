@@ -38,7 +38,12 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
       {/* Sticks below the site header, and the phone Event bar when there is one (manage/layout.tsx). */}
-      <Card className="sticky top-[var(--staff-sticky-top,0px)] z-10 shadow-sm" aria-label="Readiness">
+      {/* On a desktop, a big Projected Bracket is wider than this column (issue #260), so an opaque backing
+          runs from the card to the window's edge, to keep the drawing from scrolling past beside it. */}
+      <Card
+        className="sticky top-[var(--staff-sticky-top,0px)] z-10 shadow-sm lg:after:absolute lg:after:-inset-y-px lg:after:left-full lg:after:w-[calc(max(0px,50vw_-_32rem)_+_0.5rem)] lg:after:bg-background"
+        aria-label="Readiness"
+      >
         <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <ReadinessChecklistView checklist={setup.checklist} />
           <div className="flex flex-col gap-2">

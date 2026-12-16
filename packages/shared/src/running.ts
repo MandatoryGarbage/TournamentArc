@@ -51,15 +51,23 @@ export type UncallMatchInput = CallMatchInput;
 export const dqInMatchInput = z.object({ tournamentId: id, matchId: id, version, dqParticipantId: id });
 export type DqInMatchInput = z.input<typeof dqInMatchInput>;
 
-/** Correction preview (spec §3.3): a read, so it takes no version. */
-export const correctionPreviewInput = z.object({ tournamentId: id, matchId: id });
-export type CorrectionPreviewInput = z.input<typeof correctionPreviewInput>;
-
 /** A Match's corrected result: a played result with a Score, or a DQ of one of its Participants. */
 export const correctedResult = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("PLAYED"), scoreA: games, scoreB: games }),
   z.object({ outcome: z.literal("DQ"), dqParticipantId: id }),
 ]);
+
+/**
+ * Correction preview (spec §3.3): a read, so it takes no version. In a round robin Pool it also takes
+ * the corrected `result` being considered, to show how the Pool's Standings would change
+ * (round-robin spec §4.5).
+ */
+export const correctionPreviewInput = z.object({
+  tournamentId: id,
+  matchId: id,
+  result: correctedResult.optional(),
+});
+export type CorrectionPreviewInput = z.input<typeof correctionPreviewInput>;
 
 /** Correct result (spec §4.4). */
 export const correctResultInput = z.object({
@@ -100,6 +108,72 @@ export const undoDqFromTournamentInput = z.object({
 });
 export type UndoDqFromTournamentInput = z.input<typeof undoDqFromTournamentInput>;
 
+/**
+ * A result for a Match in a Stage that hasn't started (issue #274): it starts the Stage and records
+ * the result. There's no stored Match yet, so `match` says which one the User saw, where it is and who
+ * is in it. Rejected if the Stage has started since, or no longer has that Match with those
+ * Participants and First To.
+ */
+export const reportUnstartedResultInput = z.object({
+  tournamentId: id,
+  stageId: id,
+  match: z.object({
+    poolId: id,
+    side: z.enum(["WINNERS", "LOSERS", "GRAND_FINALS", "ROUND_ROBIN"]),
+    round: z.number().int().positive(),
+    position: z.number().int().positive(),
+    participantAId: id,
+    participantBId: id,
+    firstTo: z.number().int().positive(),
+  }),
+  result: correctedResult,
+});
+export type ReportUnstartedResultInput = z.input<typeof reportUnstartedResultInput>;
+
+/** A Match that would be Ready once its Stage started. No Match is stored until then. */
+export interface UnstartedMatch {
+  poolId: string;
+  /** 1…number of Pools in the Stage. */
+  poolNumber: number;
+  poolLabel: string | null;
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
+  round: number;
+  roundName: string;
+  /** The Match's place within its Round. */
+  position: number;
+  firstTo: number;
+  participantA: MatchQueueParticipant;
+  participantB: MatchQueueParticipant;
+}
+
+/**
+ * The next Stage still in Draft, and whether recording a result can start it: with its Matches that
+ * would be Ready, or why not.
+ */
+export type NextStage = {
+  stageId: string;
+  stageName: string;
+  /** From 1, in play order. */
+  stageNumber: number;
+} & (
+  | {
+      status: "ready";
+      matches: UnstartedMatch[];
+      /** The Event it's in, which starting Stage 1 publishes too. */
+      eventName: string | null;
+      /** Stage 1 with check-in open: how many Participants haven't checked in. Otherwise 0. */
+      notCheckedIn: number;
+      /** The Bracket is built from the round robin Pools' Qualifiers when this Stage starts. */
+      fromPools: boolean;
+    }
+  | {
+      status: "notReady";
+      reason: string;
+      /** It's only waiting for the Stage before it to complete. */
+      waiting: boolean;
+    }
+);
+
 /** The Match queue (UI spec §6.1): a read, so it takes no version. `poolId` narrows it to one Pool. */
 export const matchQueueInput = z.object({ tournamentId: id, poolId: id.optional() });
 export type MatchQueueInput = z.input<typeof matchQueueInput>;
@@ -127,7 +201,7 @@ export interface MatchQueueRow {
   /** 1…number of Pools in the Stage. */
   poolNumber: number;
   poolLabel: string | null;
-  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
   round: number;
   /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
   roundName: string;
@@ -136,6 +210,12 @@ export interface MatchQueueRow {
   firstTo: number;
   participantA: MatchQueueParticipant;
   participantB: MatchQueueParticipant;
+  /**
+   * A Ready round robin Match: which of its Participants (ids) are playing another Match that's In
+   * Progress, shown as "[Entry Name] is playing". The Match can still be called or reported (round
+   * robin spec §4.2). Empty for any other Match.
+   */
+  busyParticipantIds: string[];
 }
 
 /** The Bracket snapshot (UI spec §6.9): a read of a whole Tournament's Bracket, so it takes no version. */
@@ -182,7 +262,7 @@ export interface MatchPanelMatch {
   stageName: string;
   poolNumber: number;
   poolLabel: string | null;
-  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
   round: number;
   /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
   roundName: string;
@@ -242,7 +322,7 @@ export interface UndoPreviewMatch {
   stageName: string;
   poolLabel: string | null;
   poolNumber: number;
-  side: "WINNERS" | "LOSERS" | "GRAND_FINALS";
+  side: "WINNERS" | "LOSERS" | "GRAND_FINALS" | "ROUND_ROBIN";
   round: number;
   /** The Round's name, such as "Winners Semis" or "Losers Round 3" (bracket-engine `roundName`). */
   roundName: string;
