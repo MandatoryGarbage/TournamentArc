@@ -49,6 +49,7 @@ export function CorrectResult({
   proposed,
   onClose,
   onStale,
+  onPreviewChange,
 }: {
   match: MatchPanelMatch;
   tournamentId: string;
@@ -64,6 +65,8 @@ export function CorrectResult({
   onClose?: () => void;
   /** The server rejected a save because the Match changed again. */
   onStale?: () => void;
+  /** Whether the preview, with its new winner, is showing and waiting for Confirm. */
+  onPreviewChange?: (previewing: boolean) => void;
 }) {
   const [open, setOpen] = useState(proposed !== undefined);
   const started = useRef(false);
@@ -96,6 +99,11 @@ export function CorrectResult({
     // Runs once, when the Match is there to correct. The closure is that render's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposed, a, b, result]);
+
+  const previewing = pending !== null;
+  useEffect(() => {
+    onPreviewChange?.(previewing);
+  }, [previewing, onPreviewChange]);
 
   useEffect(() => {
     if (failure && isStale(failure)) {

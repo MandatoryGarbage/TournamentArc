@@ -125,7 +125,9 @@ forEachWidth("the Match panel", (width) => {
       result: { winnerId: "a", outcome: "PLAYED", scoreA: 3, scoreB: 1, dqParticipantId: null },
     });
     const { user } = renderPanel(completed, { onCorrectResult });
-    expect(await screen.findByText(/Alice 3–1 Bob/)).toBeVisible();
+    expect(await screen.findByText("Alice wins")).toBeVisible();
+    expect(screen.getByText("3–1 over Bob")).toBeVisible();
+    expect(screen.queryByText("Result")).toBeNull();
     expect(screen.queryByRole("button", { name: "Call" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Submit Score" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^DQ / })).toBeNull();
@@ -140,7 +142,49 @@ forEachWidth("the Match panel", (width) => {
         result: { winnerId: "a", outcome: "DQ", scoreA: null, scoreB: null, dqParticipantId: "b" },
       }),
     );
-    expect(await screen.findByText("Bob DQ'd, Alice wins")).toBeVisible();
+    expect(await screen.findByText("Alice wins")).toBeVisible();
+    expect(screen.getByText("Bob is DQ'd")).toBeVisible();
+  });
+
+  it("puts the Score winner's Games first when Participant B wins", async () => {
+    renderPanel(
+      match({
+        status: "COMPLETED",
+        result: { winnerId: "b", outcome: "PLAYED", scoreA: 1, scoreB: 3, dqParticipantId: null },
+      }),
+    );
+    expect(await screen.findByText("Bob wins")).toBeVisible();
+    expect(screen.getByText("3–1 over Alice")).toBeVisible();
+  });
+
+  it("announces the winner after a report", async () => {
+    const { user } = renderPanel(match());
+    await screen.findByRole("group", { name: "Games won by Alice" });
+    const announcer = screen.getByRole("status", { name: "Winner" });
+    expect(announcer).toBeEmptyDOMElement();
+    actions.load.mockResolvedValue({
+      ok: true,
+      value: match({
+        version: 5,
+        status: "COMPLETED",
+        result: { winnerId: "b", outcome: "PLAYED", scoreA: 0, scoreB: 3, dqParticipantId: null },
+      }),
+    });
+    await tapGames(user, "Alice", 0);
+    await tapGames(user, "Bob", 3);
+    await user.click(screen.getByRole("button", { name: "Submit Score" }));
+    await within(announcer).findByText("Bob wins");
+  });
+
+  it("shows no winner when the save fails", async () => {
+    actions.report.mockRejectedValue(new Error("offline"));
+    const { user } = renderPanel(match());
+    await screen.findByRole("group", { name: "Games won by Alice" });
+    await tapGames(user, "Alice", 3);
+    await tapGames(user, "Bob", 1);
+    await user.click(screen.getByRole("button", { name: "Submit Score" }));
+    await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByRole("status", { name: "Winner" })).toBeEmptyDOMElement();
   });
 
   it("lets the opener decide what tapping a Participant's name does", async () => {
@@ -182,5 +226,17 @@ forEachWidth("the Match panel", (width) => {
     renderWithTheme(<MatchPanel tournamentId="t1" slug="weekly" matchId={null} onClose={() => {}} />);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(actions.load).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Match panel with a Queued report", () => {
+  it("marks the winner as not sent", async () => {
+    const queued = match({
+      status: "COMPLETED",
+      result: { winnerId: "b", outcome: "PLAYED", scoreA: 1, scoreB: 3, dqParticipantId: null },
+    });
+    renderPanel({ ...queued, provisional: { reportId: "r1", status: "queued" } } as MatchPanelMatch);
+    expect(await screen.findByText("Winner · Not sent")).toBeVisible();
+    expect(screen.getByRole("status", { name: "Winner" })).toHaveTextContent("Bob wins");
   });
 });
