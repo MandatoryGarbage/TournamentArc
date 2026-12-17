@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { PlayerSearchResult } from "@tournamentarc/shared";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { editParticipantInput, type PlayerSearchResult } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import type { SetupPage } from "@/server/setup-page";
@@ -32,7 +34,15 @@ export interface ParticipantsActions {
 }
 
 type Option =
-  | { key: string; kind: "player"; playerId: string; name: string; disabled: boolean }
+  | {
+      key: string;
+      kind: "player";
+      playerId: string;
+      name: string;
+      disabled: boolean;
+      /** Set when adding goes over the Event's maximum Tournaments per Player: staff can, with this warning. */
+      overLimit?: string;
+    }
   | { key: string; kind: "create"; name: string; disabled: false };
 
 const SEARCH_DELAY_MS = 200;
@@ -136,6 +146,7 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
         playerId: r.playerId,
         name: r.name,
         disabled: r.isParticipant,
+        overLimit: overLimitWarning(r),
       });
     }
     if (!found.results.some((r) => r.name.toLowerCase() === trimmed.toLowerCase())) {
@@ -187,10 +198,14 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="participant-player">Player</Label>
+        <RequiredNote />
+        <Label htmlFor="participant-player" required>
+          Player
+        </Label>
         <Input
           ref={inputRef}
           id="participant-player"
+          required
           role="combobox"
           aria-expanded={open}
           aria-controls="participant-player-options"
@@ -224,7 +239,12 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => add(o)}
               >
-                <span>{o.kind === "create" ? `Create new Player "${o.name}"` : o.name}</span>
+                <span className="flex flex-col">
+                  <span>{o.kind === "create" ? `Create new Player "${o.name}"` : o.name}</span>
+                  {o.kind === "player" && !o.disabled && o.overLimit && (
+                    <span className="text-xs text-amber-700 dark:text-amber-400">{o.overLimit}</span>
+                  )}
+                </span>
                 {o.disabled && <span>Already a Participant</span>}
               </li>
             ))}
@@ -234,6 +254,18 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
       <SaveStatus state={state} onRetry={retry} savedLabel="Participant added" />
     </div>
   );
+}
+
+/**
+ * The warning when adding this Player would put them over the Event's maximum Tournaments per Player
+ * (registration spec §3.3): staff can go over it, so it warns and doesn't refuse. It counts only this
+ * Player's entries, since an Admin-typed Player is separate from a User's own.
+ */
+export function overLimitWarning(r: PlayerSearchResult): string | undefined {
+  if (r.eventLimit === null || r.eventEntryCount === null || r.eventEntryCount < r.eventLimit)
+    return undefined;
+  const n = r.eventEntryCount;
+  return `Already in ${n} of this Event's Tournaments (limit ${r.eventLimit}). Adding goes over the limit.`;
 }
 
 function ParticipantRow({
@@ -258,7 +290,14 @@ function ParticipantRow({
     tournamentId: setup.tournamentId,
     participantId: participant.participantId,
   };
-  const dirty = entryName.trim() !== participant.entryName && entryName.trim() !== "";
+  const reasonId = useId();
+  // The same rule the server enforces: the shared schema.
+  const reason = submitBlocker({
+    required: [{ what: "an Entry Name", missing: entryName.trim() === "" }],
+    schema: editParticipantInput,
+    input: { ...base, entryName },
+  });
+  const dirty = entryName.trim() !== participant.entryName && reason === null;
 
   if (!editable) {
     return (
@@ -275,6 +314,7 @@ function ParticipantRow({
     >
       <form
         className="flex flex-wrap items-center gap-2"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           if (dirty && !edit.saving) void edit.run({ ...base, entryName });
@@ -286,9 +326,16 @@ function ParticipantRow({
           value={entryName}
           maxLength={100}
           autoComplete="off"
+          required
           onChange={(e) => setEntryName(e.target.value)}
         />
-        <Button type="submit" variant="outline" size="sm" disabled={!dirty || edit.saving}>
+        <Button
+          type="submit"
+          variant="outline"
+          size="sm"
+          disabled={!dirty || edit.saving}
+          aria-describedby={reasonId}
+        >
           Save
         </Button>
         {confirming ? (
@@ -318,6 +365,7 @@ function ParticipantRow({
           </Button>
         )}
       </form>
+      <SubmitReason id={reasonId} reason={reason} />
       <SaveStatus state={edit.state} onRetry={edit.retry} savedLabel="Entry Name saved" />
       <SaveStatus state={remove.state} onRetry={remove.retry} savedLabel="Removed" />
     </li>

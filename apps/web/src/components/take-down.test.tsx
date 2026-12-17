@@ -39,3 +39,18 @@ describe("TakeDown", () => {
     expect(screen.getByText(/all its Tournaments disappear/)).toBeVisible();
   });
 });
+
+describe("TakeDown required name", () => {
+  it("marks the confirmation field and says why the button is disabled", async () => {
+    const { user } = renderWithTheme(
+      <TakeDown kind="Event" name="Monthly" input={{ eventId: "e1" }} action={ok()} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Take down Event" }));
+
+    expect(screen.getByLabelText(/Type the Event/)).toBeRequired();
+    expect(screen.getByText("Type the name exactly to continue")).toBeVisible();
+    await user.type(screen.getByLabelText(/Type the Event/), "Monthly");
+    expect(screen.queryByText("Type the name exactly to continue")).toBeNull();
+  });
+});

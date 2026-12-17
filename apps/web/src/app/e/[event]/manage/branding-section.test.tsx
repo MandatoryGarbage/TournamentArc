@@ -17,6 +17,7 @@ const event: EventPage = {
   published: false,
   registrationOpen: false,
   checkInEnabledDefault: false,
+  maxTournamentsPerPlayer: null,
   mainColor: null,
   accentColor: null,
   bannerImageId: null,
@@ -24,6 +25,7 @@ const event: EventPage = {
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],
+  unpublishedTournamentCount: 0,
   players: [],
 };
 
@@ -74,6 +76,7 @@ describe("EventBrandingSection", () => {
     await user.type(screen.getByLabelText("Main color"), "purple");
 
     expect(screen.getByText(/Use a color like #1d4ed8/)).toBeVisible();
+    expect(screen.getByText("Fix the colors above to continue")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save branding" })).toBeDisabled();
   });
 
@@ -93,6 +96,9 @@ describe("EventBrandingSection", () => {
 
 // The crop dialog needs a canvas and a real image, which jsdom has neither of: stand in for it with a
 // button that "crops" at once. Its own behavior is for the browser check.
+// How many extra bytes the fake crop produces, to make an oversized picture.
+const crop = vi.hoisted(() => ({ extraBytes: 0 }));
+
 vi.mock("@/components/images/image-crop-dialog", () => ({
   ImageCropDialog: ({
     open,
@@ -104,7 +110,10 @@ vi.mock("@/components/images/image-crop-dialog", () => ({
     onCropped: (blob: Blob) => void;
   }) =>
     open ? (
-      <button type="button" onClick={() => onCropped(new Blob(["x"], { type: "image/jpeg" }))}>
+      <button
+        type="button"
+        onClick={() => onCropped(new Blob(["x", new Uint8Array(crop.extraBytes)], { type: "image/jpeg" }))}
+      >
         Crop at {aspect.toFixed(2)}
       </button>
     ) : null,
@@ -204,6 +213,27 @@ describe("EventBrandingSection: banner and logo", () => {
 
     expect(await screen.findByText(/uploaded 50 images in the last 24 hours/)).toBeVisible();
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it("says a cropped banner over 5 MB is too large, without uploading it or offering Retry", async () => {
+    crop.extraBytes = 7.5 * 1024 * 1024;
+    try {
+      const action = saveOk();
+      const upload = uploaded("img-new");
+      const { user } = renderWithTheme(
+        <EventBrandingSection event={event} action={action} upload={upload} />,
+      );
+
+      await user.upload(screen.getByLabelText("Banner file"), picture);
+      await user.click(await screen.findByRole("button", { name: "Crop at 1.90" }));
+
+      expect(await screen.findByText("That image is 7.5 MB. The limit is 5 MB.")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      expect(upload).not.toHaveBeenCalled();
+      expect(action).not.toHaveBeenCalled();
+    } finally {
+      crop.extraBytes = 0;
+    }
   });
 
   it("retries a failed save without uploading the picture again", async () => {

@@ -279,6 +279,17 @@ export type RegisterInput = z.input<typeof registerInput>;
 export const editEntryNameInput = z.object({ tournamentId: id, participantId: id, entryName: name });
 export type EditEntryNameInput = z.input<typeof editEntryNameInput>;
 
+/**
+ * The acting User sets one Entry Name on every one of their entries in an Event that is still in
+ * Draft ("Use this name for all my entries", registration spec §5.3).
+ */
+export const setAllEntryNamesInput = z.object({ eventId: id, entryName: name });
+export type SetAllEntryNamesInput = z.input<typeof setAllEntryNamesInput>;
+
+/** Where the entry rows are: an Event's page, or one Tournament's (registration spec §5.1). */
+export const myEntriesInput = z.union([z.object({ eventId: id }), z.object({ tournamentId: id })]);
+export type MyEntriesInput = z.input<typeof myEntriesInput>;
+
 /** The acting User drops out of the Tournament they entered. */
 export const dropEntryInput = z.object({ tournamentId: id, participantId: id });
 export type DropEntryInput = z.input<typeof dropEntryInput>;
@@ -353,6 +364,13 @@ export interface PlayerSearchResult {
   name: string;
   /** Whether this Player is already a Participant in the Tournament searched from. */
   isParticipant: boolean;
+  /**
+   * When the Tournament is in an Event: how many of that Event's Tournaments this Player is already
+   * entered in, and the Event's maximum per Player (null for none). Both null for a standalone Tournament.
+   * Add Participant warns when the Player is at or over the limit (registration spec §3.3).
+   */
+  eventEntryCount: number | null;
+  eventLimit: number | null;
 }
 
 /**
@@ -388,6 +406,21 @@ export function activeRoundNames(
 /** Event Admin only: opens or closes registration for the whole Event (registration spec §3.2). */
 export const setEventRegistrationOpenInput = z.object({ eventId: id, open: z.boolean() });
 export type SetEventRegistrationOpenInput = z.input<typeof setEventRegistrationOpenInput>;
+
+/**
+ * Sets the Event's maximum Tournaments per Player (registration spec §3.3): a whole number of at least 1,
+ * or `null` for no limit. Lowering it removes nobody.
+ */
+export const setMaxTournamentsPerPlayerInput = z.object({
+  eventId: id,
+  max: z
+    .number()
+    .int("The limit must be a whole number")
+    .min(1, "The limit must be at least 1")
+    .max(1000, "The limit can't be more than 1000")
+    .nullable(),
+});
+export type SetMaxTournamentsPerPlayerInput = z.input<typeof setMaxTournamentsPerPlayerInput>;
 
 /**
  * The acting User registers for the ticked Tournaments of an Event, each with an optional Entry Name

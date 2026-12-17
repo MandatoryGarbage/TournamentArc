@@ -44,9 +44,12 @@ export function SaveStatus({
           className={cn("flex flex-wrap items-center gap-2 text-sm text-destructive", className)}
         >
           <span>{state.message}</span>
-          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-            Retry
-          </Button>
+          {/* The same picture can't get under the limit, so there's nothing to retry. */}
+          {state.error.kind !== "ImageTooLargeError" && (
+            <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
         </div>
       );
   }

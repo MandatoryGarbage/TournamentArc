@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
 
 /**
  * The confirmation for Unpublish, Publish and Delete of a Tournament or an Event (ui-core spec §5.2,
@@ -47,7 +48,9 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const [typed, setTyped] = useState("");
+  const reasonId = useId();
   const allowed = !typeToConfirm || typed === typeToConfirm.value;
+  const reason = allowed ? null : "Type the name exactly to continue";
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -63,7 +66,7 @@ export function ConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription asChild>
@@ -72,9 +75,13 @@ export function ConfirmDialog({
           </DialogHeader>
           {typeToConfirm && (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="confirm-dialog-name">{typeToConfirm.label}</Label>
+              <RequiredNote />
+              <Label htmlFor="confirm-dialog-name" required>
+                {typeToConfirm.label}
+              </Label>
               <Input
                 id="confirm-dialog-name"
+                required
                 value={typed}
                 autoComplete="off"
                 onChange={(e) => setTyped(e.target.value)}
@@ -82,6 +89,7 @@ export function ConfirmDialog({
             </div>
           )}
           {status}
+          <SubmitReason id={reasonId} reason={reason} />
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => change(false)}>
               Cancel
@@ -90,6 +98,7 @@ export function ConfirmDialog({
               type="submit"
               variant={destructive ? "destructive" : "default"}
               disabled={!allowed || busy}
+              aria-describedby={reasonId}
             >
               {confirmLabel}
             </Button>

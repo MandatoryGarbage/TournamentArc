@@ -5,6 +5,7 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { ImageCropDialog } from "@/components/images/image-crop-dialog";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
+import { uploadImageFile } from "@/lib/images/upload";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { cn } from "@/lib/utils";
@@ -106,15 +107,12 @@ function ImageField({
       let id: string | null = null;
       if ("blob" in change) {
         if (uploaded.current === null) {
-          const form = new FormData();
-          form.set("kind", field.kind);
-          form.set(
-            "file",
-            new File([change.blob], `${field.noun}.${change.blob.type === "image/png" ? "png" : "jpg"}`, {
-              type: change.blob.type,
-            }),
+          const file = new File(
+            [change.blob],
+            `${field.noun}.${change.blob.type === "image/png" ? "png" : "jpg"}`,
+            { type: change.blob.type },
           );
-          const result = await upload(form);
+          const result = await uploadImageFile(upload, field.kind, file);
           if (!result.ok) return result;
           uploaded.current = result.value.id;
         }

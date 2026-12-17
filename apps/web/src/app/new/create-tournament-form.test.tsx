@@ -143,7 +143,7 @@ describe("CreateTournamentForm", () => {
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
     expect(action).toHaveBeenLastCalledWith(expect.not.objectContaining({ description: expect.anything() }));
 
-    await user.type(screen.getByLabelText("Description (optional)"), "Bring a setup.");
+    await user.type(screen.getByLabelText("Description"), "Bring a setup.");
     expect(screen.getByRole("tab", { name: "Preview" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create Tournament" }));
     expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ description: "Bring a setup." }));
@@ -416,5 +416,30 @@ describe("CreateTournamentForm's Format", () => {
     expect(action).toHaveBeenCalledWith(
       expect.objectContaining({ format: "ROUND_ROBIN_DOUBLE_ELIMINATION", grandFinalsReset: false }),
     );
+  });
+});
+
+describe("CreateTournamentForm required fields", () => {
+  it("marks them, and says in text what is missing until the form is valid", async () => {
+    const { user, container } = renderWithTheme(
+      <CreateTournamentForm titles={titles} action={ok()} createTitle={createTitle} />,
+    );
+
+    expect(screen.getByText("Required")).toBeVisible();
+    for (const label of ["Name", "Slug", "Title", "Format"]) {
+      expect(screen.getByLabelText(label)).toBeRequired();
+    }
+    expect(screen.getByLabelText("Description")).not.toBeRequired();
+    expect(container.textContent).not.toContain("(optional)");
+    const create = screen.getByRole("button", { name: "Create Tournament" });
+    expect(create).toBeDisabled();
+    expect(screen.getByText("Add a name and a Title to continue")).toBeVisible();
+
+    await user.type(screen.getByLabelText("Name"), "Bracket");
+    expect(screen.getByText("Add a Title to continue")).toBeVisible();
+
+    await user.type(screen.getByLabelText("Title"), "Tekken 8");
+    expect(create).toBeEnabled();
+    expect(screen.queryByText(/to continue/)).toBeNull();
   });
 });

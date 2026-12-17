@@ -1,48 +1,25 @@
 "use client";
 
-import type { EnteredItem } from "@tournamentarc/shared";
+import type { EnteredItem, EntryRowData } from "@tournamentarc/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
-import { SaveStatus } from "@/components/save-status";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import type { ActionResult } from "@/lib/operations/result";
-import { useOperation } from "@/lib/operations/use-operation";
 import { eventHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
-import { CheckInControl, type CheckInAction } from "./check-in-control";
-import { checkInAction, dropEntryAction, editEntryNameAction } from "./registration-actions";
+import { entryRowActions, setAllEntryNamesAction } from "./entry-actions";
+import { EntryRow, type EntryRowActions } from "./entry-row";
+import { RenameAllEntries, type RenameAllAction } from "./rename-all-entries";
 
-export interface EnteredActions {
-  edit: (input: {
-    tournamentId: string;
-    participantId: string;
-    entryName: string;
-  }) => Promise<ActionResult<{ entryName: string }>>;
-  drop: (input: { tournamentId: string; participantId: string }) => Promise<ActionResult<unknown>>;
-  checkIn: CheckInAction;
+export interface EnteredActions extends EntryRowActions {
+  renameAll: RenameAllAction;
 }
 
-const defaultActions: EnteredActions = {
-  edit: editEntryNameAction,
-  drop: dropEntryAction,
-  checkIn: checkInAction,
-};
-
-const statusNames: Record<EnteredItem["status"], string> = {
-  DRAFT: "Draft",
-  STARTED: "Started",
-  COMPLETED: "Completed",
-};
+const defaultActions: EnteredActions = { ...entryRowActions, renameAll: setAllEntryNamesAction };
 
 /**
- * The Entered section of My Tournaments (registration spec §7): every Tournament the User's Player
- * is entered in that hasn't Completed. Each row shows the Tournament, its status and the Entry Name,
- * with Check in while check-in is open (then "Checked in"), and Edit Entry Name and Drop while the
- * Tournament is in Draft.
+ * The Entered section of My Tournaments (registration spec §7): every Tournament the User's Player is
+ * entered in that hasn't Completed, grouped by Event. Each row is the shared entry row (§5.2), with the
+ * same actions and confirmations as on the Event and Tournament pages, and an Event's group header offers
+ * "Use this name for all my entries". The overview across Events: it enters nothing itself.
  */
 export function EnteredSection({
   entries,
@@ -51,6 +28,10 @@ export function EnteredSection({
   entries: EnteredItem[];
   actions?: EnteredActions;
 }) {
+  const router = useRouter();
+  // The page is read again from the server after every action.
+  const onChanged = () => router.refresh();
+
   return (
     <section id="entered" aria-labelledby="entered-heading" className="flex scroll-mt-4 flex-col gap-3">
       <h3 id="entered-heading" className="text-base font-semibold">
@@ -59,26 +40,58 @@ export function EnteredSection({
       {groupByEvent(entries).map((group) => (
         <div key={group.eventSlug ?? "standalone"} className="flex flex-col gap-2">
           {group.eventSlug !== null && (
-            <h4 className="text-sm font-medium">
-              <Link href={eventHref(group.eventSlug)} className="hover:underline">
-                {group.eventName}
-              </Link>
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-medium">
+                <Link href={eventHref(group.eventSlug)} className="hover:underline">
+                  {group.eventName}
+                </Link>
+              </h4>
+              {group.eventId !== null && group.entries.length >= 2 && (
+                <RenameAllEntries
+                  eventId={group.eventId}
+                  initialName={group.entries[0]!.entryName}
+                  action={actions.renameAll}
+                  onChanged={onChanged}
+                />
+              )}
+            </div>
           )}
           <ul className="divide-y rounded-lg border">
             {group.entries.map((entry) => (
-              <EnteredRow
-                // Remount when the saved Entry Name changes, so the field starts from the server's value.
-                key={`${entry.participantId}:${entry.entryName}`}
-                entry={entry}
-                actions={actions}
-              />
+              <li key={entry.participantId} className="px-3 py-3">
+                <EntryRow
+                  row={toRow(entry)}
+                  defaultEntryName={entry.entryName}
+                  actions={actions}
+                  onChanged={onChanged}
+                  href={entry.published ? tournamentHref(entry) : undefined}
+                />
+              </li>
             ))}
           </ul>
         </div>
       ))}
     </section>
   );
+}
+
+function toRow(entry: EnteredItem): EntryRowData {
+  return {
+    tournamentId: entry.tournamentId,
+    name: entry.name,
+    slug: entry.slug,
+    eventSlug: entry.eventSlug,
+    status: entry.status,
+    registrationOpen: entry.registrationOpen,
+    checkInOpen: entry.checkInOpen,
+    unavailableReason: null,
+    entry: {
+      participantId: entry.participantId,
+      entryName: entry.entryName,
+      checkedIn: entry.checkedIn,
+      placement: null,
+    },
+  };
 }
 
 /**
@@ -88,171 +101,17 @@ export function EnteredSection({
 function groupByEvent(entries: EnteredItem[]) {
   const groups = new Map<
     string | null,
-    { eventSlug: string | null; eventName: string | null; entries: EnteredItem[] }
+    { eventSlug: string | null; eventName: string | null; eventId: string | null; entries: EnteredItem[] }
   >();
   for (const entry of entries) {
     const group = groups.get(entry.eventSlug) ?? {
       eventSlug: entry.eventSlug,
       eventName: entry.eventName,
+      eventId: entry.eventId,
       entries: [],
     };
     group.entries.push(entry);
     groups.set(entry.eventSlug, group);
   }
   return [...groups.values()].toSorted((a, b) => Number(a.eventSlug !== null) - Number(b.eventSlug !== null));
-}
-
-function EnteredRow({ entry, actions }: { entry: EnteredItem; actions: EnteredActions }) {
-  const [mode, setMode] = useState<"viewing" | "editing" | "dropping">("viewing");
-  const draft = entry.status === "DRAFT";
-  const name = <span className="block font-medium break-words">{entry.name}</span>;
-
-  return (
-    <li className="flex flex-col gap-2 px-3 py-3">
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <span className="min-w-0">
-          {entry.published ? (
-            <Link href={tournamentHref(entry)} className="hover:underline">
-              {name}
-            </Link>
-          ) : (
-            name
-          )}
-          <span className="block text-sm text-muted-foreground">
-            {entry.title.name}
-            <span aria-hidden> · </span>
-            Entered as <span className="font-medium text-foreground">{entry.entryName}</span>
-          </span>
-        </span>
-        <span className="flex flex-wrap items-center gap-2">
-          <Badge variant={entry.status === "STARTED" ? "default" : "secondary"}>
-            <span className="sr-only">Status: </span>
-            {statusNames[entry.status]}
-          </Badge>
-          {draft && (
-            <CheckInControl
-              tournamentId={entry.tournamentId}
-              participantId={entry.participantId}
-              name={entry.name}
-              open={entry.checkInOpen}
-              checkedIn={entry.checkedIn}
-              checkIn={actions.checkIn}
-            />
-          )}
-          {draft && mode === "viewing" && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-label={`Edit Entry Name for ${entry.name}`}
-                onClick={() => setMode("editing")}
-              >
-                Edit Entry Name
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-label={`Drop out of ${entry.name}`}
-                onClick={() => setMode("dropping")}
-              >
-                Drop
-              </Button>
-            </>
-          )}
-        </span>
-      </div>
-      {draft && mode === "editing" && (
-        <EditEntryName entry={entry} edit={actions.edit} onDone={() => setMode("viewing")} />
-      )}
-      {draft && mode === "dropping" && (
-        <DropEntry entry={entry} drop={actions.drop} onCancel={() => setMode("viewing")} />
-      )}
-    </li>
-  );
-}
-
-function EditEntryName({
-  entry,
-  edit,
-  onDone,
-}: {
-  entry: EnteredItem;
-  edit: EnteredActions["edit"];
-  onDone: () => void;
-}) {
-  const router = useRouter();
-  const [entryName, setEntryName] = useState(entry.entryName);
-  const inputId = useId();
-  const { state, run, retry, saving } = useOperation(edit, {
-    onSaved: () => {
-      onDone();
-      router.refresh();
-    },
-  });
-  const unchanged = entryName.trim() === entry.entryName;
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (saving || unchanged || !entryName.trim()) return;
-    void run({ tournamentId: entry.tournamentId, participantId: entry.participantId, entryName });
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-2 sm:max-w-sm">
-      <Label htmlFor={inputId}>Entry Name for {entry.name}</Label>
-      <Input
-        id={inputId}
-        value={entryName}
-        maxLength={100}
-        autoComplete="off"
-        autoFocus
-        onChange={(e) => setEntryName(e.target.value)}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={saving || unchanged || !entryName.trim()}>
-          Save
-        </Button>
-        <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onDone}>
-          Cancel
-        </Button>
-        <SaveStatus state={state} onRetry={retry} />
-      </div>
-    </form>
-  );
-}
-
-function DropEntry({
-  entry,
-  drop,
-  onCancel,
-}: {
-  entry: EnteredItem;
-  drop: EnteredActions["drop"];
-  onCancel: () => void;
-}) {
-  const router = useRouter();
-  const { state, run, retry, saving } = useOperation(drop, { onSaved: () => router.refresh() });
-
-  return (
-    <div role="group" aria-label={`Drop out of ${entry.name}`} className="flex flex-col gap-2">
-      <p className="text-sm">Drop out of {entry.name}? You can register again while registration is open.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="destructive"
-          disabled={saving}
-          onClick={() => void run({ tournamentId: entry.tournamentId, participantId: entry.participantId })}
-        >
-          Confirm drop
-        </Button>
-        <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onCancel}>
-          Keep my entry
-        </Button>
-        <SaveStatus state={state} onRetry={retry} savedLabel="Dropped" />
-      </div>
-    </div>
-  );
 }

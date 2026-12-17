@@ -19,8 +19,8 @@ datasource db {
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
-/// A Stage's Format (docs/specs/round-robin.md §2.1). `Tournament.format` is the old home of it, kept in
-/// step with the Stages until the contract migration drops it; all reads go to the Stage.
+/// A Stage's Format (docs/specs/round-robin.md §2.1). A Tournament has none of its own: it's derived from
+/// its Stages.
 enum Format {
   SINGLE_ELIMINATION
   DOUBLE_ELIMINATION
@@ -243,18 +243,10 @@ model Tournament {
   /// Tournament. Null inside an Event, which has the zone (`Event.timeZone`), and when there's no `startsAt`.
   timeZone         String?
   titleId          String
-  /// Legacy: the Format now lives on each Stage (`Stage.format`) and every read uses that. Still written,
-  /// in step with the Stages' Format, until the contract migration drops it (round-robin spec §8).
-  format           Format
   /// Only applies to Double Elimination.
   grandFinalsReset Boolean          @default(true)
   /// Display only, so unlike the other settings it can be changed at any time.
   nameRoundsFrom   NameRoundsFrom   @default(TOP_8)
-  /// Custom Round names as { format, size, names }, see activeRoundNames. Null when there are none.
-  /// Superseded by `Stage.roundNames` (docs/specs/stage-sequences.md §9): nothing reads it any more. Still
-  /// written, for the first Bracket, until the contract migration drops it, so the release before this one
-  /// keeps showing the names.
-  roundNames       Json?
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
@@ -309,49 +301,53 @@ model Tournament {
 /// A collection of Tournaments run together (docs/specs/events.md §2). Its status (Upcoming, In
 /// Progress, Completed) is never stored: it's worked out from its Tournaments (`eventStatus`).
 model Event {
-  id                    String    @id @default(cuid())
-  name                  String
+  id                      String    @id @default(cuid())
+  name                    String
   /// Its URL, `/e/{slug}`: lowercase letters, digits and single hyphens. Unique among Events, and
   /// editable only while Unpublished, so shared links never break.
-  slug                  String    @unique
+  slug                    String    @unique
   /// Dates only, no times (spec §2.1).
-  startDate             DateTime  @db.Date
+  startDate               DateTime  @db.Date
   /// Optional, for Events that last a weekend. Never before `startDate` (a CHECK constraint).
-  endDate               DateTime? @db.Date
+  endDate                 DateTime? @db.Date
   /// Free text.
-  location              String
+  location                String
   /// The venue's IANA time zone (spec §2.1), which its Tournaments' start times are in. Null until an
   /// Event Admin sets it, for Events created before it existed.
-  timeZone              String?
-  description           String?
+  timeZone                String?
+  description             String?
   /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
-  published             Boolean   @default(false)
+  published               Boolean   @default(false)
   /// Registration is open for the whole Event (registration spec §3.2): Players can register for any
   /// of its Published Tournaments still in Draft. Opened only while Published; Unpublishing closes it.
   /// Its Tournaments' own `registrationOpen` is never read.
-  registrationOpen      Boolean   @default(false)
+  registrationOpen        Boolean   @default(false)
   /// Branding (spec §2.2), applied to public pages only: `#rrggbb`, lowercase, or null for the
   /// default look.
-  mainColor             String?
-  accentColor           String?
+  mainColor               String?
+  accentColor             String?
   /// Branding images (spec §2.2, ADR-0006): the wide banner and the square logo, or null for none.
   /// The Image row is deleted by the purge job 7 days after it's replaced or removed, so these
   /// are SET NULL, never a reason to keep an Image.
-  bannerImageId         String?
-  logoImageId           String?
+  bannerImageId           String?
+  logoImageId             String?
   /// What `checkInEnabled` starts as on a Tournament created in this Event (registration spec §6.1).
   /// Read at creation only: changing it later changes no existing Tournament.
-  checkInEnabledDefault Boolean   @default(false)
+  checkInEnabledDefault   Boolean   @default(false)
+  /// The most of this Event's Tournaments one Player can be entered in (registration spec §3.3), or null
+  /// for no limit. At least 1 (a CHECK constraint). Counts every entry the Player holds, started and
+  /// Completed Tournaments included. Lowering it removes nobody.
+  maxTournamentsPerPlayer Int?
   /// Soft delete, like Tournament's: set when an Event Admin deletes the Event, from any state, with
   /// its Tournaments (or a site admin takes it down). The row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
-  deletedAt             DateTime?
+  deletedAt               DateTime?
   /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
   /// User's id. See Tournament.takenDownById.
-  takenDownById         String?
+  takenDownById           String?
   /// The User who created it, for the daily creation limit (ADR-0005). See Tournament.createdById.
-  createdById           String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   createdBy     User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
   bannerImage   Image?             @relation("EventBanner", fields: [bannerImageId], references: [id], onDelete: SetNull)
@@ -527,9 +523,7 @@ model Stage {
   /// How many Participants this Stage sends on. Null only on the last Stage.
   cut               Int?
   /// The Stage's Format. ROUND_ROBIN is only ever Stage 1 (round-robin spec §2.1, checked by the
-  /// engine). Written alongside `Tournament.format` until the contract migration drops that. A trigger
-  /// (`Stage_default_format`) fills it from the Tournament when a Stage is inserted without one, for the
-  /// release before this one; the contract migration drops it too.
+  /// engine).
   format            Format
   /// Round robin only (null otherwise, and null on a round robin-only Stage, which sends nobody on):
   /// how many of each Pool's top Finishes qualify. When set, `cut` is Pools × this (CHECK constraint
@@ -610,8 +604,7 @@ model Pool {
 /// can't cover them. Prisma ignores an index's WHERE clause, so the second `@@unique` below stands for it,
 /// with the same name and columns: `Match_round_robin_position_key`, WHERE side = 'ROUND_ROBIN'.
 /// `bracketId` is null exactly when `side` is ROUND_ROBIN (CHECK constraint `Match_bracket_by_side`). It's
-/// nullable and filled by a trigger when a Bracket Match is inserted without one, for the release before
-/// this one (migration `20261215000000_bracket_in_match_identity`); the contract migration drops the trigger.
+/// nullable (a round robin Match has none; the right value depends on the row).
 /// Nothing in the database ties `side` or the Bracket to the Stage's Format (that's a join): the
 /// operations that create Matches do.
 model Match {

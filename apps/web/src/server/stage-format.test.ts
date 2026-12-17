@@ -18,8 +18,7 @@ import { tournamentPage } from "./tournament-page";
 import { createTournament, editTournamentSettings, publishTournament } from "./tournaments";
 
 // Round robin data model, expand half (docs/specs/round-robin.md §8, #267): the Format lives on each
-// Stage and every read uses it, `Tournament.format` is only written, and round robin Matches have an
-// identity of their own.
+// Stage and every read uses it, and round robin Matches have an identity of their own.
 
 const singleStage = [{ name: "Bracket", cut: null, poolCount: 1, defaultFirstTo: 2 }];
 const poolsThenTop4 = [
@@ -42,7 +41,6 @@ describe("a Stage's Format", () => {
       format,
     });
 
-    expect(tournament.format).toBe(format);
     expect(await stageFormats(tournament.id)).toEqual([format]);
   });
 
@@ -61,28 +59,24 @@ describe("a Stage's Format", () => {
     ]);
   });
 
-  it("changes on every Stage, and on the Tournament's own column, with the Tournament's Format", async () => {
+  it("changes on every Stage with the Tournament's Format", async () => {
     const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
     await defineStages(db, admin.id, { tournamentId: tournament.id, stages: poolsThenTop4 });
 
-    const { tournament: edited } = await editTournamentSettings(db, admin.id, {
+    await editTournamentSettings(db, admin.id, {
       tournamentId: tournament.id,
       format: "SINGLE_ELIMINATION",
     });
 
-    expect(edited.format).toBe("SINGLE_ELIMINATION");
     expect(await stageFormats(tournament.id)).toEqual(["SINGLE_ELIMINATION", "SINGLE_ELIMINATION"]);
   });
 
-  it("is read from the Stage, never from the Tournament's column", async () => {
+  it("is read from the Stage", async () => {
     const { tournament, admin, organizer } = await setUpSeeded({
       format: "SINGLE_ELIMINATION",
       count: 8,
       stages: singleStage,
     });
-    // The two disagree: only the Stage may be believed.
-    await db.tournament.update({ where: { id: tournament.id }, data: { format: "DOUBLE_ELIMINATION" } });
-
     expect((await setupPage(db, admin.id, { tournamentId: tournament.id })).preset).toBe(
       "SINGLE_ELIMINATION",
     );
@@ -159,20 +153,6 @@ describe.each(formats)("an existing %s Tournament", (format) => {
 
     expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).status).toBe(
       "COMPLETED",
-    );
-  });
-});
-
-describe("a Stage written without a Format, as the release before this one does", () => {
-  it("takes its Tournament's", async () => {
-    const { tournament } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
-
-    await db.$executeRaw`
-      INSERT INTO "Stage" ("id", "tournamentId", "position", "name", "slug", "poolCount", "defaultFirstTo", "updatedAt")
-      VALUES ('legacy-stage', ${tournament.id}, 2, 'Legacy', 'legacy', 1, 2, now())`;
-
-    expect((await db.stage.findUniqueOrThrow({ where: { id: "legacy-stage" } })).format).toBe(
-      "DOUBLE_ELIMINATION",
     );
   });
 });

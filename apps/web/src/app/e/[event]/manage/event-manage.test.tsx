@@ -23,6 +23,7 @@ const event: EventPage = {
   published: false,
   registrationOpen: false,
   checkInEnabledDefault: false,
+  maxTournamentsPerPlayer: null,
   mainColor: null,
   accentColor: null,
   bannerImageId: null,
@@ -30,6 +31,7 @@ const event: EventPage = {
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],
+  unpublishedTournamentCount: 0,
   players: [],
 };
 

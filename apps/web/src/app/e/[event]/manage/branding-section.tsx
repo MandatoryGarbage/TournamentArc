@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { editEventInput } from "@tournamentarc/shared";
 import { EventBranding } from "@/components/event-branding";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import { isHexColor } from "@/lib/events/branding";
 import { useOperation } from "@/lib/operations/use-operation";
 import type { EventPage } from "@/server/event-page";
@@ -68,23 +71,27 @@ function BrandingForm({
   const [accent, setAccent] = useState(event.accentColor ?? "");
   const { state, run, retry, saving } = useOperation(action);
 
-  const valid = (value: string) => value === "" || isHexColor(value);
   const changes = {
     ...(main !== (event.mainColor ?? "") && { mainColor: main === "" ? null : main }),
     ...(accent !== (event.accentColor ?? "") && { accentColor: accent === "" ? null : accent }),
   };
   const dirty = Object.keys(changes).length > 0;
-  const complete = valid(main) && valid(accent);
+  // The same rule the server enforces: the shared schema.
+  const reason =
+    submitBlocker({ schema: editEventInput, input: { eventId: event.eventId, ...changes } }) === null
+      ? null
+      : "Fix the colors above to continue";
+  const reasonId = useId();
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault();
-    if (!dirty || !complete || saving) return;
+    if (!dirty || reason || saving) return;
     void run({ eventId: event.eventId, currentSlug: event.slug, ...changes });
   }
 
   return (
     <>
-      <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
+      <form onSubmit={submit} noValidate className="grid gap-4 md:grid-cols-2">
         <SuggestedColors
           suggestions={suggestions}
           main={main}
@@ -124,9 +131,10 @@ function BrandingForm({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-          <Button type="submit" disabled={!dirty || !complete || saving}>
+          <Button type="submit" disabled={!dirty || reason !== null || saving} aria-describedby={reasonId}>
             Save branding
           </Button>
+          <SubmitReason id={reasonId} reason={reason} />
           <SaveStatus state={state} onRetry={retry} savedLabel="Branding saved" />
         </div>
       </form>

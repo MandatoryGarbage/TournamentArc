@@ -26,8 +26,10 @@ export function TitlePicker({
   onChange,
   canCreate,
   createTitle,
+  required,
 }: {
   id: string;
+  required?: boolean;
   titles: TitleOption[];
   /** The picked Title's id, or "" for none. */
   value: string;
@@ -101,6 +103,7 @@ export function TitlePicker({
         <Input
           id={id}
           role="combobox"
+          required={required}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"

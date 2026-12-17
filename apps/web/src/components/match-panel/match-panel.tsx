@@ -23,6 +23,7 @@ import type { ActionResult } from "@/lib/operations/result";
 import { DEFAULT_TIMEOUT_MS, useOperation } from "@/lib/operations/use-operation";
 import { CorrectResult } from "./correct-result";
 import { isStale, MatchChangedNotice, useFreshMatch } from "./match-changed";
+import { outcomeOf, WinnerBlock } from "./outcome";
 import {
   callMatchPanelAction,
   dqInMatchPanelAction,
@@ -70,8 +71,8 @@ const statusLabel = {
 
 /**
  * The Match panel (ui-core spec §6.4), which any staff screen opens by Match id: a bottom sheet on a
- * phone, a centered dialog on desktop. It reads the Match itself, shows both Participants with their
- * Seeds, the status, First To and the result, and offers what the status allows: Call/Uncall, report
+ * phone, a centered dialog on desktop. It reads the Match itself, shows the winner of a Completed
+ * Match first and biggest, then the status, First To and both Participants with their Seeds, and offers what the status allows: Call/Uncall, report
  * a Score and DQ either Participant while Ready or In Progress, and Correct result once Completed.
  */
 export function MatchPanel({ matchId, onClose, ...rest }: MatchPanelProps) {
@@ -349,6 +350,19 @@ function MatchDetails({
   const match = changed ?? loadedMatch;
 
   const { participantA: a, participantB: b } = match;
+  // The winner leads the panel (#311). While someone else's change is being shown, the notice for it
+  // says who won; while a correction waits for Confirm, its new winner is the only big one.
+  const [previewing, setPreviewing] = useState(false);
+  const outcome = match.status === "COMPLETED" && match.result ? outcomeOf(match.result, a, b) : null;
+  const headline = !changed && !previewing ? outcome : null;
+  // Reporting happens further down, so bring the winner into view when the Match turns Completed.
+  const winnerRef = useRef<HTMLDivElement>(null);
+  const completed = loadedMatch.status === "COMPLETED";
+  const wasCompleted = useRef(completed);
+  useEffect(() => {
+    if (completed && !wasCompleted.current) winnerRef.current?.scrollIntoView?.({ block: "nearest" });
+    wasCompleted.current = completed;
+  }, [completed]);
   const base = { tournamentId, slug, matchId: match.matchId, version: match.version };
   const open = isOpen(match);
   const inProgress = match.status === "IN_PROGRESS";
@@ -403,6 +417,12 @@ function MatchDetails({
             </PanelActions>
           </div>
         )}
+        {/* Always here, so a screen reader announces the winner when it arrives. */}
+        <div ref={winnerRef} role="status" aria-label="Winner" className="empty:absolute">
+          {headline && (
+            <WinnerBlock label={provisional ? "Winner · Not sent" : "Winner"} outcome={headline} />
+          )}
+        </div>
         {provisional && (
           <p
             role="status"
@@ -425,10 +445,12 @@ function MatchDetails({
           )}
           <dt className="text-muted-foreground">First To</dt>
           <dd>{match.firstTo}</dd>
-          {match.result && (
+          {outcome && previewing && (
             <>
               <dt className="text-muted-foreground">Result</dt>
-              <dd>{resultText(match, a, b)}</dd>
+              <dd>
+                {outcome.winner} won {outcome.dq ? `(${outcome.loser} DQ'd)` : outcome.score}
+              </dd>
             </>
           )}
         </dl>
@@ -567,6 +589,7 @@ function MatchDetails({
               slug={slug}
               onCorrected={onCorrectionSaved}
               onStale={() => void check()}
+              onPreviewChange={setPreviewing}
             />
           ))}
       </PanelBody>
@@ -576,19 +599,4 @@ function MatchDetails({
 
 function opponent(both: readonly [MatchPanelParticipant, MatchPanelParticipant], p: MatchPanelParticipant) {
   return both[0].participantId === p.participantId ? both[1] : both[0];
-}
-
-function resultText(
-  match: MatchPanelMatch,
-  a: MatchPanelParticipant | null,
-  b: MatchPanelParticipant | null,
-) {
-  const result = match.result;
-  if (!result) return "";
-  const winner = result.winnerId === a?.participantId ? a : b;
-  if (result.outcome === "DQ") {
-    const dqd = result.dqParticipantId === a?.participantId ? a : b;
-    return `${dqd?.entryName ?? "A Participant"} DQ'd, ${winner?.entryName ?? "the opponent"} wins`;
-  }
-  return `${a?.entryName ?? "TBD"} ${result.scoreA}–${result.scoreB} ${b?.entryName ?? "TBD"}, ${winner?.entryName ?? "the winner"} wins`;
 }

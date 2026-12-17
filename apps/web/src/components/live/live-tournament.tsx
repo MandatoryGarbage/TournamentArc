@@ -10,7 +10,7 @@ import type { LivePageData } from "@/lib/live/page-data";
 import { useLiveTournament } from "@/lib/live/use-live-tournament";
 import { changedMatches, noteMatch, noteRead, readIsBehind, type MatchVersions } from "@/lib/live/versions";
 import { useLiveBridge } from "@/components/offline/live-bridge";
-import { LiveContext } from "./live-context";
+import { LiveContext, LiveTickContext } from "./live-context";
 
 /** How long a changed Match flashes. */
 const flashMs = 1_500;
@@ -67,7 +67,10 @@ export function LiveTournament({
   const catchUps = useRef(0);
   // A refresh wanted while the bridge said not to start one (below); it runs once that's safe.
   const owed = useRef(false);
+  // Tells the entry rows, which read their own data, to read it again (registration spec §8).
+  const [tick, setTick] = useState(0);
   const refresh = useCallback(() => {
+    setTick((n) => n + 1);
     // Inside `manage` no refresh starts while offline, Reconnecting or replaying the queue. Next treats
     // a failed RSC fetch (fetchServerResponse's catch) as an MPA navigation: the browser lands on its
     // error page and the Queued reports, which live in page memory only, are gone.
@@ -164,5 +167,9 @@ export function LiveTournament({
   }, [bridge, enabled, state]);
 
   const value = useMemo(() => (enabled ? { state, flashing } : null), [enabled, state, flashing]);
-  return <LiveContext value={value}>{children}</LiveContext>;
+  return (
+    <LiveContext value={value}>
+      <LiveTickContext value={tick}>{children}</LiveTickContext>
+    </LiveContext>
+  );
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import type { LiveSocket } from "@/lib/live/connection";
 import { useLiveTournament } from "@/lib/live/use-live-tournament";
-import { LiveContext } from "./live-context";
+import { LiveContext, LiveTickContext } from "./live-context";
 
 /** No Match flashes on the Event page: its cards only say where each Tournament is. */
 const noFlashing: ReadonlySet<string> = new Set();
@@ -43,6 +43,8 @@ export function LiveEvent({
   const enabled = tournamentIds.length > 0;
 
   const [refreshing, startRefresh] = useTransition();
+  // Tells the entry rows, which read their own data, to read it again with the page.
+  const [tick, setTick] = useState(0);
   const running = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const scheduleRefresh = useCallback(() => {
@@ -57,6 +59,7 @@ export function LiveEvent({
       }
       timer.current = undefined;
       running.current = true;
+      setTick((n) => n + 1);
       startRefresh(() => router.refresh());
     };
     timer.current = setTimeout(fire, refreshDelay());
@@ -84,5 +87,9 @@ export function LiveEvent({
   });
 
   const value = useMemo(() => (enabled ? { state, flashing: noFlashing } : null), [enabled, state]);
-  return <LiveContext value={value}>{children}</LiveContext>;
+  return (
+    <LiveContext value={value}>
+      <LiveTickContext value={tick}>{children}</LiveTickContext>
+    </LiveContext>
+  );
 }

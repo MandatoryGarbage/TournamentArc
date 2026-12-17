@@ -40,6 +40,40 @@ describe("CreateEventForm", () => {
     expect(create).toBeEnabled();
   });
 
+  it("marks the required fields, says why Create Event is disabled, and lets the end date be optional", async () => {
+    const { user, container } = renderWithTheme(<CreateEventForm action={ok()} />);
+
+    expect(screen.getByText("Required")).toBeVisible();
+    for (const label of ["Name", "Slug", "Start date", "Location"]) {
+      expect(screen.getByLabelText(label)).toBeRequired();
+    }
+    expect(screen.getByLabelText("End date")).not.toBeRequired();
+    expect(container.textContent).not.toContain("(optional)");
+    expect(screen.getByText("Add a name, a start date and a location to continue")).toBeVisible();
+
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    expect(screen.getByText("Add a location to continue")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create Event" })).toHaveAccessibleDescription(
+      "Add a location to continue",
+    );
+
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    expect(screen.queryByText(/to continue/)).toBeNull();
+  });
+
+  it("stays disabled, with the reason, for an end date before the start date", async () => {
+    const { user } = renderWithTheme(<CreateEventForm action={ok()} />);
+
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    await user.type(screen.getByLabelText("End date"), "2027-03-01");
+
+    expect(screen.getByRole("button", { name: "Create Event" })).toBeDisabled();
+    expect(screen.getByText("The end date can't be before the start date")).toBeVisible();
+  });
+
   it("creates the Event and opens its dashboard", async () => {
     const action = ok();
     const { user } = renderWithTheme(<CreateEventForm action={action} />);
@@ -131,5 +165,28 @@ describe("CreateEventForm", () => {
     await user.click(screen.getByRole("button", { name: 'Use "one-day-2"' }));
     expect(screen.getByLabelText("Slug")).toHaveValue("one-day-2");
     expect(push).not.toHaveBeenCalledWith(expect.stringContaining("one-day"));
+  });
+
+  it("sends the maximum Tournaments per Player when one is typed, and leaves it out when empty", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly 12");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+    expect(action).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ maxTournamentsPerPlayer: expect.anything() }),
+    );
+  });
+
+  it("creates an Event with a limit", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly 12");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    await user.type(screen.getByLabelText("Maximum Tournaments per Player"), "3");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ maxTournamentsPerPlayer: 3 }));
   });
 });

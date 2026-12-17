@@ -53,6 +53,13 @@ const endNotBeforeStartMessage = {
   path: ["endDate"],
 };
 
+/** The most Tournaments of one Event a Player can be entered in (registration spec §3.3). */
+export const maxTournamentsPerPlayerField = z
+  .number()
+  .int("The limit must be a whole number")
+  .min(1, "The limit must be at least 1")
+  .max(1000, "The limit can't be more than 1000");
+
 export const createEventInput = z
   .object({
     name,
@@ -67,6 +74,8 @@ export const createEventInput = z
     description: description.optional(),
     /** What new Tournaments in the Event start with for check-in. Off if left out. */
     checkInEnabledDefault: z.boolean().optional(),
+    /** Registration spec §3.3: a whole number of at least 1. Left out for no limit. */
+    maxTournamentsPerPlayer: maxTournamentsPerPlayerField.optional(),
   })
   .refine(endNotBeforeStart, endNotBeforeStartMessage);
 export type CreateEventInput = z.input<typeof createEventInput>;

@@ -49,8 +49,8 @@ function fakeActions(overrides: Partial<ParticipantsActions> = {}): Participants
   return {
     search: vi.fn(async () =>
       ok([
-        { playerId: "p2", name: "Bobby", isParticipant: false },
-        { playerId: "p1", name: "Alice", isParticipant: true },
+        { playerId: "p2", name: "Bobby", isParticipant: false, eventEntryCount: null, eventLimit: null },
+        { playerId: "p1", name: "Alice", isParticipant: true, eventEntryCount: null, eventLimit: null },
       ]),
     ),
     add: vi.fn(async () => ok({})),
@@ -59,6 +59,30 @@ function fakeActions(overrides: Partial<ParticipantsActions> = {}): Participants
     ...overrides,
   };
 }
+
+describe("ParticipantsPanel adding over an Event's limit", () => {
+  it("warns how many Tournaments the Player is already in, and still adds them", async () => {
+    const actions = fakeActions({
+      search: vi.fn(async () =>
+        ok([
+          { playerId: "p2", name: "Bobby", isParticipant: false, eventEntryCount: 3, eventLimit: 3 },
+          { playerId: "p3", name: "Bobo", isParticipant: false, eventEntryCount: 1, eventLimit: 3 },
+        ]),
+      ),
+    });
+    const { user } = renderWithTheme(<ParticipantsPanel setup={setup} actions={actions} />);
+    await user.type(screen.getByRole("combobox", { name: "Player" }), "Bob");
+
+    const warned = await screen.findByRole("option", { name: /^Bobby/ });
+    expect(warned).toHaveTextContent(
+      "Already in 3 of this Event's Tournaments (limit 3). Adding goes over the limit.",
+    );
+    expect(screen.getByRole("option", { name: /^Bobo/ })).not.toHaveTextContent("limit");
+
+    await user.click(warned);
+    expect(actions.add).toHaveBeenCalledWith(expect.objectContaining({ player: { playerId: "p2" } }));
+  });
+});
 
 describe("ParticipantsPanel adding", () => {
   it("adds an existing Player in one step when picked, Entry Name being their name", async () => {
@@ -114,9 +138,9 @@ describe("ParticipantsPanel adding", () => {
     const actions = fakeActions({
       search: vi.fn(async () =>
         ok([
-          { playerId: "p1", name: "Bob", isParticipant: true },
-          { playerId: "p2", name: "Bobby", isParticipant: false },
-          { playerId: "p3", name: "Bobo", isParticipant: false },
+          { playerId: "p1", name: "Bob", isParticipant: true, eventEntryCount: null, eventLimit: null },
+          { playerId: "p2", name: "Bobby", isParticipant: false, eventEntryCount: null, eventLimit: null },
+          { playerId: "p3", name: "Bobo", isParticipant: false, eventEntryCount: null, eventLimit: null },
         ]),
       ),
     });

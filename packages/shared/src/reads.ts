@@ -110,22 +110,67 @@ export interface EnteredItem extends TournamentListItem {
   checkInOpen: boolean;
   /** The Player has checked in. */
   checkedIn: boolean;
+  /** Registration is open for the Tournament (see `EntryRowData`): decides what dropping says. */
+  registrationOpen: boolean;
+  /** The Event it's in, for the Event's "Use this name for all my entries"; `null` when standalone. */
+  eventId: string | null;
 }
 
-/** What the Register section of an Event page needs about the signed-in User (registration spec §4.2). */
-export interface MyEventRegistration {
-  /** The Player's name, or for a User with no Player yet the name their Player will get. */
-  playerName: string;
-  /** Their entries in the Event's Tournaments, by Tournament id. */
-  entries: { tournamentId: string; participantId: string; entryName: string }[];
+/**
+ * One Tournament's row for the signed-in Player (registration spec §5.2): what the Tournament allows
+ * right now, and the Player's entry in it, if any. The shared entry row shows exactly this, on the
+ * Event page, the Tournament page and the Entered section, and the server works every field out, so
+ * the pages never decide it themselves.
+ */
+export interface EntryRowData {
+  tournamentId: string;
+  name: string;
+  /** Its URL is `/t/{slug}`, or `/e/{eventSlug}/{slug}` in an Event. */
+  slug: string;
+  eventSlug: string | null;
+  status: TournamentListStatus;
+  /**
+   * Players can enter it now: Published, in Draft, registration open (its own switch, or its Event's)
+   * and its check-in not open (registration spec §3, §6.1). Tells nothing about the per-Event limit.
+   */
+  registrationOpen: boolean;
+  /** Check-in is on and open, so a Player can check themselves in (registration spec §6.2). */
+  checkInOpen: boolean;
+  /**
+   * Why a Player can't enter although registration is open (for the limit on Tournaments per Player),
+   * for the row to say in text. `null` when there's no further reason.
+   */
+  unavailableReason: string | null;
+  /** The Player's entry, or `null` if they haven't entered. */
+  entry: {
+    participantId: string;
+    entryName: string;
+    checkedIn: boolean;
+    /** Their Placement once the Tournament has one, else `null`. */
+    placement: number | null;
+  } | null;
 }
 
-/** What the Register control on a Tournament page needs about the signed-in User. */
-export interface MyRegistration {
+/**
+ * What the entry rows on a page need about the signed-in User: for an Event page, a row per Published
+ * Tournament of the Event (and any other one of its Tournaments the Player is entered in); for a
+ * Tournament page, that Tournament's row alone, or in an Event, the Event's rows with that one first.
+ */
+export interface MyEntries {
   /** The Player's name, or for a User with no Player yet the name their Player will get. */
   playerName: string;
-  /** Their entry in this Tournament, or `null` if they haven't entered. */
-  entry: { participantId: string; entryName: string; checkInOpen: boolean; checkedIn: boolean } | null;
+  /**
+   * What an Entry Name field starts as (registration spec §5.3): their latest Entry Name in the
+   * Event, or the Player's name when they have none there (and always, for a standalone Tournament).
+   */
+  defaultEntryName: string;
+  /**
+   * The Event's maximum Tournaments per Player and how many the Player holds (every entry in the Event,
+   * started and Completed Tournaments included: registration spec §3.3). `null` when the rows are
+   * outside an Event or the Event sets no maximum. `used` may exceed `max` if the maximum was lowered.
+   */
+  limit: { max: number; used: number } | null;
+  rows: EntryRowData[];
 }
 
 /** An entry in "My Tournaments": an Event card, or a Tournament the User is staff of on its own. */

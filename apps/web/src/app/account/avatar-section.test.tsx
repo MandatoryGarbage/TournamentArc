@@ -7,6 +7,9 @@ import { AvatarSection, type AvatarActions } from "./avatar-section";
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
+// How many extra bytes the fake crop produces, to make an oversized picture.
+const crop = vi.hoisted(() => ({ extraBytes: 0 }));
+
 // The crop itself is tested with the dialog: here choosing a file and confirming hands over a Blob.
 vi.mock("@/components/images/image-crop-dialog", () => ({
   ImageCropDialog: ({
@@ -20,7 +23,13 @@ vi.mock("@/components/images/image-crop-dialog", () => ({
   }) =>
     open ? (
       <div>
-        <button onClick={() => onCropped(new Blob(["cropped"], { type: "image/jpeg" }))}>confirm crop</button>
+        <button
+          onClick={() =>
+            onCropped(new Blob(["cropped", new Uint8Array(crop.extraBytes)], { type: "image/jpeg" }))
+          }
+        >
+          confirm crop
+        </button>
         <button onClick={onCancel}>cancel crop</button>
       </div>
     ) : null,
@@ -66,6 +75,25 @@ describe("AvatarSection", () => {
     expect(onChanged).toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
     window.removeEventListener("tournamentarc:avatar-changed", onChanged);
+  });
+
+  it("says a cropped picture over 5 MB is too large, without uploading it or offering Retry", async () => {
+    crop.extraBytes = 7.5 * 1024 * 1024;
+    try {
+      const fake = actions();
+      const { user } = renderWithTheme(
+        <AvatarSection name="Alice" src={null} hasCustom={false} actions={fake} />,
+      );
+      await choose(user);
+      await user.click(screen.getByRole("button", { name: "confirm crop" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("That image is 7.5 MB. The limit is 5 MB.");
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      expect(fake.upload).not.toHaveBeenCalled();
+      expect(fake.set).not.toHaveBeenCalled();
+    } finally {
+      crop.extraBytes = 0;
+    }
   });
 
   it("shows the server's reason when the upload is refused, and doesn't set anything", async () => {

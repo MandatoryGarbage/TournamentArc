@@ -86,9 +86,13 @@ function Header({ page }: { page: TournamentPage }) {
         {!page.published && <Badge variant="outline">Unpublished</Badge>}
         <LiveIndicator />
       </div>
-      {/* Registration is the Tournament's own only when it's standalone, and ends when it starts. */}
-      {page.published && page.status === "DRAFT" && page.eventSlug === null && (
-        <RegisterPanel tournamentId={page.tournamentId} registrationOpen={page.registrationOpen} />
+      {/* The Player's own entry, here on the page (registration spec §5.1): standalone or in an Event. */}
+      {page.published && (
+        <RegisterPanel
+          tournamentId={page.tournamentId}
+          started={page.status !== "DRAFT"}
+          registrationOpen={page.registrationOpen}
+        />
       )}
       {page.eventSlug && (
         <TournamentSwitcher

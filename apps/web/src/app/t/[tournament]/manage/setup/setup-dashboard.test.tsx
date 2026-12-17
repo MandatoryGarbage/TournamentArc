@@ -468,7 +468,7 @@ describe("SettingsSection", () => {
   it("saves a description alone", async () => {
     const action = saved();
     const { user } = renderWithTheme(<SettingsSection setup={setup} action={action} />);
-    await user.type(screen.getByLabelText("Description (optional)"), "Rules: **first to 2**");
+    await user.type(screen.getByLabelText("Description"), "Rules: **first to 2**");
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "Rules: **first to 2**" });
   });
@@ -478,8 +478,8 @@ describe("SettingsSection", () => {
     const { user } = renderWithTheme(
       <SettingsSection setup={{ ...setup, description: "Old text" }} action={action} />,
     );
-    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Old text");
-    await user.clear(screen.getByLabelText("Description (optional)"));
+    expect(screen.getByLabelText("Description")).toHaveValue("Old text");
+    await user.clear(screen.getByLabelText("Description"));
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     expect(action).toHaveBeenCalledWith({ tournamentId: "t1", description: "" });
   });
@@ -489,7 +489,7 @@ describe("SettingsSection", () => {
     const { user } = renderWithTheme(
       <SettingsSection setup={{ ...setup, status: "STARTED", published: true }} action={action} />,
     );
-    const field = screen.getByLabelText("Description (optional)");
+    const field = screen.getByLabelText("Description");
     expect(field).toBeEnabled();
     await user.type(field, "Stream info");
     await user.click(screen.getByRole("button", { name: "Save settings" }));

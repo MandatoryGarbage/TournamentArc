@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import {
   bracketFormatOf,
+  createTournamentInput,
   DESCRIPTION_MAX_LENGTH,
   FORMAT_NAMES,
   SLUG_MAX_LENGTH,
@@ -18,6 +19,8 @@ import { ScheduleField, useScheduleZone, type ScheduleEvent } from "@/components
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { NO_SCHEDULE, scheduleToCreate, type ScheduleDraft } from "@/lib/schedule/draft";
@@ -62,6 +65,7 @@ export function CreateTournamentForm({
   action: (input: CreateTournamentFormInput) => Promise<ActionResult<{ slug: string }>>;
 }) {
   const router = useRouter();
+  const reasonId = useId();
   const [name, setName] = useState("");
   const [slugText, setSlugText] = useState("");
   // Once the slug has been typed in, it stops following the name. Emptying it and typing a name follows again.
@@ -80,32 +84,46 @@ export function CreateTournamentForm({
   });
 
   const slug = slugEdited ? slugText : name.trim() ? slugify(name, "tournament") : "";
-  const ready =
-    name.trim() !== "" && slug !== "" && titleId !== "" && (schedule.startsAt === "" || zone !== "");
+  const input: CreateTournamentFormInput = {
+    name,
+    slug,
+    titleId,
+    format,
+    // The Reset only applies to Double Elimination, and is on by default.
+    grandFinalsReset: bracketFormatOf(format) === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
+    ...(description.trim() !== "" && { description }),
+    ...(schedule.startsAt !== "" && { schedule: scheduleToCreate(schedule, zone, event !== undefined) }),
+    ...(event && { eventId: event.eventId, checkInEnabled }),
+  };
+  // The same rule the server enforces: the shared schema.
+  const reason = submitBlocker({
+    required: [
+      { what: "a name", missing: name.trim() === "" },
+      { what: "a slug", missing: slug === "" && name.trim() !== "" },
+      { what: "a Title", missing: titleId === "" },
+      { what: "a time zone", missing: schedule.startsAt !== "" && zone === "" },
+    ],
+    schema: createTournamentInput,
+    input,
+  });
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault();
-    if (!ready || saving) return;
-    void run({
-      name,
-      slug,
-      titleId,
-      format,
-      // The Reset only applies to Double Elimination, and is on by default.
-      grandFinalsReset: bracketFormatOf(format) === "DOUBLE_ELIMINATION" ? grandFinalsReset : true,
-      ...(description.trim() !== "" && { description }),
-      ...(schedule.startsAt !== "" && { schedule: scheduleToCreate(schedule, zone, event !== undefined) }),
-      ...(event && { eventId: event.eventId, checkInEnabled }),
-    });
+    if (reason || saving) return;
+    void run(input);
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+      <RequiredNote />
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="tournament-name">Name</Label>
+        <Label htmlFor="tournament-name" required>
+          Name
+        </Label>
         <Input
           id="tournament-name"
+          required
           value={name}
           maxLength={100}
           autoComplete="off"
@@ -118,9 +136,12 @@ export function CreateTournamentForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="tournament-slug">Slug</Label>
+        <Label htmlFor="tournament-slug" required>
+          Slug
+        </Label>
         <Input
           id="tournament-slug"
+          required
           value={slug}
           maxLength={SLUG_MAX_LENGTH}
           autoComplete="off"
@@ -153,9 +174,12 @@ export function CreateTournamentForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="tournament-title">Title</Label>
+        <Label htmlFor="tournament-title" required>
+          Title
+        </Label>
         <TitlePicker
           id="tournament-title"
+          required
           titles={titles}
           value={titleId}
           onChange={setTitleId}
@@ -165,9 +189,12 @@ export function CreateTournamentForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="tournament-format">Format</Label>
+        <Label htmlFor="tournament-format" required>
+          Format
+        </Label>
         <select
           id="tournament-format"
+          required
           className={selectClass}
           value={format}
           onChange={(e) => setFormat(e.target.value as Format)}
@@ -223,7 +250,7 @@ export function CreateTournamentForm({
       )}
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="tournament-description">Description (optional)</Label>
+        <Label htmlFor="tournament-description">Description</Label>
         <MarkdownField
           id="tournament-description"
           value={description}
@@ -233,9 +260,10 @@ export function CreateTournamentForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={!ready || saving}>
+        <Button type="submit" disabled={reason !== null || saving} aria-describedby={reasonId}>
           Create Tournament
         </Button>
+        <SubmitReason id={reasonId} reason={reason} />
         <SaveStatus state={state} onRetry={retry} savedLabel="Created" />
       </div>
     </form>

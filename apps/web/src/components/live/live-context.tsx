@@ -23,3 +23,14 @@ export function useLive(): LiveContextValue | null {
 export function useFlashing(): ReadonlySet<string> {
   return useContext(LiveContext)?.flashing ?? noMatches;
 }
+
+/**
+ * Goes up each time a live page hears that something changed (an event, or a rejoin of the room). A
+ * piece of the page that reads its own data, like the entry rows (registration spec §8), reads it
+ * again when this changes. 0 outside a live page, and before anything has happened.
+ */
+export const LiveTickContext = createContext(0);
+
+export function useLiveTick(): number {
+  return useContext(LiveTickContext);
+}

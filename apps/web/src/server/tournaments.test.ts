@@ -32,10 +32,11 @@ describe("createTournament", () => {
     expect(tournament).toMatchObject({
       name: "Weekly #12",
       titleId: title.id,
-      format: "DOUBLE_ELIMINATION",
       grandFinalsReset: true,
       status: "DRAFT",
     });
+    const stages = await db.stage.findMany({ where: { tournamentId: tournament.id } });
+    expect(stages.map((s) => s.format)).toEqual(["DOUBLE_ELIMINATION"]);
     const roles = await db.tournamentRole.findMany({ where: { tournamentId: tournament.id } });
     expect(roles).toEqual([expect.objectContaining({ userId: user.id, role: "ADMIN" })]);
   });
@@ -181,9 +182,10 @@ describe("editTournamentSettings", () => {
     expect(edited).toMatchObject({
       name: "Renamed",
       titleId: otherTitle.id,
-      format: "SINGLE_ELIMINATION",
       grandFinalsReset: false,
     });
+    const stages = await db.stage.findMany({ where: { tournamentId: tournament.id } });
+    expect(stages.map((s) => s.format)).toEqual(["SINGLE_ELIMINATION"]);
   });
 
   it("leaves settings that aren't given unchanged", async () => {
@@ -192,7 +194,7 @@ describe("editTournamentSettings", () => {
       tournamentId: tournament.id,
       name: "Renamed",
     });
-    expect(edited).toMatchObject({ name: "Renamed", titleId: tournament.titleId, format: tournament.format });
+    expect(edited).toMatchObject({ name: "Renamed", titleId: tournament.titleId });
   });
 
   describe("Stage checks", () => {
@@ -224,8 +226,9 @@ describe("editTournamentSettings", () => {
       ]);
       expect(await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).toMatchObject({
         name: tournament.name,
-        format: "DOUBLE_ELIMINATION",
       });
+      const stages = await db.stage.findMany({ where: { tournamentId: tournament.id } });
+      expect(stages.map((s) => s.format)).toEqual(["DOUBLE_ELIMINATION", "DOUBLE_ELIMINATION"]);
     });
 
     it("allows a Format change the Stages still work under, and returns the check", async () => {
@@ -234,12 +237,11 @@ describe("editTournamentSettings", () => {
       // Top 32 is 16 + 16 in Double Elimination, and a power of two in Single Elimination.
       await createStages(tournament.id, top32);
 
-      const { tournament: edited, stageCheck } = await editTournamentSettings(db, admin.id, {
+      const { stageCheck } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
         format: "SINGLE_ELIMINATION",
       });
 
-      expect(edited.format).toBe("SINGLE_ELIMINATION");
       expect(stageCheck?.blocked).toEqual([]);
     });
 
@@ -266,12 +268,11 @@ describe("editTournamentSettings", () => {
       await enterParticipants(tournament.id, 8);
       await createStages(tournament.id, top32);
 
-      const { tournament: edited, stageCheck } = await editTournamentSettings(db, admin.id, {
+      const { stageCheck } = await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
         format: "SINGLE_ELIMINATION",
       });
 
-      expect(edited.format).toBe("SINGLE_ELIMINATION");
       expect(stageCheck?.blocked).toEqual([expect.objectContaining({ code: "cutTooLarge", stage: 1 })]);
     });
 
@@ -371,12 +372,14 @@ describe("editTournamentSettings", () => {
   describe("custom Round names", () => {
     it("are stored with the Format and Bracket size, blanks dropped", async () => {
       const { tournament, admin } = await setUpTournament();
-      const { tournament: edited } = await editTournamentSettings(db, admin.id, {
+      await editTournamentSettings(db, admin.id, {
         tournamentId: tournament.id,
         roundNames: { "winners:1": "  Pools Opener ", "winners:2": "   " },
       });
-      expect(edited.roundNames).toEqual({
-        format: tournament.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
+      // The names are the Bracket's, kept on its first Stage.
+      const stage = await db.stage.findFirstOrThrow({ where: { tournamentId: tournament.id } });
+      expect(stage.roundNames).toEqual({
+        format: stage.format === "SINGLE_ELIMINATION" ? "singleElimination" : "doubleElimination",
         size: 2,
         names: { "winners:1": "Pools Opener" },
       });
@@ -388,11 +391,9 @@ describe("editTournamentSettings", () => {
         tournamentId: tournament.id,
         roundNames: { "winners:1": "A" },
       });
-      const { tournament: edited } = await editTournamentSettings(db, admin.id, {
-        tournamentId: tournament.id,
-        roundNames: {},
-      });
-      expect(edited.roundNames).toBeNull();
+      await editTournamentSettings(db, admin.id, { tournamentId: tournament.id, roundNames: {} });
+      const stage = await db.stage.findFirstOrThrow({ where: { tournamentId: tournament.id } });
+      expect(stage.roundNames).toBeNull();
     });
 
     it("can be changed once the Tournament has started, and tells live pages", async () => {

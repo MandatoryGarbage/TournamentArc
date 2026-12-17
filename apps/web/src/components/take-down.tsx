@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 
@@ -40,6 +41,7 @@ export function TakeDown<I>({
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const confirmId = useId();
+  const reasonId = useId();
   const { state, run, retry, saving } = useOperation(action, {
     onSaved: () => (onTakenDown ? onTakenDown() : router.push("/")),
   });
@@ -80,7 +82,7 @@ export function TakeDown<I>({
         }}
       >
         <DialogContent>
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form onSubmit={submit} noValidate className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>Take down {name}?</DialogTitle>
               <DialogDescription>
@@ -91,20 +93,30 @@ export function TakeDown<I>({
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={confirmId}>Type the {kind}&rsquo;s name to confirm</Label>
+              <RequiredNote />
+              <Label htmlFor={confirmId} required>
+                Type the {kind}&rsquo;s name to confirm
+              </Label>
               <Input
                 id={confirmId}
+                required
                 value={typed}
                 autoComplete="off"
                 onChange={(e) => setTyped(e.target.value)}
               />
             </div>
             <SaveStatus state={state} onRetry={retry} savedLabel="Taken down" />
+            <SubmitReason id={reasonId} reason={matches ? null : "Type the name exactly to continue"} />
             <DialogFooter>
               <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="destructive" disabled={!matches || busy}>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={!matches || busy}
+                aria-describedby={reasonId}
+              >
                 Take down {kind}
               </Button>
             </DialogFooter>

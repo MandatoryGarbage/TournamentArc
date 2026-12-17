@@ -6,6 +6,7 @@ import type { UploadedImage } from "@tournamentarc/shared";
 import { ImageCropDialog } from "@/components/images/image-crop-dialog";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
+import { uploadImageFile } from "@/lib/images/upload";
 import { AVATAR_CHANGED_EVENT } from "@/lib/avatar-changed";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
@@ -46,10 +47,12 @@ export function AvatarSection({
 
   const save = useOperation(
     async (blob: Blob) => {
-      const form = new FormData();
-      form.set("kind", "AVATAR");
-      form.set("file", blob, blob.type === "image/png" ? "avatar.png" : "avatar.jpg");
-      const uploaded = await actions.upload(form);
+      const uploaded = await uploadImageFile(
+        actions.upload,
+        "AVATAR",
+        blob,
+        blob.type === "image/png" ? "avatar.png" : "avatar.jpg",
+      );
       if (!uploaded.ok) return uploaded;
       return actions.set({ imageId: uploaded.value.id });
     },

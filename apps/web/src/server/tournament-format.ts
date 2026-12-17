@@ -9,8 +9,7 @@ import {
 } from "@tournamentarc/shared";
 
 // The Format belongs to each Stage (docs/specs/round-robin.md §2.1), so a Tournament's Format is worked
-// out from its Stages. `Tournament.format` is only written, in step with them, until the contract
-// migration drops it: nothing reads it.
+// out from its Stages. The Tournament has no Format column of its own.
 
 /** The two Formats a Bracket can have. */
 export type EliminationFormat = Exclude<Format, "ROUND_ROBIN">;
@@ -98,16 +97,6 @@ export function bracketsOf<T extends StageFormat & { cut: number | null }>(
  */
 export function firstBracketStage<T extends StageFormat>(stages: readonly T[]): T | undefined {
   return stages.find((s) => s.format !== "ROUND_ROBIN");
-}
-
-/**
- * What `Tournament.format` is written as, until the contract migration drops it (spec §9): the first
- * Bracket's Format, or Single Elimination when there is none (round robin only), which the release
- * before the round robin one can read.
- */
-export function storedTournamentFormat(stages: readonly StageFormat[]): EliminationFormat {
-  const first = firstBracketStage(stages);
-  return first ? (first.format as EliminationFormat) : "SINGLE_ELIMINATION";
 }
 
 /** The custom Round names stored for the Tournament's Bracket (the raw JSON: see activeRoundNames). */

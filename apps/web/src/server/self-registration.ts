@@ -5,17 +5,26 @@ import {
   registerForEventInput,
   registerInput,
   setEventRegistrationOpenInput,
+  setMaxTournamentsPerPlayerInput,
   setRegistrationOpenInput,
+  setAllEntryNamesInput,
   type DropEntryInput,
   type EditEntryNameInput,
   type RegisterForEventInput,
   type RegisterInput,
   type SetEventRegistrationOpenInput,
+  type SetMaxTournamentsPerPlayerInput,
   type SetRegistrationOpenInput,
+  type SetAllEntryNamesInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { lockEvent } from "./event-operation";
-import { syncRegistrations } from "./event-registrations";
+import {
+  countEntriesInEvent,
+  limitReachedMessage,
+  lockPlayerInEvent,
+  syncRegistrations,
+} from "./event-registrations";
 import {
   livePublisher,
   participantsChangedEvents,
@@ -41,10 +50,11 @@ export async function setRegistrationOpen(
   db: Db,
   actingUserId: string,
   input: SetRegistrationOpenInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<{ registrationOpen: boolean }> {
   const { tournamentId, open } = parseInput(setRegistrationOpenInput, input);
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
     const current = await tx.tournament.findUniqueOrThrow({
       where: { id: tournamentId },
@@ -74,10 +84,13 @@ export async function setRegistrationOpen(
         );
       }
     }
-    if (current.registrationOpen === open) return { registrationOpen: open };
+    if (current.registrationOpen === open) return { registrationOpen: open, changed: false };
     await tx.tournament.update({ where: { id: tournamentId }, data: { registrationOpen: open } });
-    return { registrationOpen: open };
+    return { registrationOpen: open, changed: true };
   });
+  // The entry rows on the Tournament's page follow it (registration spec §8).
+  if (result.changed) await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+  return { registrationOpen: result.registrationOpen };
 }
 
 export interface RegisterResult {
@@ -147,10 +160,11 @@ export async function setEventRegistrationOpen(
   db: Db,
   actingUserId: string,
   input: SetEventRegistrationOpenInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<{ registrationOpen: boolean }> {
   const { eventId, open } = parseInput(setEventRegistrationOpenInput, input);
 
-  return db.$transaction(async (tx) => {
+  const tournamentIds = await db.$transaction(async (tx) => {
     const locked = await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
     if (open && !locked.published) {
       throw new RuleViolationError(
@@ -159,8 +173,60 @@ export async function setEventRegistrationOpen(
       );
     }
     await tx.event.update({ where: { id: eventId }, data: { registrationOpen: open } });
-    return { registrationOpen: open };
+    const tournaments = await tx.tournament.findMany({
+      where: { eventId, deletedAt: null },
+      select: { id: true },
+    });
+    return tournaments.map((t) => t.id);
   });
+  // The entry rows on the Event's page and each Tournament's page follow it (registration spec §8).
+  await publishAfterCommit(
+    publisher,
+    tournamentIds.flatMap((id) => participantsChangedEvents(id)),
+  );
+  return { registrationOpen: open };
+}
+
+export interface SetMaxTournamentsPerPlayerResult {
+  /** What it is now: `null` for no limit. */
+  maxTournamentsPerPlayer: number | null;
+  /**
+   * How many Players hold more entries in the Event than the new maximum. They keep every entry and can't
+   * add more until they drop below it; the Admin is told (registration spec §3.3). Always 0 for no limit.
+   */
+  playersOverLimit: number;
+}
+
+/**
+ * Event Admin only (registration spec §3.3). Sets the most of the Event's Tournaments one Player can be
+ * entered in: a whole number of at least 1, or `null` for no limit. Lowering it removes nobody. The Event
+ * is locked, so a registration under way sees either the old maximum or the new one, never a mix.
+ */
+export async function setMaxTournamentsPerPlayer(
+  db: Db,
+  actingUserId: string,
+  input: SetMaxTournamentsPerPlayerInput,
+): Promise<SetMaxTournamentsPerPlayerResult> {
+  const { eventId, max } = parseInput(setMaxTournamentsPerPlayerInput, input);
+
+  return db.$transaction(async (tx) => {
+    await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+    await tx.event.update({ where: { id: eventId }, data: { maxTournamentsPerPlayer: max } });
+    return {
+      maxTournamentsPerPlayer: max,
+      playersOverLimit: max === null ? 0 : await countPlayersOverLimit(tx, eventId, max),
+    };
+  });
+}
+
+/** How many Players are entered in more of the Event's Tournaments than `max`. */
+export async function countPlayersOverLimit(tx: Tx, eventId: string, max: number): Promise<number> {
+  const over = await tx.participant.groupBy({
+    by: ["playerId"],
+    where: { tournament: { eventId, deletedAt: null } },
+    having: { playerId: { _count: { gt: max } } },
+  });
+  return over.length;
 }
 
 export interface RegisterForEventResult {
@@ -195,8 +261,10 @@ export async function registerForEvent(
     for (const { tournamentId } of entries.toSorted((a, b) => (a.tournamentId < b.tournamentId ? -1 : 1))) {
       tournaments.push(await lockTournamentOfPlayer(tx, tournamentId));
     }
-    const [event] = await tx.$queryRaw<{ published: boolean; registrationOpen: boolean }[]>`
-      SELECT published, "registrationOpen" FROM "Event"
+    const [event] = await tx.$queryRaw<
+      { published: boolean; registrationOpen: boolean; maxTournamentsPerPlayer: number | null }[]
+    >`
+      SELECT published, "registrationOpen", "maxTournamentsPerPlayer" FROM "Event"
       WHERE id = ${eventId} AND "deletedAt" IS NULL FOR SHARE`;
     if (!event?.published) throw new NotFoundError("Event", eventId);
     for (const t of tournaments) {
@@ -231,6 +299,16 @@ export async function registerForEvent(
         "PLAYER_ALREADY_PARTICIPANT",
         `You have already entered ${already.tournament.name}`,
       );
+    }
+
+    // The maximum Tournaments per Player (registration spec §3.3). The Player's own lock makes two
+    // requests from them take turns, so the second counts the first's entries (each statement sees what
+    // the first committed). The Event's share lock above keeps an Admin from changing the maximum meanwhile.
+    const max = event.maxTournamentsPerPlayer;
+    if (max !== null) {
+      await lockPlayerInEvent(tx, eventId, player.id);
+      const held = await countEntriesInEvent(tx, eventId, player.id);
+      if (held + entries.length > max) throw tournamentLimitReached(max, held, entries.length);
     }
 
     const participants: Participant[] = [];
@@ -300,6 +378,65 @@ export async function dropEntry(
   await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
 }
 
+export interface SetAllEntryNamesResult {
+  /** Entries in Draft that now have the name. */
+  changed: number;
+  /** Entries left alone because their Tournament has started or Completed. */
+  skipped: number;
+}
+
+/**
+ * Any signed-in User (registration spec §5.3). Sets one Entry Name on every one of their Player's
+ * entries in the Event that is still in Draft, in one transaction: all of them change or none do. It
+ * never touches an entry in a Tournament that has started or Completed, which it counts as skipped.
+ * Each Tournament is locked first (in a fixed order, like `registerForEvent`), so one starting at the
+ * same moment is either skipped or renamed, never half-way. An Event that doesn't exist is
+ * NotFoundError; a User with no entries in it gets `{ changed: 0, skipped: 0 }`.
+ */
+export async function setAllEntryNames(
+  db: Db,
+  actingUserId: string,
+  input: SetAllEntryNamesInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
+): Promise<SetAllEntryNamesResult> {
+  const { eventId, entryName } = parseInput(setAllEntryNamesInput, input);
+
+  const { result, changedTournamentIds } = await db.$transaction(async (tx) => {
+    const event = await tx.event.findFirst({ where: { id: eventId, deletedAt: null }, select: { id: true } });
+    if (!event) throw new NotFoundError("Event", eventId);
+    const player = await tx.player.findUnique({ where: { userId: actingUserId }, select: { id: true } });
+    const none = { result: { changed: 0, skipped: 0 }, changedTournamentIds: [] as string[] };
+    if (!player) return none;
+
+    const inEvent = { playerId: player.id, tournament: { eventId, deletedAt: null } };
+    const tournamentIds = (await tx.participant.findMany({ where: inEvent, select: { tournamentId: true } }))
+      .map((p) => p.tournamentId)
+      .toSorted();
+    const locked = new Map<string, LockedForPlayer>();
+    for (const tournamentId of tournamentIds) {
+      locked.set(tournamentId, await lockTournamentOfPlayer(tx, tournamentId));
+    }
+    // Read again under the locks: an entry may have been dropped since.
+    const entries = await tx.participant.findMany({
+      where: inEvent,
+      select: { id: true, tournamentId: true },
+    });
+    const draft = entries.filter((e) => locked.get(e.tournamentId)?.status === "DRAFT");
+    if (draft.length > 0) {
+      await tx.participant.updateMany({ where: { id: { in: draft.map((e) => e.id) } }, data: { entryName } });
+    }
+    return {
+      result: { changed: draft.length, skipped: entries.length - draft.length },
+      changedTournamentIds: draft.map((e) => e.tournamentId),
+    };
+  });
+  await publishAfterCommit(
+    publisher,
+    changedTournamentIds.flatMap((id) => participantsChangedEvents(id)),
+  );
+  return result;
+}
+
 interface LockedForPlayer {
   id: string;
   name: string;
@@ -357,6 +494,20 @@ export async function requireOwnEntry(
     throw new NotFoundError("Participant", participantId);
   }
   return { playerId: participant.playerId };
+}
+
+/**
+ * The refusal the Register section shows beside a row ("limit reached"): the reason reads on its own,
+ * and a Player who is over the maximum is told so.
+ */
+function tournamentLimitReached(max: number, held: number, adding: number): RuleViolationError {
+  const tournaments = (n: number) => `${n} Tournament${n === 1 ? "" : "s"}`;
+  return new RuleViolationError(
+    "TOURNAMENT_LIMIT_REACHED",
+    held >= max
+      ? limitReachedMessage(max)
+      : `You can enter ${tournaments(max - held)} more in this Event, not ${adding}: the limit is ${tournaments(max)}`,
+  );
 }
 
 function notStandalone(): RuleViolationError {

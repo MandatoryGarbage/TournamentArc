@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
 import { TAKE_DOWN_ACCEPTS, parseTakeDownTarget } from "@/lib/admin/take-down-target";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
@@ -40,6 +41,7 @@ const STATUS_LABELS = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Complete
 /** The site admin's Take down page: paste a link or a slug, see what it is, confirm. */
 export function TakeDownPage({ actions, origin }: { actions: TakeDownPageActions; origin?: string }) {
   const fieldId = useId();
+  const reasonId = useId();
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -72,23 +74,28 @@ export function TakeDownPage({ actions, origin }: { actions: TakeDownPageActions
         Paste a Tournament, Event or Image link, or a Tournament or Event slug, to take it down. It&rsquo;s
         shown first, Published or not.
       </p>
-      <form onSubmit={submit} className="flex flex-col gap-2">
-        <Label htmlFor={fieldId}>Link or slug</Label>
+      <form onSubmit={submit} noValidate className="flex flex-col gap-2">
+        <RequiredNote />
+        <Label htmlFor={fieldId} required>
+          Link or slug
+        </Label>
         <div className="flex gap-2">
           <Input
             id={fieldId}
             value={text}
             autoComplete="off"
+            required
             placeholder="/t/weekly-12, /e/monthly or /img/…/…"
             onChange={(e) => {
               setText(e.target.value);
               setDone(null);
             }}
           />
-          <Button type="submit" disabled={lookUp.saving || text.trim() === ""}>
+          <Button type="submit" disabled={lookUp.saving || text.trim() === ""} aria-describedby={reasonId}>
             Look up
           </Button>
         </div>
+        <SubmitReason id={reasonId} reason={text.trim() === "" ? "Add a link or slug to continue" : null} />
         {problem && (
           <p role="alert" className="text-sm text-destructive">
             {problem}

@@ -6,15 +6,18 @@ import {
   type EventListItem,
   type HomeEntry,
   type MyEntry,
-  type MyEventRegistration,
-  type MyRegistration,
+  type EntryRowData,
+  type MyEntries,
   type MyEventItem,
   type MyTournamentItem,
   type TournamentListItem,
 } from "@tournamentarc/shared";
+import { myEntriesInput, type MyEntriesInput } from "@tournamentarc/shared";
+import { countEntriesInEvent, limitReachedMessage } from "./event-registrations";
 import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
-import type { Db } from "./operation";
+import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
+import { takesRegistrations } from "./registration-state";
 import { tournamentFormat, tournamentFormatChain } from "./tournament-format";
 import { progressOf, progressSelect } from "./tournament-progress";
 
@@ -301,7 +304,12 @@ export async function enteredTournaments(
           published: true,
           checkInEnabled: true,
           checkInOpen: true,
-          event: { select: { slug: true, name: true, timeZone: true } },
+          registrationOpen: true,
+          status: true,
+          eventId: true,
+          event: {
+            select: { slug: true, name: true, timeZone: true, published: true, registrationOpen: true },
+          },
         },
       },
     },
@@ -319,73 +327,110 @@ export async function enteredTournaments(
         published: row.tournament.published,
         checkInOpen: row.tournament.checkInEnabled && row.tournament.checkInOpen,
         checkedIn: row.checkedInAt !== null,
+        registrationOpen: takesRegistrations(row.tournament, row.tournament.event),
+        eventId: row.tournament.eventId,
       } satisfies EnteredItem,
     }))
     .sort(homeOrder)
     .map((e) => e.item);
 }
 
-/**
- * Signed-in only, read-only. What the Register section of an Event's page shows for this User: the
- * name their entries would default to, and the Event's Tournaments they've entered.
- */
-export async function myEventRegistration(
-  db: Db,
-  userId: string,
-  eventId: string,
-): Promise<MyEventRegistration> {
-  const [user, player] = await Promise.all([
-    db.user.findUnique({ where: { id: userId }, select: { name: true } }),
-    db.player.findUnique({
-      where: { userId },
-      select: {
-        name: true,
-        participants: {
-          where: { tournament: { eventId, deletedAt: null } },
-          select: { id: true, entryName: true, tournamentId: true },
-        },
-      },
-    }),
-  ]);
-  return {
-    playerName: player?.name ?? user?.name ?? "",
-    entries: (player?.participants ?? []).map((p) => ({
-      tournamentId: p.tournamentId,
-      participantId: p.id,
-      entryName: p.entryName,
-    })),
-  };
-}
+export type EntriesScope = MyEntriesInput;
 
 /**
- * Signed-in only, read-only. What the Register control on a standalone Tournament's page shows for
- * this User: the name their entry would default to, and their entry if they have one.
+ * Signed-in only, read-only. What the entry rows on a page show for this User (registration spec
+ * §4, §5.2): a row for each Published Tournament in scope, with the Player's entry in it, and for
+ * the Player's entries in unpublished ones too, so an entered row never disappears. An Event scope
+ * gives every Tournament of the Event, a Tournament scope that Tournament alone (its Event
+ * still decides what an Entry Name starts as). A Tournament nobody may see, or that doesn't exist,
+ * simply has no row.
  */
-export async function myRegistration(db: Db, userId: string, tournamentId: string): Promise<MyRegistration> {
-  const [user, player, tournament] = await Promise.all([
+export async function myEntries(db: Db, userId: string, input: EntriesScope): Promise<MyEntries> {
+  const scope = parseInput(myEntriesInput, input);
+  const only = "tournamentId" in scope ? scope.tournamentId : null;
+  let eventId = "eventId" in scope ? scope.eventId : null;
+  if (only !== null) {
+    eventId =
+      (await db.tournament.findFirst({ where: { id: only, deletedAt: null }, select: { eventId: true } }))
+        ?.eventId ?? null;
+  }
+  const [user, player, tournaments, event] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { name: true } }),
-    db.player.findUnique({
-      where: { userId },
+    db.player.findUnique({ where: { userId }, select: { id: true, name: true } }),
+    db.tournament.findMany({
+      where: only === null ? { eventId, deletedAt: null } : { id: only, deletedAt: null },
       select: {
+        id: true,
         name: true,
-        participants: { where: { tournamentId }, select: { id: true, entryName: true, checkedInAt: true } },
+        slug: true,
+        status: true,
+        published: true,
+        registrationOpen: true,
+        checkInEnabled: true,
+        checkInOpen: true,
+        event: { select: { slug: true, published: true, registrationOpen: true } },
+        participants: {
+          where: { player: { userId } },
+          select: {
+            id: true,
+            entryName: true,
+            checkedInAt: true,
+            createdAt: true,
+            placement: { select: { number: true } },
+          },
+        },
       },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    db.tournament.findUnique({
-      where: { id: tournamentId },
-      select: { checkInEnabled: true, checkInOpen: true },
-    }),
+    eventId === null
+      ? null
+      : db.event.findFirst({
+          where: { id: eventId, deletedAt: null },
+          select: { maxTournamentsPerPlayer: true },
+        }),
   ]);
-  const entry = player?.participants[0];
-  return {
-    playerName: player?.name ?? user?.name ?? "",
-    entry: entry
-      ? {
-          participantId: entry.id,
-          entryName: entry.entryName,
-          checkInOpen: !!tournament?.checkInEnabled && !!tournament.checkInOpen,
-          checkedIn: entry.checkedInAt !== null,
-        }
-      : null,
-  };
+  // The same count the server enforces the maximum with, so the rows and the refusal agree.
+  const max = event?.maxTournamentsPerPlayer ?? null;
+  const limit =
+    max !== null && eventId !== null
+      ? { max, used: player ? await countEntriesInEvent(db, eventId, player.id) : 0 }
+      : null;
+  const atLimit = limit !== null && limit.used >= limit.max;
+  const playerName = player?.name ?? user?.name ?? "";
+
+  const rows: EntryRowData[] = tournaments
+    .filter((t) => t.published || t.participants.length > 0)
+    .map((t) => {
+      const entry = t.participants[0];
+      return {
+        tournamentId: t.id,
+        name: t.name,
+        slug: t.slug,
+        eventSlug: t.event?.slug ?? null,
+        status: t.status,
+        registrationOpen: takesRegistrations(t, t.event),
+        checkInOpen: t.checkInEnabled && t.checkInOpen,
+        unavailableReason: atLimit && !entry ? limitReachedMessage(limit.max) : null,
+        entry: entry
+          ? {
+              participantId: entry.id,
+              entryName: entry.entryName,
+              checkedIn: entry.checkedInAt !== null,
+              placement: entry.placement?.number ?? null,
+            }
+          : null,
+      };
+    });
+
+  // Their latest Entry Name in the Event, or their Player's name (always, for a standalone Tournament).
+  let defaultEntryName = playerName;
+  if (eventId !== null && player) {
+    const latest = await db.participant.findFirst({
+      where: { playerId: player.id, tournament: { eventId, deletedAt: null } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { entryName: true },
+    });
+    if (latest) defaultEntryName = latest.entryName;
+  }
+  return { playerName, defaultEntryName, limit, rows };
 }

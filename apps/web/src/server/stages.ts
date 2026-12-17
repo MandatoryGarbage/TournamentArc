@@ -26,12 +26,7 @@ import {
   toEngineFormat,
   type AnyStageDefinition,
 } from "./stage-checks";
-import {
-  bracketFormat,
-  firstBracketStage,
-  storedTournamentFormat,
-  toEngineTieBreakers,
-} from "./tournament-format";
+import { bracketFormat, firstBracketStage, toEngineTieBreakers } from "./tournament-format";
 
 /** The Stage every new Tournament starts with (createTournament). */
 export const DEFAULT_STAGE_NAME = "Bracket";
@@ -123,7 +118,7 @@ export interface DefineStagesResult {
  * round robin Stage, otherwise the Bracket's. A round robin Stage has its `poolCount`, `qualifiersPerPool`
  * (every Stage but the last; its Cut is worked out as Pools × Qualifiers per Pool), `defaultFirstTo` and
  * `tieBreakers` (left out, they stay as they were, or the defaults for a new one); it has no First To
- * overrides. `Tournament.format` is written as the first Bracket's Format (spec §9).
+ * overrides.
  */
 export async function defineStages(
   db: Db,
@@ -224,11 +219,7 @@ export async function defineStages(
         }),
       );
     }
-    // `Tournament.format` is only written, in step with the Stages (spec §9); the Bracket's names move to its new first Stage.
-    await tx.tournament.update({
-      where: { id: tournamentId },
-      data: { format: storedTournamentFormat(defined) },
-    });
+    // The Bracket's names move to its new first Stage.
     const bracketStage = firstBracketStage(defined);
     if (bracketStage && keptRoundNames !== null) {
       await tx.stage.update({
