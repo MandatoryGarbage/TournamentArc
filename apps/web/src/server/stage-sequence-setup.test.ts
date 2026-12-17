@@ -91,10 +91,6 @@ describe("defineStages with any sequence", () => {
       ["DOUBLE_ELIMINATION", null, null],
     ]);
     expect(stageCheck.blocked).toEqual([]);
-    // Tournament.format is written as the first Bracket's Format (spec §9).
-    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).format).toBe(
-      "DOUBLE_ELIMINATION",
-    );
     const page = await setupPage(db, admin.id, { tournamentId: tournament.id });
     expect(page.formatChain).toEqual(["ROUND_ROBIN", "ROUND_ROBIN", "DOUBLE_ELIMINATION"]);
     expect(page.preset).toBeNull();
@@ -126,9 +122,6 @@ describe("defineStages with any sequence", () => {
       tournamentId: tournament.id,
       stages: [roundRobin("Pools", { poolCount: 2, qualifiersPerPool: 2 }), roundRobin("Final")],
     });
-    expect((await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } })).format).toBe(
-      "SINGLE_ELIMINATION",
-    );
   });
 
   it("joins elimination Stages of one Format into one Bracket and starts a new one for the other Format", async () => {

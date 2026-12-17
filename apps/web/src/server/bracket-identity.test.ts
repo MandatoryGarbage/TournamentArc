@@ -115,16 +115,14 @@ describe("a Bracket Match's identity", () => {
     await expect(match(first, "ROUND_ROBIN", 1, 6, first.id)).rejects.toThrow(/Match_bracket_by_side/);
   });
 
-  it("is filled with the Tournament's first Bracket when a Match is inserted without one", async () => {
-    // What the release before this one does: it has no Bracket column.
-    const { tournament, first, second } = await twoBrackets();
+  it("is required of a Bracket Match: nothing fills it in", async () => {
+    const { tournament, second } = await twoBrackets();
 
-    const old = await db.$queryRaw<{ bracketId: string }[]>`
-      INSERT INTO "Match" ("id", "tournamentId", "poolId", "side", "round", "position", "firstTo", "updatedAt")
-      VALUES ('old-' || ${tournament.id}, ${tournament.id}, ${second.pools[0]!.id}, 'WINNERS', 9, 9, 2, now())
-      RETURNING "bracketId"`;
-
-    expect(old[0]!.bracketId).toBe(first.id);
+    await expect(
+      db.$executeRaw`
+        INSERT INTO "Match" ("id", "tournamentId", "poolId", "side", "round", "position", "firstTo", "updatedAt")
+        VALUES ('no-bracket-' || ${tournament.id}, ${tournament.id}, ${second.pools[0]!.id}, 'WINNERS', 9, 9, 2, now())`,
+    ).rejects.toThrow(/Match_bracket_by_side/);
   });
 
   it("goes with its Bracket when the Stage is deleted", async () => {
@@ -273,18 +271,6 @@ describe("custom Round names", () => {
     });
   });
 
-  it("are kept for the old column too, until it's dropped", async () => {
-    const { tournament, admin } = await setUpTournament();
-    await editTournamentSettings(db, admin.id, {
-      tournamentId: tournament.id,
-      roundNames: { "winners:1": "A" },
-    });
-
-    const row = await db.tournament.findUniqueOrThrow({ where: { id: tournament.id } });
-    const stage = await db.stage.findFirstOrThrow({ where: { tournamentId: tournament.id } });
-    expect(row.roundNames).toEqual(stage.roundNames);
-  });
-
   it("go with the Bracket's Stage when a Format change in Draft rebuilds the Stages", async () => {
     const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
     await editTournamentSettings(db, admin.id, {
@@ -303,36 +289,5 @@ describe("custom Round names", () => {
     });
     expect(stages[0]!.roundNames).toBeNull();
     expect(stages[1]!.roundNames).toMatchObject({ names: { "winners:1": "A" } });
-  });
-});
-
-describe("Tournament.format", () => {
-  it("is the first Bracket's Format, or Single Elimination when there's none", async () => {
-    const cases = [
-      ["SINGLE_ELIMINATION", "SINGLE_ELIMINATION"],
-      ["DOUBLE_ELIMINATION", "DOUBLE_ELIMINATION"],
-      ["ROUND_ROBIN", "SINGLE_ELIMINATION"],
-      ["ROUND_ROBIN_SINGLE_ELIMINATION", "SINGLE_ELIMINATION"],
-      ["ROUND_ROBIN_DOUBLE_ELIMINATION", "DOUBLE_ELIMINATION"],
-    ] as const;
-    for (const [preset, stored] of cases) {
-      const { tournament } = await setUpTournament({ format: preset });
-      expect(tournament.format, preset).toBe(stored);
-    }
-  });
-
-  it("follows a Format change in Settings", async () => {
-    const { tournament, admin } = await setUpTournament({ format: "DOUBLE_ELIMINATION" });
-
-    const toRoundRobin = await editTournamentSettings(db, admin.id, {
-      tournamentId: tournament.id,
-      format: "ROUND_ROBIN",
-    });
-    expect(toRoundRobin.tournament.format).toBe("SINGLE_ELIMINATION");
-    const toBracket = await editTournamentSettings(db, admin.id, {
-      tournamentId: tournament.id,
-      format: "ROUND_ROBIN_DOUBLE_ELIMINATION",
-    });
-    expect(toBracket.tournament.format).toBe("DOUBLE_ELIMINATION");
   });
 });

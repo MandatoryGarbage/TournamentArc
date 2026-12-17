@@ -19,8 +19,8 @@ datasource db {
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
-/// A Stage's Format (docs/specs/round-robin.md §2.1). `Tournament.format` is the old home of it, kept in
-/// step with the Stages until the contract migration drops it; all reads go to the Stage.
+/// A Stage's Format (docs/specs/round-robin.md §2.1). A Tournament has none of its own: it's derived from
+/// its Stages.
 enum Format {
   SINGLE_ELIMINATION
   DOUBLE_ELIMINATION
@@ -243,18 +243,10 @@ model Tournament {
   /// Tournament. Null inside an Event, which has the zone (`Event.timeZone`), and when there's no `startsAt`.
   timeZone         String?
   titleId          String
-  /// Legacy: the Format now lives on each Stage (`Stage.format`) and every read uses that. Still written,
-  /// in step with the Stages' Format, until the contract migration drops it (round-robin spec §8).
-  format           Format
   /// Only applies to Double Elimination.
   grandFinalsReset Boolean          @default(true)
   /// Display only, so unlike the other settings it can be changed at any time.
   nameRoundsFrom   NameRoundsFrom   @default(TOP_8)
-  /// Custom Round names as { format, size, names }, see activeRoundNames. Null when there are none.
-  /// Superseded by `Stage.roundNames` (docs/specs/stage-sequences.md §9): nothing reads it any more. Still
-  /// written, for the first Bracket, until the contract migration drops it, so the release before this one
-  /// keeps showing the names.
-  roundNames       Json?
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
@@ -527,9 +519,7 @@ model Stage {
   /// How many Participants this Stage sends on. Null only on the last Stage.
   cut               Int?
   /// The Stage's Format. ROUND_ROBIN is only ever Stage 1 (round-robin spec §2.1, checked by the
-  /// engine). Written alongside `Tournament.format` until the contract migration drops that. A trigger
-  /// (`Stage_default_format`) fills it from the Tournament when a Stage is inserted without one, for the
-  /// release before this one; the contract migration drops it too.
+  /// engine).
   format            Format
   /// Round robin only (null otherwise, and null on a round robin-only Stage, which sends nobody on):
   /// how many of each Pool's top Finishes qualify. When set, `cut` is Pools × this (CHECK constraint
@@ -610,8 +600,7 @@ model Pool {
 /// can't cover them. Prisma ignores an index's WHERE clause, so the second `@@unique` below stands for it,
 /// with the same name and columns: `Match_round_robin_position_key`, WHERE side = 'ROUND_ROBIN'.
 /// `bracketId` is null exactly when `side` is ROUND_ROBIN (CHECK constraint `Match_bracket_by_side`). It's
-/// nullable and filled by a trigger when a Bracket Match is inserted without one, for the release before
-/// this one (migration `20261215000000_bracket_in_match_identity`); the contract migration drops the trigger.
+/// nullable (a round robin Match has none; the right value depends on the row).
 /// Nothing in the database ties `side` or the Bracket to the Stage's Format (that's a join): the
 /// operations that create Matches do.
 model Match {

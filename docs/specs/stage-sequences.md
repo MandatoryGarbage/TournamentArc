@@ -140,7 +140,7 @@ The rule stays "the higher Seed wins", with Seed meaning the Seed in that Stage:
 
 - **Bracket Matches** need the Bracket in their identity: two Brackets in one Tournament can have Matches at the same side, Round and position. The key is (Bracket, side, Round, position), where the Bracket is its first Stage. Round robin Matches keep (Pool, Round, position).
 - **Custom Round names** are keyed by Bracket as well as side and Round.
-- **The Tournament's Format** is derived from its Stages (§2.1). The stored `Tournament.format` column is still written until #273 drops it: write the Format of the first Bracket, or Single Elimination when there's none (the previous release only reads it for Tournaments it can run).
+- **The Tournament's Format** is derived from its Stages (§2.1). There is no stored column for it: #273 dropped `Tournament.format`, and `Tournament.roundNames` with it (the names live on the Bracket's first Stage).
 - **Stages** need nothing new: Format, Cut, Pools, Qualifiers per Pool and Tie-breakers already cover every Stage.
 
 ## 10. Engine
