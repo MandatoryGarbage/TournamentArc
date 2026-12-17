@@ -48,6 +48,8 @@ export type OperationFailure =
   | { kind: "StaffInviteUnusableError"; reason: StaffInviteUnusableReason }
   /** Anything that isn't an OperationError: a bug or an infrastructure failure, logged on the server. */
   | { kind: "UnexpectedError" }
+  /** A picture over the upload limit, refused in the browser before it was sent (see `uploadImageFile`). */
+  | { kind: "ImageTooLargeError"; bytes: number; limit: number }
   /**
    * Offline reporting refused a report on this device, before it was queued or sent (ui-core §6.9
    * "Entering reports"). Not a server rule, so it carries no server `Rule` code: `reason` says which

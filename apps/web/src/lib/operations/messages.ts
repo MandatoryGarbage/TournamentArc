@@ -9,6 +9,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * A RuleViolationError's message is written on the server in the glossary's terms and names what's
  * involved ("Alice is already DQ'd from the Tournament"), so it's shown as it is.
  */
+const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+
 export function failureMessage(failure: OperationFailure): string {
   switch (failure.kind) {
     case "InvalidInputError":
@@ -50,6 +52,8 @@ export function failureMessage(failure: OperationFailure): string {
       }[failure.reason];
     case "UnexpectedError":
       return "Something went wrong on our side. Try again.";
+    case "ImageTooLargeError":
+      return `That image is ${megabytes(failure.bytes)} MB. The limit is ${failure.limit / 1024 / 1024} MB.`;
     case "NetworkError":
       return "Couldn't reach the server. Check your connection and try again.";
     case "TimeoutError":

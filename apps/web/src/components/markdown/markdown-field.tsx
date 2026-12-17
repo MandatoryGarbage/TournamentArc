@@ -4,7 +4,6 @@ import {
   descriptionImageReferences,
   largestImageSize,
   MAX_DESCRIPTION_IMAGES,
-  MAX_IMAGE_BYTES,
   TOO_MANY_DESCRIPTION_IMAGES,
 } from "@tournamentarc/shared";
 import { Bold, Heading, ImagePlus, Italic, Link as LinkIcon, List, ListOrdered, Table } from "lucide-react";
@@ -17,6 +16,7 @@ import {
   type DragEvent,
 } from "react";
 import { uploadImageAction } from "@/app/image-actions";
+import { uploadImageFile } from "@/lib/images/upload";
 import { failureMessage } from "@/lib/operations/messages";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -108,18 +108,9 @@ export function MarkdownField({
         setImageError(TOO_MANY_DESCRIPTION_IMAGES);
         return;
       }
-      if (file.size > MAX_IMAGE_BYTES) {
-        setImageError(
-          `${file.name || "That image"} is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
-        );
-        continue;
-      }
       setUploading((n) => n + 1);
       try {
-        const form = new FormData();
-        form.set("kind", "DESCRIPTION");
-        form.set("file", file);
-        const result = await uploadImageAction(form);
+        const result = await uploadImageFile(uploadImageAction, "DESCRIPTION", file);
         if (!result.ok) {
           setImageError(failureMessage(result.error));
           continue;
