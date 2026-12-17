@@ -195,7 +195,7 @@ describe("applyFormat", () => {
       render(<Harness maxLength={500} />);
       const big = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" });
       await user.upload(screen.getByTestId("markdown-image-input"), big);
-      expect(await screen.findByRole("alert")).toHaveTextContent("big.png is 5.0 MB. The limit is 5 MB.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("That image is 5.0 MB. The limit is 5 MB.");
       expect(upload).not.toHaveBeenCalled();
     });
 
