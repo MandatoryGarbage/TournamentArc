@@ -3,8 +3,18 @@
 import { Label as LabelPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { RequiredMark } from "./required";
 
-function Label({ className, ...props }: ComponentProps<typeof LabelPrimitive.Root>) {
+/**
+ * A field's label. `required` adds the red asterisk (see `RequiredMark`); set `required` on the input
+ * itself too, which is what screen readers announce. Optional fields get no marker and no "(optional)".
+ */
+function Label({
+  className,
+  required = false,
+  children,
+  ...props
+}: ComponentProps<typeof LabelPrimitive.Root> & { required?: boolean }) {
   return (
     <LabelPrimitive.Root
       data-slot="label"
@@ -13,7 +23,16 @@ function Label({ className, ...props }: ComponentProps<typeof LabelPrimitive.Roo
         className,
       )}
       {...props}
-    />
+    >
+      {required ? (
+        <span>
+          {children}
+          <RequiredMark />
+        </span>
+      ) : (
+        children
+      )}
+    </LabelPrimitive.Root>
   );
 }
 

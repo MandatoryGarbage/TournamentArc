@@ -29,8 +29,10 @@ export function TimeZoneSelect({
   value,
   onChange,
   disabled,
+  required,
 }: {
   id: string;
+  required?: boolean;
   value: string;
   onChange: (zone: string) => void;
   disabled?: boolean;
@@ -45,6 +47,7 @@ export function TimeZoneSelect({
       className={selectClass}
       value={value}
       disabled={disabled}
+      required={required}
       onChange={(e) => onChange(e.target.value)}
     >
       {value === "" && <option value="">Choose a time zone</option>}

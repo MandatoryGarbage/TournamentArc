@@ -1,6 +1,6 @@
 "use client";
 
-import type { MyRegistration } from "@tournamentarc/shared";
+import { registerInput, type MyRegistration } from "@tournamentarc/shared";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent } from "react";
@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import { signInHref } from "@/lib/auth/return-path";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
@@ -156,19 +158,30 @@ function RegisterForm({
 }) {
   const [entryName, setEntryName] = useState(defaultName);
   const inputId = useId();
+  const reasonId = useId();
   const { state, run, retry, saving } = useOperation(register, { onSaved: onRegistered });
+  // The same rule the server enforces: the shared schema.
+  const reason = submitBlocker({
+    required: [{ what: "an Entry Name", missing: entryName.trim() === "" }],
+    schema: registerInput,
+    input: { tournamentId, entryName },
+  });
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving || !entryName.trim()) return;
+    if (saving || reason) return;
     void run({ tournamentId, entryName });
   }
 
   return (
-    <form onSubmit={submit} className="flex max-w-sm flex-col gap-2 rounded-lg border p-3">
-      <Label htmlFor={inputId}>Entry Name</Label>
+    <form onSubmit={submit} noValidate className="flex max-w-sm flex-col gap-2 rounded-lg border p-3">
+      <RequiredNote />
+      <Label htmlFor={inputId} required>
+        Entry Name
+      </Label>
       <Input
         id={inputId}
+        required
         value={entryName}
         maxLength={100}
         autoComplete="off"
@@ -179,7 +192,7 @@ function RegisterForm({
         The name you appear under in this Tournament. You can change it until it starts.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={saving || !entryName.trim()}>
+        <Button type="submit" size="sm" disabled={saving || reason !== null} aria-describedby={reasonId}>
           Register
         </Button>
         <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onCancel}>
@@ -187,6 +200,7 @@ function RegisterForm({
         </Button>
         <SaveStatus state={state} onRetry={retry} savedLabel="Registered" />
       </div>
+      <SubmitReason id={reasonId} reason={reason} />
     </form>
   );
 }

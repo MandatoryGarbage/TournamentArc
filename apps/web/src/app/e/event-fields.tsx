@@ -54,9 +54,12 @@ export function EventFields({
   return (
     <>
       <div className="flex flex-col gap-1.5 md:col-span-2">
-        <Label htmlFor={`${idPrefix}-name`}>Name</Label>
+        <Label htmlFor={`${idPrefix}-name`} required>
+          Name
+        </Label>
         <Input
           id={`${idPrefix}-name`}
+          required
           value={draft.name}
           maxLength={100}
           autoComplete="off"
@@ -65,9 +68,12 @@ export function EventFields({
       </div>
 
       <div className="flex flex-col gap-1.5 md:col-span-2">
-        <Label htmlFor={`${idPrefix}-slug`}>Slug</Label>
+        <Label htmlFor={`${idPrefix}-slug`} required>
+          Slug
+        </Label>
         <Input
           id={`${idPrefix}-slug`}
+          required
           value={draft.slug}
           maxLength={SLUG_MAX_LENGTH}
           disabled={!slugEditable}
@@ -92,9 +98,12 @@ export function EventFields({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${idPrefix}-start`}>Start date</Label>
+        <Label htmlFor={`${idPrefix}-start`} required>
+          Start date
+        </Label>
         <Input
           id={`${idPrefix}-start`}
+          required
           type="date"
           value={draft.startDate}
           onChange={(e) => set({ startDate: e.target.value })}
@@ -102,7 +111,7 @@ export function EventFields({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${idPrefix}-end`}>End date (optional)</Label>
+        <Label htmlFor={`${idPrefix}-end`}>End date</Label>
         <Input
           id={`${idPrefix}-end`}
           type="date"
@@ -114,9 +123,12 @@ export function EventFields({
       </div>
 
       <div className="flex flex-col gap-1.5 md:col-span-2">
-        <Label htmlFor={`${idPrefix}-location`}>Location</Label>
+        <Label htmlFor={`${idPrefix}-location`} required>
+          Location
+        </Label>
         <Input
           id={`${idPrefix}-location`}
+          required
           value={draft.location}
           maxLength={200}
           autoComplete="off"
@@ -138,7 +150,7 @@ export function EventFields({
       </div>
 
       <div className="flex flex-col gap-1.5 md:col-span-2">
-        <Label htmlFor={`${idPrefix}-description`}>Description (optional)</Label>
+        <Label htmlFor={`${idPrefix}-description`}>Description</Label>
         <MarkdownField
           id={`${idPrefix}-description`}
           value={draft.description}
