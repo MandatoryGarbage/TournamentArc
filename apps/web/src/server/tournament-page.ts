@@ -37,6 +37,7 @@ import { toMatchState } from "./bracket-state";
 import { roundRobinKey } from "./round-robin-state";
 import { bracketSegment, loadSequence, roundRobinSegment, type LoadedSequence } from "./sequence-state";
 import { effectiveRoleOf } from "./effective-role";
+import { takesRegistrations } from "./registration-state";
 import type { DescriptionImages } from "@/components/markdown/markdown-content";
 import { loadDescriptionImages } from "./description-images";
 import { NotFoundError } from "./errors";
@@ -203,7 +204,11 @@ export interface TournamentPage {
    */
   schedule: Schedule | null;
   published: boolean;
-  /** Registration is open: Players can register themselves (registration spec §3.1). Standalone only. */
+  /**
+   * Players can enter it now (registration spec §3): Published, in Draft, registration open (its own,
+   * or its Event's) and its check-in not open. For a signed-out visitor's Register button; a signed-in
+   * Player's row asks the server again.
+   */
   registrationOpen: boolean;
   grandFinalsReset: boolean;
   nameRoundsFrom: NameRoundsFrom;
@@ -259,6 +264,8 @@ export async function tournamentPage(
           select: {
             slug: true,
             name: true,
+            published: true,
+            registrationOpen: true,
             bannerImage: { select: { id: true, removedAt: true } },
             logoImage: { select: { id: true, removedAt: true } },
             timeZone: true,
@@ -349,7 +356,7 @@ export async function tournamentPage(
     status: tournament.status,
     schedule: scheduleOf(tournament),
     published: tournament.published,
-    registrationOpen: tournament.registrationOpen,
+    registrationOpen: takesRegistrations(tournament, tournament.event),
     grandFinalsReset: tournament.grandFinalsReset,
     nameRoundsFrom: tournament.nameRoundsFrom,
     viewerRole: staff ?? null,

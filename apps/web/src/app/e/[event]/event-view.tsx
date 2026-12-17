@@ -19,7 +19,7 @@ const tournamentStatusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "
 
 /**
  * The Event page (events spec §6.2): the header, the Tournaments (each with where it is, or its top 8
- * once Completed), the Players, then Register while registration is open. Plain data in, so tests render
+ * once Completed), the Players, then Register (the Player's own entries). Plain data in, so tests render
  * it with fixtures; `LiveEvent` around it makes it live.
  */
 export function EventView({ page }: { page: EventPage }) {
@@ -86,11 +86,9 @@ export function EventView({ page }: { page: EventPage }) {
         )}
       </section>
 
-      {page.registrationOpen && (
-        <EventRegisterSection
-          eventId={page.eventId}
-          tournaments={page.tournaments.filter((t) => t.takesRegistrations)}
-        />
+      {/* Shown to a Player who has entries after registration closes too: an entered row never disappears. */}
+      {page.tournaments.length > 0 && (
+        <EventRegisterSection eventId={page.eventId} registrationOpen={page.registrationOpen} />
       )}
     </main>
   );

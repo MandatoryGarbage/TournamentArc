@@ -21,8 +21,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/t/weekly",
 }));
 vi.mock("../../registration-actions", () => ({
-  myRegistrationAction: vi.fn(() => new Promise(() => undefined)),
-  registerAction: vi.fn(),
+  myEntriesAction: vi.fn(() => new Promise(() => undefined)),
+  enterAction: vi.fn(),
+  editEntryNameAction: vi.fn(),
+  dropEntryAction: vi.fn(),
+  setAllEntryNamesAction: vi.fn(),
   checkInAction: vi.fn(),
 }));
 
@@ -394,7 +397,7 @@ describe("TournamentView", () => {
       expect(screen.getByText("Registration closed")).toBeInTheDocument();
     });
 
-    it("has no Register control once the Tournament has started, or inside an Event", () => {
+    it("has no Register control once the Tournament has started, and shows the same control inside an Event", () => {
       const { unmount } = renderWithTheme(
         <TournamentView
           page={{ ...draft(), status: "STARTED", projected: false, registrationOpen: false }}
@@ -403,12 +406,13 @@ describe("TournamentView", () => {
       expect(screen.queryByText("Registration closed")).not.toBeInTheDocument();
       unmount();
 
+      // A Tournament in an Event has its entry row on its page too, with the Event's registration deciding.
       renderWithTheme(
         <TournamentView
           page={{ ...draft(), eventSlug: "fgc-monthly", eventName: "FGC Monthly", registrationOpen: false }}
         />,
       );
-      expect(screen.queryByText("Registration closed")).not.toBeInTheDocument();
+      expect(screen.getByText("Registration closed")).toBeInTheDocument();
     });
 
     it("lists the Participants in Seed order", () => {

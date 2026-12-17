@@ -14,7 +14,7 @@ import { registerForTournament, setRegistrationOpen } from "./self-registration"
 import { expectRuleViolation, rejectionOf } from "./testing/assertions";
 import { db } from "./testing/db";
 import { createUser, enterParticipants, setTournamentStatus, setUpTournament } from "./testing/fixtures";
-import { enteredTournaments, myRegistration } from "./tournament-lists";
+import { enteredTournaments, myEntries } from "./tournament-lists";
 import { publishTournament } from "./tournaments";
 
 // docs/specs/registration.md §6.2: Players check themselves in.
@@ -176,19 +176,17 @@ describe("what the Player sees of their check-in", () => {
     const { user, participant, input, admin } = await openForCheckIn();
 
     expect(await enteredTournaments(db, user.id)).toMatchObject([{ checkInOpen: true, checkedIn: false }]);
-    expect((await myRegistration(db, user.id, input.tournamentId)).entry).toMatchObject({
-      checkInOpen: true,
-      checkedIn: false,
-    });
+    expect((await myEntries(db, user.id, { tournamentId: input.tournamentId })).rows).toMatchObject([
+      { checkInOpen: true, entry: { checkedIn: false } },
+    ]);
 
     await checkInSelf(db, user.id, { ...input, participantId: participant.id }, quiet);
     await closeCheckIn(db, admin.id, input, quiet);
 
     expect(await enteredTournaments(db, user.id)).toMatchObject([{ checkInOpen: false, checkedIn: true }]);
-    expect((await myRegistration(db, user.id, input.tournamentId)).entry).toMatchObject({
-      checkInOpen: false,
-      checkedIn: true,
-    });
+    expect((await myEntries(db, user.id, { tournamentId: input.tournamentId })).rows).toMatchObject([
+      { checkInOpen: false, entry: { checkedIn: true } },
+    ]);
   });
 
   it("never offers check-in when it's turned off", async () => {

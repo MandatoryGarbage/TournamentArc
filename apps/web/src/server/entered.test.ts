@@ -3,7 +3,7 @@ import { homePageData } from "./home-page";
 import { dropEntry, registerForTournament, setRegistrationOpen } from "./self-registration";
 import { db } from "./testing/db";
 import { createUser, setTournamentStatus, setUpEvent, setUpTournament } from "./testing/fixtures";
-import { enteredTournaments, myRegistration } from "./tournament-lists";
+import { enteredTournaments, myEntries } from "./tournament-lists";
 import { publishTournament, unpublishTournament } from "./tournaments";
 
 /** Nothing here is about live updates, so nothing is sent to Redis. */
@@ -98,12 +98,17 @@ describe("the Entered section", () => {
   });
 });
 
-describe("myRegistration", () => {
+describe("myEntries for a Tournament", () => {
   it("names the Player, or the User when they have none yet, and finds the entry", async () => {
     const { tournament } = await openTournament();
     const user = await createUser("Alex Kim");
+    const scope = { tournamentId: tournament.id };
 
-    expect(await myRegistration(db, user.id, tournament.id)).toEqual({ playerName: "Alex Kim", entry: null });
+    expect(await myEntries(db, user.id, scope)).toMatchObject({
+      playerName: "Alex Kim",
+      defaultEntryName: "Alex Kim",
+      rows: [{ tournamentId: tournament.id, status: "DRAFT", registrationOpen: true, entry: null }],
+    });
 
     const { participant } = await registerForTournament(
       db,
@@ -111,9 +116,32 @@ describe("myRegistration", () => {
       { tournamentId: tournament.id, entryName: "AK" },
       publisher,
     );
-    expect(await myRegistration(db, user.id, tournament.id)).toEqual({
-      playerName: "Alex Kim",
-      entry: { participantId: participant.id, entryName: "AK", checkInOpen: false, checkedIn: false },
-    });
+    const { rows, defaultEntryName } = await myEntries(db, user.id, scope);
+    // A standalone Tournament always starts the name from the Player's.
+    expect(defaultEntryName).toBe("Alex Kim");
+    expect(rows).toMatchObject([
+      {
+        checkInOpen: false,
+        unavailableReason: null,
+        entry: { participantId: participant.id, entryName: "AK", checkedIn: false, placement: null },
+      },
+    ]);
+  });
+
+  it("says registration is closed once it is closed, and never lists an Unpublished Tournament to a stranger", async () => {
+    const { tournament, admin } = await openTournament();
+    const user = await createUser();
+    await setRegistrationOpen(db, admin.id, { tournamentId: tournament.id, open: false }, publisher);
+    expect((await myEntries(db, user.id, { tournamentId: tournament.id })).rows).toMatchObject([
+      { registrationOpen: false },
+    ]);
+
+    await unpublishTournament(db, admin.id, { tournamentId: tournament.id });
+    expect((await myEntries(db, user.id, { tournamentId: tournament.id })).rows).toEqual([]);
+  });
+
+  it("is refused for a scope that names neither an Event nor a Tournament", async () => {
+    const user = await createUser();
+    await expect(myEntries(db, user.id, {} as never)).rejects.toThrow();
   });
 });

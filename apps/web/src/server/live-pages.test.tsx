@@ -28,7 +28,16 @@ const router = {
     act(() => rerender(tree(next)));
   }),
 };
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/t/weekly" }));
+// The page's entry row asks the server who's looking; nobody is signed in here.
+vi.mock("@/app/registration-actions", () => ({
+  myEntriesAction: vi.fn(async () => ({ ok: false, error: { kind: "SignedOutError" } })),
+  enterAction: vi.fn(),
+  editEntryNameAction: vi.fn(),
+  dropEntryAction: vi.fn(),
+  setAllEntryNamesAction: vi.fn(),
+  checkInAction: vi.fn(),
+}));
 
 let slug = "";
 let realtime: RealtimeServer;

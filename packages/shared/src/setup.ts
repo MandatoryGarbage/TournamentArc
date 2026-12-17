@@ -279,6 +279,17 @@ export type RegisterInput = z.input<typeof registerInput>;
 export const editEntryNameInput = z.object({ tournamentId: id, participantId: id, entryName: name });
 export type EditEntryNameInput = z.input<typeof editEntryNameInput>;
 
+/**
+ * The acting User sets one Entry Name on every one of their entries in an Event that is still in
+ * Draft ("Use this name for all my entries", registration spec §5.3).
+ */
+export const setAllEntryNamesInput = z.object({ eventId: id, entryName: name });
+export type SetAllEntryNamesInput = z.input<typeof setAllEntryNamesInput>;
+
+/** Where the entry rows are: an Event's page, or one Tournament's (registration spec §5.1). */
+export const myEntriesInput = z.union([z.object({ eventId: id }), z.object({ tournamentId: id })]);
+export type MyEntriesInput = z.input<typeof myEntriesInput>;
+
 /** The acting User drops out of the Tournament they entered. */
 export const dropEntryInput = z.object({ tournamentId: id, participantId: id });
 export type DropEntryInput = z.input<typeof dropEntryInput>;

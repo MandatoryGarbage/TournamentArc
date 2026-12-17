@@ -7,8 +7,11 @@ import { EnteredSection, type EnteredActions } from "./entered-section";
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("./registration-actions", () => ({
+  myEntriesAction: vi.fn(() => new Promise(() => undefined)),
+  enterAction: vi.fn(),
   editEntryNameAction: vi.fn(),
   dropEntryAction: vi.fn(),
+  setAllEntryNamesAction: vi.fn(),
   checkInAction: vi.fn(),
 }));
 
@@ -33,15 +36,18 @@ function entry(overrides: Partial<EnteredItem> = {}): EnteredItem {
     published: true,
     checkInOpen: false,
     checkedIn: false,
+    registrationOpen: true,
+    eventId: null,
     ...overrides,
   };
 }
 
 function actions() {
   return {
-    edit: vi.fn(async (input: { entryName: string }) => ({
+    rename: vi.fn(async (..._args: unknown[]) => ({ ok: true as const, value: { entryName: "x" } })),
+    renameAll: vi.fn(async (..._args: unknown[]) => ({
       ok: true as const,
-      value: { entryName: input.entryName },
+      value: { changed: 1, skipped: 0 },
     })),
     drop: vi.fn(async () => ({ ok: true as const, value: { dropped: true } })),
     checkIn: vi.fn(async () => ({ ok: true as const, value: { checkedIn: true } })),
@@ -62,14 +68,18 @@ describe("EnteredSection", () => {
     const a = actions();
     const { user } = renderWithTheme(<EnteredSection entries={[entry()]} actions={a} />);
 
-    await user.click(screen.getByRole("button", { name: "Edit Entry Name for Weekly 12" }));
+    await user.click(screen.getByRole("button", { name: "Rename entry for Weekly 12" }));
     const field = screen.getByLabelText("Entry Name for Weekly 12");
     expect(field).toHaveValue("AK");
     await user.clear(field);
     await user.type(field, "AK | Marth");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(a.edit).toHaveBeenCalledWith({ tournamentId: "t1", participantId: "p1", entryName: "AK | Marth" });
+    expect(a.rename).toHaveBeenCalledWith({
+      tournamentId: "t1",
+      participantId: "p1",
+      entryName: "AK | Marth",
+    });
     expect(router.refresh).toHaveBeenCalled();
   });
 
@@ -118,7 +128,7 @@ describe("EnteredSection", () => {
     renderWithTheme(<EnteredSection entries={[entry({ status: "STARTED" })]} actions={actions()} />);
 
     expect(screen.getByText("Started")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Edit Entry Name/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Rename entry/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Drop out/ })).toBeNull();
   });
 
