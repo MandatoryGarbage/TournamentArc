@@ -53,7 +53,7 @@ Until now, every Participant was added by an Admin typing a name. This spec lets
 - Registering creates the Participant at once. An Admin can remove it like any other Participant (UI core §5.4).
 - **Participants per Tournament are uncapped** (§1).
 - **Maximum Tournaments per Player** is an optional setting of an Event: a whole number of at least 1, empty meaning no limit (the default). An Event Admin sets it when creating the Event and in the Event dashboard's Registration section, next to the registration switch ([events spec](events.md) §2.1, §6.3). It limits how many of that Event's Tournaments one Player can be entered in, for example 3 of 11, to keep scheduling workable. It doesn't apply to standalone Tournaments.
-- **What counts:** every entry the Player holds in the Event's Tournaments, including entries an Admin added for that same Player (UI core §5.4). A Tournament that is deleted no longer counts.
+- **What counts:** every entry the Player holds in the Event's Tournaments, including entries an Admin added for that same Player (UI core §5.4). This includes Tournaments that have started or Completed: the limit exists to stop a Player holding up too many brackets at once, so a place is only freed by dropping (while the Tournament is in Draft) or by the Tournament being deleted.
 - **The server enforces it**, not only the page. A Player can't end up entered in more Tournaments of the Event than the maximum, and two requests arriving at once can't both get past it. The refused request says why.
 - **Dropping an entry frees a place.** Deleting a Tournament lowers the Player's count, and nobody is ever removed because of that.
 - **Staff can go over it.** An Admin can add a Participant by hand even when that Player is at or over the limit. The Add Participant screen shows a warning naming how many of the Event's Tournaments that Player is already in. Because an Admin-typed Player is separate from a User's own Player (§2), the warning only counts entries of the Player actually being added.
@@ -117,7 +117,7 @@ An Unpublished Tournament, or one in an Unpublished Event, has registration clos
 - A Player can **drop** a Tournament until it starts (Tournament core §4.2). Dropping removes that Participant only. In an Event, a Registration with no Tournaments left is removed (events spec §5.2).
 - Dropping works even after registration has closed, as long as the Tournament is still in Draft.
 - **Drop is always confirmed inline** on the row, never done by one press. The confirmation says plainly when the Player **can't re-enter**: while registration is closed, and while check-in is open (§6.1), because registration is closed then too. When they can re-enter, it says nothing of the kind.
-- Dropping from a Tournament they were checked in to simply removes the entry and the check-in with it.
+- **Rename and Drop stay available after a Player has checked in**, until the Tournament starts. Dropping removes the entry and its check-in together.
 
 ## 6. Check-in
 
