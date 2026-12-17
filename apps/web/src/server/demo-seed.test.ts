@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { DEMO_SLUG_PREFIX, PLACEHOLDER_ORGANIZER_EMAIL, seedDemo, type DemoSeedResult } from "./demo-seed";
 import { createUser } from "./testing/fixtures";
 import { db } from "./testing/db";
+import { tournamentFormat } from "./tournament-format";
 import { tournamentPage } from "./tournament-page";
 
 // The demo seed (`pnpm db:seed:demo`) against the test database. Other test files never use a
@@ -12,7 +13,7 @@ import { tournamentPage } from "./tournament-page";
 const demoTournaments = () =>
   db.tournament.findMany({
     where: { slug: { startsWith: DEMO_SLUG_PREFIX }, eventId: null },
-    include: { roles: true },
+    include: { roles: true, stages: { select: { format: true }, orderBy: { position: "asc" } } },
     orderBy: { slug: "asc" },
   });
 
@@ -37,7 +38,7 @@ describe("seedDemo", () => {
   it("leaves one set of the four standalone demo Tournaments, in the right states, after running twice", async () => {
     expect(result.removed).toBe(6);
     const tournaments = await demoTournaments();
-    expect(tournaments.map((t) => [t.slug, t.format, t.status, t.published])).toEqual([
+    expect(tournaments.map((t) => [t.slug, tournamentFormat(t.stages), t.status, t.published])).toEqual([
       ["demo-pools-to-top-8", "DOUBLE_ELIMINATION", "STARTED", true],
       ["demo-published-draft", "DOUBLE_ELIMINATION", "DRAFT", true],
       ["demo-single-elimination", "SINGLE_ELIMINATION", "STARTED", true],
@@ -183,7 +184,6 @@ describe("seedDemo", () => {
           name: slug,
           slug,
           titleId: title.id,
-          format: "SINGLE_ELIMINATION",
           eventId: demoEvent.id,
           deletedAt,
           stages: {

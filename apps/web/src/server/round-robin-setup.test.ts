@@ -47,8 +47,6 @@ describe("creating a Tournament in a round robin Format", () => {
   it("starts with one Pools Stage: 1 Pool, the Title's First To, the default Tie-breakers", async () => {
     const { tournament, title } = await setUpTournament({ format: "ROUND_ROBIN" });
 
-    // The stored column is only written (spec stage-sequences §9): no Bracket is Single Elimination.
-    expect(tournament.format).toBe("SINGLE_ELIMINATION");
     expect(await stagesOf(tournament.id)).toEqual([
       expect.objectContaining({
         position: 1,
@@ -70,8 +68,6 @@ describe("creating a Tournament in a round robin Format", () => {
     async (format) => {
       const { tournament, title } = await setUpTournament({ format });
       const elimination = format.endsWith("SINGLE_ELIMINATION") ? "SINGLE_ELIMINATION" : "DOUBLE_ELIMINATION";
-
-      expect(tournament.format).toBe(elimination);
       expect(await stagesOf(tournament.id)).toEqual([
         expect.objectContaining({
           name: "Pools",
@@ -146,7 +142,6 @@ describe("changing the Format in Draft", () => {
 
     const { tournament: edited, stageCheck } = await change(tournament.id, admin.id, "ROUND_ROBIN");
 
-    expect(edited.format).toBe("SINGLE_ELIMINATION");
     expect(stageCheck).not.toBeNull();
     expect(await stagesOf(tournament.id)).toEqual([
       expect.objectContaining({ name: "Pools", format: "ROUND_ROBIN", poolCount: 1, cut: null }),
@@ -156,9 +151,8 @@ describe("changing the Format in Draft", () => {
   it("rebuilds the Stages as a Bracket Stage when changing back to elimination", async () => {
     const { tournament, admin } = await setUpTournament({ format: "ROUND_ROBIN" });
 
-    const { tournament: edited } = await change(tournament.id, admin.id, "DOUBLE_ELIMINATION");
+    await change(tournament.id, admin.id, "DOUBLE_ELIMINATION");
 
-    expect(edited.format).toBe("DOUBLE_ELIMINATION");
     expect(await stagesOf(tournament.id)).toEqual([
       expect.objectContaining({ name: "Bracket", format: "DOUBLE_ELIMINATION", tieBreakers: [] }),
     ]);

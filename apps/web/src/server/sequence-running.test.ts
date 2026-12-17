@@ -516,9 +516,6 @@ describe("Round names per Bracket", () => {
       size: 8,
       names: { "winners:1": "Finals Opener" },
     });
-    const tournament = await db.tournament.findUniqueOrThrow({ where: { id: t.tournamentId } });
-    expect(tournament.roundNames).toMatchObject({ names: { "winners:1": "Qualifier Opener" } });
-
     const setup = await setupPage(db, t.admin.id, { tournamentId: t.tournamentId });
     expect(setup.brackets.map((b) => [b.bracketId, b.name, b.roundNames])).toEqual([
       [qualifying!.id, "Qualifying", { "winners:1": "Qualifier Opener" }],
