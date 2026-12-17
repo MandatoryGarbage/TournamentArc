@@ -166,4 +166,27 @@ describe("CreateEventForm", () => {
     expect(screen.getByLabelText("Slug")).toHaveValue("one-day-2");
     expect(push).not.toHaveBeenCalledWith(expect.stringContaining("one-day"));
   });
+
+  it("sends the maximum Tournaments per Player when one is typed, and leaves it out when empty", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly 12");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+    expect(action).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ maxTournamentsPerPlayer: expect.anything() }),
+    );
+  });
+
+  it("creates an Event with a limit", async () => {
+    const action = ok();
+    const { user } = renderWithTheme(<CreateEventForm action={action} />);
+    await user.type(screen.getByLabelText("Name"), "FGC Monthly 12");
+    await user.type(screen.getByLabelText("Start date"), "2027-03-13");
+    await user.type(screen.getByLabelText("Location"), "Community Hall");
+    await user.type(screen.getByLabelText("Maximum Tournaments per Player"), "3");
+    await user.click(screen.getByRole("button", { name: "Create Event" }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ maxTournamentsPerPlayer: 3 }));
+  });
 });

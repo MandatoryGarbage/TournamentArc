@@ -14,6 +14,7 @@ import {
   saveEventSettingsAction,
   setEventRegistrationOpenAction,
   setEventPublishedAction,
+  setMaxTournamentsPerPlayerAction,
 } from "./actions";
 import { EventBrandingSection } from "./branding-section";
 import { DeleteEvent } from "./delete-event";
@@ -85,7 +86,9 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
         slug={event.slug}
         open={event.registrationOpen}
         published={event.published}
+        maxTournamentsPerPlayer={event.maxTournamentsPerPlayer}
         action={setEventRegistrationOpenAction}
+        setMax={setMaxTournamentsPerPlayerAction}
       />
       <TournamentsSection
         section={tournaments}

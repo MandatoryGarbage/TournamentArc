@@ -23,6 +23,7 @@ const event: EventPage = {
   published: false,
   registrationOpen: false,
   checkInEnabledDefault: false,
+  maxTournamentsPerPlayer: null,
   mainColor: null,
   accentColor: null,
   bannerImageId: null,

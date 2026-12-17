@@ -301,49 +301,53 @@ model Tournament {
 /// A collection of Tournaments run together (docs/specs/events.md §2). Its status (Upcoming, In
 /// Progress, Completed) is never stored: it's worked out from its Tournaments (`eventStatus`).
 model Event {
-  id                    String    @id @default(cuid())
-  name                  String
+  id                      String    @id @default(cuid())
+  name                    String
   /// Its URL, `/e/{slug}`: lowercase letters, digits and single hyphens. Unique among Events, and
   /// editable only while Unpublished, so shared links never break.
-  slug                  String    @unique
+  slug                    String    @unique
   /// Dates only, no times (spec §2.1).
-  startDate             DateTime  @db.Date
+  startDate               DateTime  @db.Date
   /// Optional, for Events that last a weekend. Never before `startDate` (a CHECK constraint).
-  endDate               DateTime? @db.Date
+  endDate                 DateTime? @db.Date
   /// Free text.
-  location              String
+  location                String
   /// The venue's IANA time zone (spec §2.1), which its Tournaments' start times are in. Null until an
   /// Event Admin sets it, for Events created before it existed.
-  timeZone              String?
-  description           String?
+  timeZone                String?
+  description             String?
   /// Published: anyone can see it. Unpublished (new Events start there): only its staff can (spec §2.3).
-  published             Boolean   @default(false)
+  published               Boolean   @default(false)
   /// Registration is open for the whole Event (registration spec §3.2): Players can register for any
   /// of its Published Tournaments still in Draft. Opened only while Published; Unpublishing closes it.
   /// Its Tournaments' own `registrationOpen` is never read.
-  registrationOpen      Boolean   @default(false)
+  registrationOpen        Boolean   @default(false)
   /// Branding (spec §2.2), applied to public pages only: `#rrggbb`, lowercase, or null for the
   /// default look.
-  mainColor             String?
-  accentColor           String?
+  mainColor               String?
+  accentColor             String?
   /// Branding images (spec §2.2, ADR-0006): the wide banner and the square logo, or null for none.
   /// The Image row is deleted by the purge job 7 days after it's replaced or removed, so these
   /// are SET NULL, never a reason to keep an Image.
-  bannerImageId         String?
-  logoImageId           String?
+  bannerImageId           String?
+  logoImageId             String?
   /// What `checkInEnabled` starts as on a Tournament created in this Event (registration spec §6.1).
   /// Read at creation only: changing it later changes no existing Tournament.
-  checkInEnabledDefault Boolean   @default(false)
+  checkInEnabledDefault   Boolean   @default(false)
+  /// The most of this Event's Tournaments one Player can be entered in (registration spec §3.3), or null
+  /// for no limit. At least 1 (a CHECK constraint). Counts every entry the Player holds, started and
+  /// Completed Tournaments included. Lowering it removes nobody.
+  maxTournamentsPerPlayer Int?
   /// Soft delete, like Tournament's: set when an Event Admin deletes the Event, from any state, with
   /// its Tournaments (or a site admin takes it down). The row and its slug stay, and the app treats an Event with a `deletedAt` as not existing.
-  deletedAt             DateTime?
+  deletedAt               DateTime?
   /// Set with `deletedAt` when a site admin takes the Event down (and its Tournaments with it): that
   /// User's id. See Tournament.takenDownById.
-  takenDownById         String?
+  takenDownById           String?
   /// The User who created it, for the daily creation limit (ADR-0005). See Tournament.createdById.
-  createdById           String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   createdBy     User?              @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
   bannerImage   Image?             @relation("EventBanner", fields: [bannerImageId], references: [id], onDelete: SetNull)

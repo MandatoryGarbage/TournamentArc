@@ -12,6 +12,7 @@ import { useOperation } from "@/lib/operations/use-operation";
 import { useBrowserTimeZone } from "@/lib/schedule/browser-time-zone";
 import { eventManageHref } from "@/lib/manage/event-sections";
 import { EventFields, type EventDraft } from "@/app/e/event-fields";
+import { MaxTournamentsField, parseMaxTournaments } from "@/app/e/max-tournaments-field";
 
 export interface CreateEventFormInput {
   name: string;
@@ -22,6 +23,7 @@ export interface CreateEventFormInput {
   timeZone?: string;
   description?: string;
   checkInEnabledDefault?: boolean;
+  maxTournamentsPerPlayer?: number;
 }
 
 /** The Create Event form (events spec §2.5). `action` is the Server Action, passed in so tests can fake it. */
@@ -42,6 +44,7 @@ export function CreateEventForm({
     description: "",
     checkInEnabledDefault: false,
   });
+  const [maxTournaments, setMaxTournaments] = useState("");
   const browserZone = useBrowserTimeZone();
   const timeZone = draft.timeZone || browserZone || "";
   // Once the slug has been typed in, it stops following the name. Emptying it and typing a name follows again.
@@ -61,6 +64,7 @@ export function CreateEventForm({
     ...(timeZone && { timeZone }),
     ...(draft.description.trim() && { description: draft.description }),
     ...(draft.checkInEnabledDefault && { checkInEnabledDefault: true }),
+    ...(maxTournaments !== "" && { maxTournamentsPerPlayer: parseMaxTournaments(maxTournaments)! }),
   };
   // The same rule the server enforces: the shared schema.
   const reason = submitBlocker({
@@ -106,6 +110,10 @@ export function CreateEventForm({
           setSlugEdited(true);
         }}
       />
+
+      <div className="md:col-span-2">
+        <MaxTournamentsField id="event-max-tournaments" value={maxTournaments} onChange={setMaxTournaments} />
+      </div>
 
       <div className="flex flex-wrap items-center gap-3 md:col-span-2">
         <Button type="submit" disabled={reason !== null || busy} aria-describedby={reasonId}>
