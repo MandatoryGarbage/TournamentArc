@@ -19,6 +19,7 @@ import {
 import { EventBrandingSection } from "./branding-section";
 import { DeleteEvent } from "./delete-event";
 import { EventPublishControl } from "./event-publish-control";
+import { RegistrationNotice } from "../registration-notice";
 import { PlayersSection } from "./players-section";
 import { EventRegistrationSection } from "./registration-section";
 import { EventReadOnlySettings } from "./readonly-settings";
@@ -45,6 +46,14 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
     return (
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Event dashboard</h1>
+        <RegistrationNotice
+          slug={event.slug}
+          published={event.published}
+          registrationOpen={event.registrationOpen}
+          tournaments={event.tournaments}
+          viewerRole={area.role}
+          headingLevel="p"
+        />
         <EventReadOnlySettings event={event} />
         <EventStaffSection
           eventId={event.eventId}
@@ -64,7 +73,15 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-      <Card aria-label="Publishing">
+      <RegistrationNotice
+        slug={event.slug}
+        published={event.published}
+        registrationOpen={event.registrationOpen}
+        tournaments={event.tournaments}
+        viewerRole={area.role}
+        headingLevel="p"
+      />
+      <Card id="publishing" className="scroll-mt-4" aria-label="Publishing">
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
           <EventPublishControl
             eventId={event.eventId}
