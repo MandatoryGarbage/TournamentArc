@@ -43,7 +43,15 @@ describe("searchPlayers", () => {
       query: `${t.toUpperCase()} KI`,
     });
 
-    expect(results).toEqual([{ playerId: player.id, name: `${t} Kim`, isParticipant: false }]);
+    expect(results).toEqual([
+      {
+        playerId: player.id,
+        name: `${t} Kim`,
+        isParticipant: false,
+        eventEntryCount: null,
+        eventLimit: null,
+      },
+    ]);
   });
 
   it("returns at most `limit` Players, filling up with prefix matches first", async () => {
@@ -101,9 +109,27 @@ describe("searchPlayers", () => {
     const results = await searchPlayers(db, here.admin.id, { tournamentId: here.tournament.id, query: t });
 
     expect(results).toEqual([
-      { playerId: enteredElsewhere.id, name: `${t} Elsewhere`, isParticipant: false },
-      { playerId: entered.id, name: `${t} Entered`, isParticipant: true },
-      { playerId: fresh.id, name: `${t} Fresh`, isParticipant: false },
+      {
+        playerId: enteredElsewhere.id,
+        name: `${t} Elsewhere`,
+        isParticipant: false,
+        eventEntryCount: null,
+        eventLimit: null,
+      },
+      {
+        playerId: entered.id,
+        name: `${t} Entered`,
+        isParticipant: true,
+        eventEntryCount: null,
+        eventLimit: null,
+      },
+      {
+        playerId: fresh.id,
+        name: `${t} Fresh`,
+        isParticipant: false,
+        eventEntryCount: null,
+        eventLimit: null,
+      },
     ]);
   });
 
@@ -119,7 +145,15 @@ describe("searchPlayers", () => {
       expect(results.map((r) => r.name)).not.toContain(`${t} Linked`);
     }
     const all = await searchPlayers(db, admin.id, { tournamentId: tournament.id, query: t });
-    expect(all).toEqual([{ playerId: typed.id, name: `${t} Typed`, isParticipant: false }]);
+    expect(all).toEqual([
+      {
+        playerId: typed.id,
+        name: `${t} Typed`,
+        isParticipant: false,
+        eventEntryCount: null,
+        eventLimit: null,
+      },
+    ]);
   });
 
   it("still finds an Admin-typed Player who is already a Participant", async () => {
@@ -134,7 +168,15 @@ describe("searchPlayers", () => {
 
     const results = await searchPlayers(db, admin.id, { tournamentId: tournament.id, query: `${t} Typed` });
 
-    expect(results).toEqual([{ playerId: typed.id, name: `${t} Typed`, isParticipant: true }]);
+    expect(results).toEqual([
+      {
+        playerId: typed.id,
+        name: `${t} Typed`,
+        isParticipant: true,
+        eventEntryCount: null,
+        eventLimit: null,
+      },
+    ]);
   });
 
   it("rejects Organizers and Users with no role in the Tournament", async () => {

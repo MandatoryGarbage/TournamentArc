@@ -17,6 +17,7 @@ const page: EventPage = {
   published: true,
   registrationOpen: false,
   checkInEnabledDefault: false,
+  maxTournamentsPerPlayer: null,
   mainColor: null,
   accentColor: null,
   bannerImageId: null,

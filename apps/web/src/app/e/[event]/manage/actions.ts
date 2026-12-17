@@ -7,7 +7,7 @@ import { requireUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { deleteEvent, editEvent, publishEvent, unpublishEvent } from "@/server/events";
 import { revalidatePublicPages } from "@/server/revalidate-tournament";
-import { setEventRegistrationOpen } from "@/server/self-registration";
+import { setEventRegistrationOpen, setMaxTournamentsPerPlayer } from "@/server/self-registration";
 
 // Server Actions for the Event dashboard: Settings and Publish. Other sections get their own actions files.
 
@@ -94,6 +94,23 @@ export async function setEventRegistrationOpenAction(input: {
     await setEventRegistrationOpen(getDb(), (await requireUser()).id, { eventId, open });
     revalidateEvent(slug);
     return { registrationOpen: open };
+  });
+}
+
+/**
+ * Sets the Event's maximum Tournaments per Player (registration spec §3.3), `null` for no limit.
+ * Returns how many Players are over it, so the Admin is told.
+ */
+export async function setMaxTournamentsPerPlayerAction(input: {
+  eventId: string;
+  slug: string;
+  max: number | null;
+}) {
+  return runOperation(async () => {
+    const { eventId, slug, max } = input;
+    const result = await setMaxTournamentsPerPlayer(getDb(), (await requireUser()).id, { eventId, max });
+    revalidateEvent(slug);
+    return result;
   });
 }
 

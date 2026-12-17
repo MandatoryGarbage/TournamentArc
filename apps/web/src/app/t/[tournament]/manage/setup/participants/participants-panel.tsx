@@ -34,7 +34,15 @@ export interface ParticipantsActions {
 }
 
 type Option =
-  | { key: string; kind: "player"; playerId: string; name: string; disabled: boolean }
+  | {
+      key: string;
+      kind: "player";
+      playerId: string;
+      name: string;
+      disabled: boolean;
+      /** Set when adding goes over the Event's maximum Tournaments per Player: staff can, with this warning. */
+      overLimit?: string;
+    }
   | { key: string; kind: "create"; name: string; disabled: false };
 
 const SEARCH_DELAY_MS = 200;
@@ -138,6 +146,7 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
         playerId: r.playerId,
         name: r.name,
         disabled: r.isParticipant,
+        overLimit: overLimitWarning(r),
       });
     }
     if (!found.results.some((r) => r.name.toLowerCase() === trimmed.toLowerCase())) {
@@ -230,7 +239,12 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => add(o)}
               >
-                <span>{o.kind === "create" ? `Create new Player "${o.name}"` : o.name}</span>
+                <span className="flex flex-col">
+                  <span>{o.kind === "create" ? `Create new Player "${o.name}"` : o.name}</span>
+                  {o.kind === "player" && !o.disabled && o.overLimit && (
+                    <span className="text-xs text-amber-700 dark:text-amber-400">{o.overLimit}</span>
+                  )}
+                </span>
                 {o.disabled && <span>Already a Participant</span>}
               </li>
             ))}
@@ -240,6 +254,18 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
       <SaveStatus state={state} onRetry={retry} savedLabel="Participant added" />
     </div>
   );
+}
+
+/**
+ * The warning when adding this Player would put them over the Event's maximum Tournaments per Player
+ * (registration spec §3.3): staff can go over it, so it warns and doesn't refuse. It counts only this
+ * Player's entries, since an Admin-typed Player is separate from a User's own.
+ */
+export function overLimitWarning(r: PlayerSearchResult): string | undefined {
+  if (r.eventLimit === null || r.eventEntryCount === null || r.eventEntryCount < r.eventLimit)
+    return undefined;
+  const n = r.eventEntryCount;
+  return `Already in ${n} of this Event's Tournaments (limit ${r.eventLimit}). Adding goes over the limit.`;
 }
 
 function ParticipantRow({

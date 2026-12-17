@@ -79,6 +79,8 @@ export interface EventPage {
   registrationOpen: boolean;
   /** What check-in starts as on a new Tournament in the Event. */
   checkInEnabledDefault: boolean;
+  /** The most of the Event's Tournaments one Player can be entered in (registration spec §3.3), or `null` for no limit. */
+  maxTournamentsPerPlayer: number | null;
   /** Branding (spec §2.2): `#rrggbb`, or `null` for the default look. */
   mainColor: string | null;
   accentColor: string | null;
@@ -160,6 +162,7 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
     published: event.published,
     registrationOpen: event.published && event.registrationOpen,
     checkInEnabledDefault: event.checkInEnabledDefault,
+    maxTournamentsPerPlayer: event.maxTournamentsPerPlayer,
     mainColor: event.mainColor,
     accentColor: event.accentColor,
     bannerImageId: liveImageId(event.bannerImage),

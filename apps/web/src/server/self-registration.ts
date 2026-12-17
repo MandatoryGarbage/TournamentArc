@@ -5,17 +5,19 @@ import {
   registerForEventInput,
   registerInput,
   setEventRegistrationOpenInput,
+  setMaxTournamentsPerPlayerInput,
   setRegistrationOpenInput,
   type DropEntryInput,
   type EditEntryNameInput,
   type RegisterForEventInput,
   type RegisterInput,
   type SetEventRegistrationOpenInput,
+  type SetMaxTournamentsPerPlayerInput,
   type SetRegistrationOpenInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { lockEvent } from "./event-operation";
-import { syncRegistrations } from "./event-registrations";
+import { countEntriesInEvent, lockPlayerInEvent, syncRegistrations } from "./event-registrations";
 import {
   livePublisher,
   participantsChangedEvents,
@@ -163,6 +165,48 @@ export async function setEventRegistrationOpen(
   });
 }
 
+export interface SetMaxTournamentsPerPlayerResult {
+  /** What it is now: `null` for no limit. */
+  maxTournamentsPerPlayer: number | null;
+  /**
+   * How many Players hold more entries in the Event than the new maximum. They keep every entry and can't
+   * add more until they drop below it; the Admin is told (registration spec §3.3). Always 0 for no limit.
+   */
+  playersOverLimit: number;
+}
+
+/**
+ * Event Admin only (registration spec §3.3). Sets the most of the Event's Tournaments one Player can be
+ * entered in: a whole number of at least 1, or `null` for no limit. Lowering it removes nobody. The Event
+ * is locked, so a registration under way sees either the old maximum or the new one, never a mix.
+ */
+export async function setMaxTournamentsPerPlayer(
+  db: Db,
+  actingUserId: string,
+  input: SetMaxTournamentsPerPlayerInput,
+): Promise<SetMaxTournamentsPerPlayerResult> {
+  const { eventId, max } = parseInput(setMaxTournamentsPerPlayerInput, input);
+
+  return db.$transaction(async (tx) => {
+    await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
+    await tx.event.update({ where: { id: eventId }, data: { maxTournamentsPerPlayer: max } });
+    return {
+      maxTournamentsPerPlayer: max,
+      playersOverLimit: max === null ? 0 : await countPlayersOverLimit(tx, eventId, max),
+    };
+  });
+}
+
+/** How many Players are entered in more of the Event's Tournaments than `max`. */
+export async function countPlayersOverLimit(tx: Tx, eventId: string, max: number): Promise<number> {
+  const over = await tx.participant.groupBy({
+    by: ["playerId"],
+    where: { tournament: { eventId, deletedAt: null } },
+    having: { playerId: { _count: { gt: max } } },
+  });
+  return over.length;
+}
+
 export interface RegisterForEventResult {
   participants: Participant[];
   /** Whether this registration created the User's Player (their first). */
@@ -195,8 +239,10 @@ export async function registerForEvent(
     for (const { tournamentId } of entries.toSorted((a, b) => (a.tournamentId < b.tournamentId ? -1 : 1))) {
       tournaments.push(await lockTournamentOfPlayer(tx, tournamentId));
     }
-    const [event] = await tx.$queryRaw<{ published: boolean; registrationOpen: boolean }[]>`
-      SELECT published, "registrationOpen" FROM "Event"
+    const [event] = await tx.$queryRaw<
+      { published: boolean; registrationOpen: boolean; maxTournamentsPerPlayer: number | null }[]
+    >`
+      SELECT published, "registrationOpen", "maxTournamentsPerPlayer" FROM "Event"
       WHERE id = ${eventId} AND "deletedAt" IS NULL FOR SHARE`;
     if (!event?.published) throw new NotFoundError("Event", eventId);
     for (const t of tournaments) {
@@ -231,6 +277,16 @@ export async function registerForEvent(
         "PLAYER_ALREADY_PARTICIPANT",
         `You have already entered ${already.tournament.name}`,
       );
+    }
+
+    // The maximum Tournaments per Player (registration spec §3.3). The Player's own lock makes two
+    // requests from them take turns, so the second counts the first's entries (each statement sees what
+    // the first committed). The Event's share lock above keeps an Admin from changing the maximum meanwhile.
+    const max = event.maxTournamentsPerPlayer;
+    if (max !== null) {
+      await lockPlayerInEvent(tx, eventId, player.id);
+      const held = await countEntriesInEvent(tx, eventId, player.id);
+      if (held + entries.length > max) throw tournamentLimitReached(max, held, entries.length);
     }
 
     const participants: Participant[] = [];
@@ -357,6 +413,20 @@ export async function requireOwnEntry(
     throw new NotFoundError("Participant", participantId);
   }
   return { playerId: participant.playerId };
+}
+
+/**
+ * The refusal the Register section shows beside a row ("limit reached"): the reason reads on its own,
+ * and a Player who is over the maximum is told so.
+ */
+function tournamentLimitReached(max: number, held: number, adding: number): RuleViolationError {
+  const tournaments = (n: number) => `${n} Tournament${n === 1 ? "" : "s"}`;
+  return new RuleViolationError(
+    "TOURNAMENT_LIMIT_REACHED",
+    held >= max
+      ? `You've reached the limit of ${tournaments(max)} in this Event. Drop one to enter another`
+      : `You can enter ${tournaments(max - held)} more in this Event, not ${adding}: the limit is ${tournaments(max)}`,
+  );
 }
 
 function notStandalone(): RuleViolationError {
