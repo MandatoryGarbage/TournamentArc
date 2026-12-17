@@ -13,6 +13,7 @@ import {
   type TournamentListItem,
 } from "@tournamentarc/shared";
 import { myEntriesInput, type MyEntriesInput } from "@tournamentarc/shared";
+import { countEntriesInEvent, limitReachedMessage } from "./event-registrations";
 import { effectiveRoleOfRow, effectiveRoleSelect } from "./effective-role";
 import { parseInput, type Db } from "./operation";
 import { scheduleOf } from "./schedule";
@@ -353,7 +354,7 @@ export async function myEntries(db: Db, userId: string, input: EntriesScope): Pr
       (await db.tournament.findFirst({ where: { id: only, deletedAt: null }, select: { eventId: true } }))
         ?.eventId ?? null;
   }
-  const [user, player, tournaments] = await Promise.all([
+  const [user, player, tournaments, event] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { name: true } }),
     db.player.findUnique({ where: { userId }, select: { id: true, name: true } }),
     db.tournament.findMany({
@@ -381,7 +382,20 @@ export async function myEntries(db: Db, userId: string, input: EntriesScope): Pr
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
+    eventId === null
+      ? null
+      : db.event.findFirst({
+          where: { id: eventId, deletedAt: null },
+          select: { maxTournamentsPerPlayer: true },
+        }),
   ]);
+  // The same count the server enforces the maximum with, so the rows and the refusal agree.
+  const max = event?.maxTournamentsPerPlayer ?? null;
+  const limit =
+    max !== null && eventId !== null
+      ? { max, used: player ? await countEntriesInEvent(db, eventId, player.id) : 0 }
+      : null;
+  const atLimit = limit !== null && limit.used >= limit.max;
   const playerName = player?.name ?? user?.name ?? "";
 
   const rows: EntryRowData[] = tournaments
@@ -396,8 +410,7 @@ export async function myEntries(db: Db, userId: string, input: EntriesScope): Pr
         status: t.status,
         registrationOpen: takesRegistrations(t, t.event),
         checkInOpen: t.checkInEnabled && t.checkInOpen,
-        // The limit on Tournaments per Player fills this in.
-        unavailableReason: null,
+        unavailableReason: atLimit && !entry ? limitReachedMessage(limit.max) : null,
         entry: entry
           ? {
               participantId: entry.id,
@@ -419,5 +432,5 @@ export async function myEntries(db: Db, userId: string, input: EntriesScope): Pr
     });
     if (latest) defaultEntryName = latest.entryName;
   }
-  return { playerName, defaultEntryName, rows };
+  return { playerName, defaultEntryName, limit, rows };
 }

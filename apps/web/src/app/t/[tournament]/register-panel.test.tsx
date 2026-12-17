@@ -38,6 +38,7 @@ function viewer(overrides: Partial<EntryRowData> = {}): MyEntries {
   return {
     playerName: "Alex Kim",
     defaultEntryName: "Alex Kim",
+    limit: null,
     rows: [
       {
         tournamentId: "t1",

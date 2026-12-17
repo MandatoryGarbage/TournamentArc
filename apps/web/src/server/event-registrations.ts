@@ -29,6 +29,11 @@ export async function countEntriesInEvent(tx: Tx, eventId: string, playerId: str
   return tx.participant.count({ where: { playerId, tournament: { eventId, deletedAt: null } } });
 }
 
+/** Why a Player at or over the maximum can't enter another Tournament: the text beside a row and in the refusal. */
+export function limitReachedMessage(max: number): string {
+  return `You've reached the limit of ${max} Tournament${max === 1 ? "" : "s"} in this Event. Drop one to enter another`;
+}
+
 /**
  * The Event's Registration for each of these Players is created if they now have a Participant in one
  * of its Tournaments, and removed if they no longer do.

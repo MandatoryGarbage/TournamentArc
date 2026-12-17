@@ -164,6 +164,12 @@ export interface MyEntries {
    * Event, or the Player's name when they have none there (and always, for a standalone Tournament).
    */
   defaultEntryName: string;
+  /**
+   * The Event's maximum Tournaments per Player and how many the Player holds (every entry in the Event,
+   * started and Completed Tournaments included: registration spec §3.3). `null` when the rows are
+   * outside an Event or the Event sets no maximum. `used` may exceed `max` if the maximum was lowered.
+   */
+  limit: { max: number; used: number } | null;
   rows: EntryRowData[];
 }
 
