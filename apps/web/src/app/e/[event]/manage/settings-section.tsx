@@ -1,9 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { editEventInput } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import { eventManageHref } from "@/lib/manage/event-sections";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
@@ -54,6 +57,7 @@ function SettingsForm({
   action: SaveSettings;
 }) {
   const router = useRouter();
+  const reasonId = useId();
   const [draft, setDraft] = useState<EventDraft>(saved);
   const slugEditable = !event.published;
 
@@ -78,23 +82,34 @@ function SettingsForm({
     }),
   };
   const dirty = Object.keys(changes).length > 0;
-  const complete =
-    draft.name.trim() !== "" &&
-    draft.slug !== "" &&
-    draft.startDate !== "" &&
-    draft.location.trim() !== "" &&
-    (draft.endDate === "" || draft.endDate >= draft.startDate);
+  // The same rule the server enforces: the shared schema, on the changes with the fields that go together.
+  const reason = submitBlocker({
+    required: [
+      { what: "a name", missing: draft.name.trim() === "" },
+      { what: "a slug", missing: draft.slug === "" },
+      { what: "a start date", missing: draft.startDate === "" },
+      { what: "a location", missing: draft.location.trim() === "" },
+    ],
+    schema: editEventInput,
+    input: {
+      eventId: event.eventId,
+      ...changes,
+      startDate: draft.startDate,
+      endDate: draft.endDate === "" ? null : draft.endDate,
+    },
+  });
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault();
-    if (!dirty || !complete || saving) return;
+    if (!dirty || reason || saving) return;
     void run({ eventId: event.eventId, currentSlug: event.slug, ...changes });
   }
 
   return (
     <EventSection id="settings" title="Settings">
-      <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
+      <form onSubmit={submit} noValidate className="grid gap-4 md:grid-cols-2">
+        <RequiredNote className="md:col-span-2" />
         <EventFields
           idPrefix="settings"
           draft={draft}
@@ -110,9 +125,10 @@ function SettingsForm({
         />
 
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-          <Button type="submit" disabled={!dirty || !complete || saving}>
+          <Button type="submit" disabled={!dirty || reason !== null || saving} aria-describedby={reasonId}>
             Save settings
           </Button>
+          <SubmitReason id={reasonId} reason={reason} />
           <SaveStatus state={state} onRetry={retry} savedLabel="Settings saved" />
         </div>
       </form>

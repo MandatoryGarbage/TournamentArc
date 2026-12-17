@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import {
   bracketFormatOf,
+  editTournamentSettingsInput,
   DESCRIPTION_MAX_LENGTH,
   FORMAT_NAMES,
   formatChainName,
@@ -20,6 +21,8 @@ import { ScheduleField, useScheduleZone } from "@/components/schedule/schedule-f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import { manageHref } from "@/lib/manage/sections";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
@@ -73,6 +76,7 @@ export function SettingsSection({ setup, action }: SetupSectionProps & { action:
 
 function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Settings; action: SaveSettings }) {
   const router = useRouter();
+  const reasonId = useId();
   const [draft, setDraft] = useState<Settings>(saved);
   const editable = setup.status === "DRAFT";
   const slugEditable = editable && !setup.published;
@@ -120,12 +124,22 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
   // `schedule` is `undefined` when it didn't change.
   const dirty = Object.values(changes).some((change) => change !== undefined);
   const unconfirmed = needsConfirm && !confirmedRebuild;
-  const zoneMissing = draft.schedule.startsAt !== "" && zone === "";
+  // The same rule the server enforces: the shared schema, on what would be sent.
+  const reason =
+    submitBlocker({
+      required: [
+        { what: "a name", missing: editable && draft.name.trim() === "" },
+        { what: "a slug", missing: slugEditable && draft.slug.trim() === "" },
+        { what: "a time zone", missing: editable && draft.schedule.startsAt !== "" && zone === "" },
+      ],
+      schema: editTournamentSettingsInput,
+      input: { tournamentId: setup.tournamentId, ...changes },
+    }) ?? (unconfirmed ? 'Tick "Replace them" to change the Format' : null);
   const taken = state.status === "failed" && state.error.kind === "SlugTakenError" ? state.error : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!dirty || saving || zoneMissing || unconfirmed) return;
+    if (!dirty || saving || reason) return;
     void run({ tournamentId: setup.tournamentId, ...changes });
   }
 
@@ -139,11 +153,15 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
           : "The settings are locked once the Tournament has started, except the description, Name Rounds from and Round names."
       }
     >
-      <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
+      <form onSubmit={submit} noValidate className="grid gap-4 md:grid-cols-2">
+        {editable && <RequiredNote className="md:col-span-2" />}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="settings-name">Name</Label>
+          <Label htmlFor="settings-name" required={editable}>
+            Name
+          </Label>
           <Input
             id="settings-name"
+            required={editable}
             value={draft.name}
             maxLength={100}
             disabled={!editable}
@@ -153,9 +171,12 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="settings-slug">Slug</Label>
+          <Label htmlFor="settings-slug" required={slugEditable}>
+            Slug
+          </Label>
           <Input
             id="settings-slug"
+            required={slugEditable}
             value={draft.slug}
             maxLength={SLUG_MAX_LENGTH}
             disabled={!slugEditable}
@@ -188,9 +209,12 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="settings-title">Title</Label>
+          <Label htmlFor="settings-title" required={editable}>
+            Title
+          </Label>
           <select
             id="settings-title"
+            required={editable}
             className={selectClass}
             value={draft.titleId}
             disabled={!editable}
@@ -205,9 +229,12 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="settings-format">Format</Label>
+          <Label htmlFor="settings-format" required={editable}>
+            Format
+          </Label>
           <select
             id="settings-format"
+            required={editable}
             className={selectClass}
             value={draft.format ?? "custom"}
             disabled={!editable}
@@ -292,7 +319,7 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         </div>
 
         <div className="flex flex-col gap-1.5 md:col-span-2">
-          <Label htmlFor="settings-description">Description (optional)</Label>
+          <Label htmlFor="settings-description">Description</Label>
           <MarkdownField
             id="settings-description"
             value={draft.description}
@@ -365,9 +392,10 @@ function SettingsForm({ setup, saved, action }: { setup: SetupPage; saved: Setti
         )}
 
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-          <Button type="submit" disabled={!dirty || saving || zoneMissing || unconfirmed}>
+          <Button type="submit" disabled={!dirty || saving || reason !== null} aria-describedby={reasonId}>
             Save settings
           </Button>
+          <SubmitReason id={reasonId} reason={reason} />
           <SaveStatus state={state} onRetry={retry} savedLabel="Settings saved" />
         </div>
       </form>

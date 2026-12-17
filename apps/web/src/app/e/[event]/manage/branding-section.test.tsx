@@ -74,6 +74,7 @@ describe("EventBrandingSection", () => {
     await user.type(screen.getByLabelText("Main color"), "purple");
 
     expect(screen.getByText(/Use a color like #1d4ed8/)).toBeVisible();
+    expect(screen.getByText("Fix the colors above to continue")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save branding" })).toBeDisabled();
   });
 

@@ -49,7 +49,7 @@ export function ScheduleField({
 
   return (
     <fieldset className="flex flex-col gap-1.5" disabled={disabled}>
-      <legend className="mb-1.5 text-sm font-medium">Start date and time (optional)</legend>
+      <legend className="mb-1.5 text-sm font-medium">Start date and time</legend>
       {noZone ? (
         <p className="text-sm text-muted-foreground">
           Set the Event&apos;s time zone in its{" "}
@@ -86,9 +86,12 @@ export function ScheduleField({
             </p>
           ) : (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${idPrefix}-time-zone`}>Time zone</Label>
+              <Label htmlFor={`${idPrefix}-time-zone`} required={draft.startsAt !== ""}>
+                Time zone
+              </Label>
               <TimeZoneSelect
                 id={`${idPrefix}-time-zone`}
+                required={draft.startsAt !== ""}
                 value={zone}
                 onChange={(timeZone) => onChange({ ...draft, timeZone })}
               />

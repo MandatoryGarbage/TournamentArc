@@ -1,6 +1,6 @@
 "use client";
 
-import type { EnteredItem } from "@tournamentarc/shared";
+import { editEntryNameInput, type EnteredItem } from "@tournamentarc/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { eventHref } from "@/lib/manage/event-sections";
@@ -185,6 +187,7 @@ function EditEntryName({
   const router = useRouter();
   const [entryName, setEntryName] = useState(entry.entryName);
   const inputId = useId();
+  const reasonId = useId();
   const { state, run, retry, saving } = useOperation(edit, {
     onSaved: () => {
       onDone();
@@ -192,18 +195,28 @@ function EditEntryName({
     },
   });
   const unchanged = entryName.trim() === entry.entryName;
+  // The same rule the server enforces: the shared schema.
+  const reason = submitBlocker({
+    required: [{ what: "an Entry Name", missing: entryName.trim() === "" }],
+    schema: editEntryNameInput,
+    input: { tournamentId: entry.tournamentId, participantId: entry.participantId, entryName },
+  });
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving || unchanged || !entryName.trim()) return;
+    if (saving || unchanged || reason) return;
     void run({ tournamentId: entry.tournamentId, participantId: entry.participantId, entryName });
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2 sm:max-w-sm">
-      <Label htmlFor={inputId}>Entry Name for {entry.name}</Label>
+    <form onSubmit={submit} noValidate className="flex flex-col gap-2 sm:max-w-sm">
+      <RequiredNote />
+      <Label htmlFor={inputId} required>
+        Entry Name for {entry.name}
+      </Label>
       <Input
         id={inputId}
+        required
         value={entryName}
         maxLength={100}
         autoComplete="off"
@@ -211,7 +224,12 @@ function EditEntryName({
         onChange={(e) => setEntryName(e.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={saving || unchanged || !entryName.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={saving || unchanged || reason !== null}
+          aria-describedby={reasonId}
+        >
           Save
         </Button>
         <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onDone}>
@@ -219,6 +237,7 @@ function EditEntryName({
         </Button>
         <SaveStatus state={state} onRetry={retry} />
       </div>
+      <SubmitReason id={reasonId} reason={reason} />
     </form>
   );
 }

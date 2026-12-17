@@ -1,14 +1,17 @@
 "use client";
 
-import type { MyEventRegistration } from "@tournamentarc/shared";
+import { registerForEventInput, type MyEventRegistration } from "@tournamentarc/shared";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { SaveStatus } from "@/components/save-status";
 import { SignInAgreement } from "@/components/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import { signInHref } from "@/lib/auth/return-path";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
@@ -127,7 +130,24 @@ function RegisterForm({
   const entered = new Map(viewer.entries.map((e) => [e.tournamentId, e]));
   const nameFor = (id: string) => names[id] ?? viewer.playerName;
   const picks = tournaments.filter((t) => ticked.has(t.tournamentId));
-  const ready = picks.length > 0 && picks.every((t) => nameFor(t.tournamentId).trim());
+  const reasonId = useId();
+  // The same rule the server enforces: the shared schema.
+  const reason =
+    picks.length === 0
+      ? "Tick a Tournament to continue"
+      : submitBlocker({
+          required: [
+            {
+              what: "an Entry Name for each ticked Tournament",
+              missing: picks.some((t) => nameFor(t.tournamentId).trim() === ""),
+            },
+          ],
+          schema: registerForEventInput,
+          input: {
+            eventId,
+            entries: picks.map((t) => ({ tournamentId: t.tournamentId, entryName: nameFor(t.tournamentId) })),
+          },
+        });
 
   function toggle(id: string) {
     setTicked((current) => {
@@ -139,7 +159,7 @@ function RegisterForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving || !ready) return;
+    if (saving || reason) return;
     void run({
       eventId,
       entries: picks.map((t) => ({ tournamentId: t.tournamentId, entryName: nameFor(t.tournamentId) })),
@@ -149,7 +169,8 @@ function RegisterForm({
   const open = tournaments.filter((t) => !entered.has(t.tournamentId));
 
   return (
-    <form onSubmit={submit} className="flex max-w-xl flex-col gap-3">
+    <form onSubmit={submit} noValidate className="flex max-w-xl flex-col gap-3">
+      {picks.length > 0 && <RequiredNote />}
       <p className="text-sm text-muted-foreground">
         Tick the Tournaments you want to enter. Each Entry Name is the name you appear under there, and you
         can change it until the Tournament starts.
@@ -182,14 +203,16 @@ function RegisterForm({
                   </label>
                   {isTicked && (
                     <div className="flex flex-col gap-1 pl-6">
-                      <label
+                      <Label
                         htmlFor={`entry-name-${t.tournamentId}`}
-                        className="text-sm text-muted-foreground"
+                        required
+                        className="font-normal text-muted-foreground"
                       >
                         Entry Name for {t.name}
-                      </label>
+                      </Label>
                       <Input
                         id={`entry-name-${t.tournamentId}`}
+                        required
                         value={nameFor(t.tournamentId)}
                         maxLength={100}
                         autoComplete="off"
@@ -208,7 +231,7 @@ function RegisterForm({
       </ul>
       <div className="flex flex-wrap items-center gap-2">
         {open.length > 0 && (
-          <Button type="submit" size="sm" disabled={saving || !ready}>
+          <Button type="submit" size="sm" disabled={saving || reason !== null} aria-describedby={reasonId}>
             {picks.length > 1 ? `Register for ${picks.length} Tournaments` : "Register"}
           </Button>
         )}
@@ -219,6 +242,7 @@ function RegisterForm({
         )}
         <SaveStatus state={state} onRetry={retry} savedLabel="Registered" />
       </div>
+      {open.length > 0 && <SubmitReason id={reasonId} reason={reason} />}
     </form>
   );
 }

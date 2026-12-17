@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { PlayerSearchResult } from "@tournamentarc/shared";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { editParticipantInput, type PlayerSearchResult } from "@tournamentarc/shared";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import type { SetupPage } from "@/server/setup-page";
@@ -187,10 +189,14 @@ function AddParticipant({ setup, actions }: { setup: SetupPage; actions: Partici
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="participant-player">Player</Label>
+        <RequiredNote />
+        <Label htmlFor="participant-player" required>
+          Player
+        </Label>
         <Input
           ref={inputRef}
           id="participant-player"
+          required
           role="combobox"
           aria-expanded={open}
           aria-controls="participant-player-options"
@@ -258,7 +264,14 @@ function ParticipantRow({
     tournamentId: setup.tournamentId,
     participantId: participant.participantId,
   };
-  const dirty = entryName.trim() !== participant.entryName && entryName.trim() !== "";
+  const reasonId = useId();
+  // The same rule the server enforces: the shared schema.
+  const reason = submitBlocker({
+    required: [{ what: "an Entry Name", missing: entryName.trim() === "" }],
+    schema: editParticipantInput,
+    input: { ...base, entryName },
+  });
+  const dirty = entryName.trim() !== participant.entryName && reason === null;
 
   if (!editable) {
     return (
@@ -275,6 +288,7 @@ function ParticipantRow({
     >
       <form
         className="flex flex-wrap items-center gap-2"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           if (dirty && !edit.saving) void edit.run({ ...base, entryName });
@@ -286,9 +300,16 @@ function ParticipantRow({
           value={entryName}
           maxLength={100}
           autoComplete="off"
+          required
           onChange={(e) => setEntryName(e.target.value)}
         />
-        <Button type="submit" variant="outline" size="sm" disabled={!dirty || edit.saving}>
+        <Button
+          type="submit"
+          variant="outline"
+          size="sm"
+          disabled={!dirty || edit.saving}
+          aria-describedby={reasonId}
+        >
           Save
         </Button>
         {confirming ? (
@@ -318,6 +339,7 @@ function ParticipantRow({
           </Button>
         )}
       </form>
+      <SubmitReason id={reasonId} reason={reason} />
       <SaveStatus state={edit.state} onRetry={edit.retry} savedLabel="Entry Name saved" />
       <SaveStatus state={remove.state} onRetry={remove.retry} savedLabel="Removed" />
     </li>

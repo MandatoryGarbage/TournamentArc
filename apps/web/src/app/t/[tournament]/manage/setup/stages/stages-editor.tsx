@@ -2,6 +2,7 @@
 
 import { validCuts, type StageProblem } from "@tournamentarc/bracket-engine";
 import {
+  defineStagesInput,
   formatChainName,
   formatChainOf,
   roundNamingThreshold,
@@ -10,11 +11,13 @@ import {
   type TieBreakerChoice,
 } from "@tournamentarc/shared";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import { SaveStatus } from "@/components/save-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredNote, SubmitReason } from "@/components/ui/required";
+import { submitBlocker } from "@/lib/forms/submit-blocker";
 import type { ActionResult } from "@/lib/operations/result";
 import { useOperation } from "@/lib/operations/use-operation";
 import { cn } from "@/lib/utils";
@@ -78,6 +81,18 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
   const dirty = input === null || JSON.stringify(input) !== savedJson;
   const bad = useMemo(() => notWhole(draft), [draft]);
   const emptyName = draft.some((s) => s.name.trim() === "");
+  const reasonId = useId();
+  // The same rule the server enforces: the shared schema, once every field holds a whole number.
+  const reason = !editable
+    ? null
+    : emptyName
+      ? "Give every Stage a name to continue"
+      : input === null
+        ? "Fill in every marked field with a whole number to continue"
+        : submitBlocker({
+            schema: defineStagesInput,
+            input: { tournamentId: setup.tournamentId, stages: input },
+          });
 
   const live = useMemo(() => liveCheck(participants, draft), [participants, draft]);
   const rejected = useMemo(() => {
@@ -101,7 +116,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!editable || saving || !input || emptyName) return;
+    if (!editable || saving || !input || reason) return;
     void run({ tournamentId: setup.tournamentId, slug: setup.slug, stages: input });
   }
 
@@ -109,6 +124,7 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      {editable && <RequiredNote />}
       {!editable && (
         <p className="text-sm text-muted-foreground">
           The Stages are locked once the Tournament has started.
@@ -178,13 +194,13 @@ function Editor({ setup, action }: { setup: SetupPage; action: SaveStages }) {
 
       {editable && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={!dirty || saving || !input || emptyName}>
+          <Button type="submit" disabled={!dirty || saving || reason !== null} aria-describedby={reasonId}>
             Save Stages
           </Button>
+          <SubmitReason id={reasonId} reason={reason} />
           <SaveStatus state={state} onRetry={retry} savedLabel="Stages saved" />
         </div>
       )}
-      {emptyName && editable && <p className="text-sm text-destructive">Every Stage needs a name.</p>}
     </form>
   );
 }
@@ -266,9 +282,12 @@ function StageCard({
       {note && <p className="mb-3 text-sm text-muted-foreground">{note}</p>}
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-48 flex-1 flex-col gap-1.5">
-          <Label htmlFor={`${id}-name`}>Stage {number} name</Label>
+          <Label htmlFor={`${id}-name`} required={editable}>
+            Stage {number} name
+          </Label>
           <Input
             id={`${id}-name`}
+            required
             value={stage.name}
             maxLength={100}
             disabled={!editable}
@@ -364,9 +383,12 @@ function RoundRobinFields({
     <>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-pools`}>Pools</Label>
+          <Label htmlFor={`${id}-pools`} required={editable}>
+            Pools
+          </Label>
           <Input
             id={`${id}-pools`}
+            required={editable}
             type="number"
             inputMode="numeric"
             min={1}
@@ -380,9 +402,12 @@ function RoundRobinFields({
 
         {!last && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-qualifiers`}>Qualifiers per Pool</Label>
+            <Label htmlFor={`${id}-qualifiers`} required={editable}>
+              Qualifiers per Pool
+            </Label>
             <Input
               id={`${id}-qualifiers`}
+              required={editable}
               type="number"
               inputMode="numeric"
               min={1}
@@ -398,9 +423,12 @@ function RoundRobinFields({
         )}
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-first-to`}>First To</Label>
+          <Label htmlFor={`${id}-first-to`} required={editable}>
+            First To
+          </Label>
           <Input
             id={`${id}-first-to`}
+            required={editable}
             type="number"
             inputMode="numeric"
             min={1}
@@ -558,7 +586,9 @@ function EliminationFields({
     <>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-cut`}>Cut</Label>
+          <Label htmlFor={`${id}-cut`} required={editable}>
+            Cut
+          </Label>
           {last ? (
             <p id={`${id}-cut`} className="flex h-9 items-center text-sm text-muted-foreground">
               Plays to the end of the Bracket
@@ -566,6 +596,7 @@ function EliminationFields({
           ) : (
             <select
               id={`${id}-cut`}
+              required={editable}
               className={selectClass}
               value={stage.cut}
               disabled={!editable}
@@ -590,9 +621,12 @@ function EliminationFields({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-pools`}>Pools</Label>
+          <Label htmlFor={`${id}-pools`} required={editable}>
+            Pools
+          </Label>
           <Input
             id={`${id}-pools`}
+            required={editable}
             type="number"
             inputMode="numeric"
             value={stage.pools}
@@ -605,9 +639,12 @@ function EliminationFields({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-first-to`}>Default First To</Label>
+          <Label htmlFor={`${id}-first-to`} required={editable}>
+            Default First To
+          </Label>
           <Input
             id={`${id}-first-to`}
+            required={editable}
             type="number"
             inputMode="numeric"
             min={1}
@@ -646,6 +683,7 @@ function EliminationFields({
                     min={1}
                     className="w-20"
                     aria-label={`Override Top, ${stageName}`}
+                    required
                     value={o.top}
                     disabled={!editable}
                     aria-invalid={bad.has(`${stage.key}:override:${o.key}:top`) ? true : undefined}
@@ -659,6 +697,7 @@ function EliminationFields({
                     min={1}
                     className="w-20"
                     aria-label={`Override First To, ${stageName}`}
+                    required
                     value={o.firstTo}
                     disabled={!editable}
                     aria-invalid={bad.has(`${stage.key}:override:${o.key}:firstTo`) ? true : undefined}
