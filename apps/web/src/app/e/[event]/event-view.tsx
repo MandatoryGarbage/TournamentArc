@@ -92,6 +92,7 @@ export function EventView({ page }: { page: EventPage }) {
         published={page.published}
         registrationOpen={page.registrationOpen}
         tournaments={page.tournaments}
+        unpublishedCount={page.unpublishedTournamentCount}
         viewerRole={page.viewerRole}
       />
 

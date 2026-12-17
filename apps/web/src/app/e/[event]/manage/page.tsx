@@ -51,6 +51,7 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
           published={event.published}
           registrationOpen={event.registrationOpen}
           tournaments={event.tournaments}
+          unpublishedCount={event.unpublishedTournamentCount}
           viewerRole={area.role}
           headingLevel="p"
         />
@@ -78,10 +79,11 @@ export default async function EventManagePage({ params }: PageProps<"/e/[event]/
         published={event.published}
         registrationOpen={event.registrationOpen}
         tournaments={event.tournaments}
+        unpublishedCount={event.unpublishedTournamentCount}
         viewerRole={area.role}
         headingLevel="p"
       />
-      <Card id="publishing" className="scroll-mt-4" aria-label="Publishing">
+      <Card id="publishing" className="scroll-mt-20" aria-label="Publishing">
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
           <EventPublishControl
             eventId={event.eventId}

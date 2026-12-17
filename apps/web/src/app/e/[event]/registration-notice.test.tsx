@@ -9,6 +9,7 @@ const base: RegistrationNoticeInput = {
   published: true,
   registrationOpen: false,
   tournaments: [takes],
+  unpublishedCount: 0,
   viewerRole: "EVENT_ADMIN",
 };
 
@@ -71,7 +72,17 @@ describe("RegistrationNotice", () => {
     expect(
       screen.getByText("Registration is open, but no Tournament is taking registrations."),
     ).toBeVisible();
-    expect(screen.getByText(/started or has its check-in open/)).toBeVisible();
+    expect(screen.getByText("1 has started; 1 has check-in open.")).toBeVisible();
+  });
+
+  it("accounts for Unpublished Tournaments, which never take registrations", () => {
+    renderNotice({
+      registrationOpen: true,
+      tournaments: [{ status: "STARTED", takesRegistrations: false }],
+      unpublishedCount: 1,
+    });
+
+    expect(screen.getByText("1 has started; 1 isn't Published yet.")).toBeVisible();
   });
 
   it("says so when every Tournament has started, or there are none", () => {
@@ -79,11 +90,11 @@ describe("RegistrationNotice", () => {
       registrationOpen: true,
       tournaments: [{ status: "STARTED", takesRegistrations: false }],
     });
-    expect(screen.getByText("Every Tournament has started.")).toBeVisible();
+    expect(screen.getByText("1 has started.")).toBeVisible();
     started.unmount();
 
     renderNotice({ registrationOpen: true, tournaments: [] });
-    expect(screen.getByText("The Event has no Published Tournaments yet.")).toBeVisible();
+    expect(screen.getByText("The Event has no Tournaments yet.")).toBeVisible();
   });
 
   it("shows Players and signed-out visitors nothing, in any state", () => {

@@ -25,6 +25,7 @@ const page: EventPage = {
   status: "UPCOMING",
   viewerRole: null,
   tournaments: [],
+  unpublishedTournamentCount: 0,
   players: [],
 };
 

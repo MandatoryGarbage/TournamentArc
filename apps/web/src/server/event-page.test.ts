@@ -69,6 +69,7 @@ describe("eventPage", () => {
       status: "UPCOMING",
       viewerRole: null,
       tournaments: [],
+      unpublishedTournamentCount: 0,
       players: [],
     });
   });

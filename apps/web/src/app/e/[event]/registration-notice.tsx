@@ -9,6 +9,8 @@ export interface RegistrationNoticeInput {
   registrationOpen: boolean;
   /** The Event's Published Tournaments, as far as taking registrations goes. */
   tournaments: { status: "DRAFT" | "STARTED" | "COMPLETED"; takesRegistrations: boolean }[];
+  /** How many of the Event's Tournaments aren't Published (they never take registrations). */
+  unpublishedCount: number;
   /** The viewer's Event role, or `null` for everyone who isn't Event staff. */
   viewerRole: EventStaffRole | null;
 }
@@ -26,7 +28,7 @@ interface RegistrationNoticeContent {
  * public Event page and the Event dashboard say the same thing.
  */
 export function registrationNoticeContent(input: RegistrationNoticeInput): RegistrationNoticeContent | null {
-  const { slug, published, registrationOpen, tournaments, viewerRole } = input;
+  const { slug, published, registrationOpen, tournaments, unpublishedCount, viewerRole } = input;
   if (viewerRole === null) return null;
   const admin = viewerRole === "EVENT_ADMIN";
   const manage = eventManageHref(slug);
@@ -48,14 +50,20 @@ export function registrationNoticeContent(input: RegistrationNoticeInput): Regis
     };
   }
   if (tournaments.some((t) => t.takesRegistrations)) return null;
+  const started = tournaments.filter((t) => t.status !== "DRAFT").length;
+  const checkIn = tournaments.length - started;
+  const reasons = [
+    started > 0 && `${started} ${started === 1 ? "has" : "have"} started`,
+    checkIn > 0 && `${checkIn} ${checkIn === 1 ? "has" : "have"} check-in open`,
+    unpublishedCount > 0 &&
+      `${unpublishedCount} ${unpublishedCount === 1 ? "isn't" : "aren't"} Published yet`,
+  ].filter((r): r is string => r !== false);
   return {
     heading: "Registration is open, but no Tournament is taking registrations.",
     detail:
-      tournaments.length === 0
-        ? "The Event has no Published Tournaments yet."
-        : tournaments.every((t) => t.status !== "DRAFT")
-          ? "Every Tournament has started."
-          : "Each Tournament has started or has its check-in open, which closes its registration.",
+      reasons.length === 0
+        ? "The Event has no Tournaments yet."
+        : `${reasons.join("; ")}.`.replace(/^./, (c) => c.toUpperCase()),
     link: null,
   };
 }
