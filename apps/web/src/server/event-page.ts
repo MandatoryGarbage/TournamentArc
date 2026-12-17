@@ -227,15 +227,23 @@ export async function eventPageForVisitor(
   }
 }
 
-/** The User's role in the Event, or `null` if they aren't its Admin or Organizer (or it doesn't exist). */
-export async function eventViewerRole(
+/**
+ * What only Event staff see of an Event, for a page read without the session: the User's role in it
+ * (`null` if they aren't its Admin or Organizer, or it doesn't exist), and how many of its Tournaments aren't
+ * Published, which is `0` for everyone else.
+ */
+export async function eventStaffView(
   db: Db,
   eventId: string,
   userId: string,
-): Promise<EventStaffRole | null> {
+): Promise<{ role: EventStaffRole | null; unpublishedTournamentCount: number }> {
   const event = await db.event.findFirst({
     where: { id: eventId, deletedAt: null },
-    select: { roles: { where: { userId }, select: { role: true } } },
+    select: {
+      roles: { where: { userId }, select: { role: true } },
+      tournaments: { where: { deletedAt: null, published: false }, select: { id: true } },
+    },
   });
-  return event?.roles[0]?.role ?? null;
+  const role = event?.roles[0]?.role ?? null;
+  return { role, unpublishedTournamentCount: role === null ? 0 : (event?.tournaments.length ?? 0) };
 }

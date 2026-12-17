@@ -2,7 +2,7 @@ import { eventStatus } from "@tournamentarc/shared";
 import { describe, expect, it, vi } from "vitest";
 import { NotFoundError } from "./errors";
 import { eventVisibleTo } from "./event-visibility";
-import { eventPage, eventPageForVisitor } from "./event-page";
+import { eventPage, eventPageForVisitor, eventStaffView } from "./event-page";
 import { createEvent, deleteEvent, publishEvent } from "./events";
 import { findEventBySlug } from "./event-slugs";
 import { rejectionOf } from "./testing/assertions";
@@ -200,6 +200,28 @@ describe("eventPage", () => {
     expect((await eventPage(db, null, { slug: event.slug })).viewerRole).toBeNull();
     expect((await eventPage(db, outsider.id, { slug: event.slug })).viewerRole).toBeNull();
     expect((await eventPage(db, admin.id, { slug: event.slug })).viewerRole).toBe("EVENT_ADMIN");
+  });
+});
+
+describe("unpublished Tournament count", () => {
+  it("counts the Event's Unpublished Tournaments for its staff only, on both reads", async () => {
+    const { event, admin, outsider } = await setUpEvent();
+    await publishEvent(db, admin.id, { eventId: event.id });
+    await addTournament(event.id, { published: true });
+    await addTournament(event.id);
+
+    // The page read for a Published Event runs signed out, so its count is 0: the staff view supplies it.
+    expect((await eventPage(db, null, { slug: event.slug })).unpublishedTournamentCount).toBe(0);
+    expect((await eventPage(db, outsider.id, { slug: event.slug })).unpublishedTournamentCount).toBe(0);
+    expect((await eventPage(db, admin.id, { slug: event.slug })).unpublishedTournamentCount).toBe(1);
+    expect(await eventStaffView(db, event.id, admin.id)).toEqual({
+      role: "EVENT_ADMIN",
+      unpublishedTournamentCount: 1,
+    });
+    expect(await eventStaffView(db, event.id, outsider.id)).toEqual({
+      role: null,
+      unpublishedTournamentCount: 0,
+    });
   });
 });
 
