@@ -131,7 +131,12 @@ function MaxTournaments({
     <form onSubmit={submit} noValidate className="mt-5 flex flex-col gap-3 border-t pt-4">
       <MaxTournamentsField id="registration-max-tournaments" value={typed} onChange={setTyped} />
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" size="sm" aria-describedby={reasonId} disabled={!dirty || saving || reason !== null}>
+        <Button
+          type="submit"
+          size="sm"
+          aria-describedby={reasonId}
+          disabled={!dirty || saving || reason !== null}
+        >
           Save limit
         </Button>
         <SubmitReason id={reasonId} reason={reason} />
