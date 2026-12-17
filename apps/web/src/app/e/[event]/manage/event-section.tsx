@@ -18,7 +18,7 @@ export function EventSection({
   children: ReactNode;
 }) {
   return (
-    <Card id={id} className="scroll-mt-4" aria-labelledby={`${id}-title`} role="region">
+    <Card id={id} className="scroll-mt-20" aria-labelledby={`${id}-title`} role="region">
       <CardHeader>
         <CardTitle id={`${id}-title`} className="text-lg">
           {title}

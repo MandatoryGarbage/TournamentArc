@@ -13,6 +13,7 @@ import { eventManageHref } from "@/lib/manage/event-sections";
 import { tournamentHref } from "@/lib/tournament-paths";
 import type { EventPage, EventPageTournament } from "@/server/event-page";
 import { PlayersList } from "./players-list";
+import { RegistrationNotice } from "./registration-notice";
 import { EventRegisterSection } from "./register-section";
 
 const tournamentStatusNames = { DRAFT: "Draft", STARTED: "Started", COMPLETED: "Completed" } as const;
@@ -85,6 +86,15 @@ export function EventView({ page }: { page: EventPage }) {
           <PlayersList players={page.players} />
         )}
       </section>
+
+      <RegistrationNotice
+        slug={page.slug}
+        published={page.published}
+        registrationOpen={page.registrationOpen}
+        tournaments={page.tournaments}
+        unpublishedCount={page.unpublishedTournamentCount}
+        viewerRole={page.viewerRole}
+      />
 
       {/* Shown to a Player who has entries after registration closes too: an entered row never disappears. */}
       {page.tournaments.length > 0 && (

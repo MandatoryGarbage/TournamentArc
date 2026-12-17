@@ -6,7 +6,7 @@ import { buildEventMetadata } from "@/lib/metadata/event-og";
 import { getCurrentUser } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { NotFoundError } from "@/server/errors";
-import { eventPage, eventPageForVisitor, eventViewerRole, type EventPage } from "@/server/event-page";
+import { eventPage, eventPageForVisitor, eventStaffView, type EventPage } from "@/server/event-page";
 import { takeDownEventAction } from "@/app/take-down-actions";
 import { TakeDown } from "@/components/take-down";
 import { isSiteAdmin } from "@/server/titles";
@@ -38,12 +38,21 @@ export default async function EventPageRoute({ params }: PageProps<"/e/[event]">
   }
   const user = await getCurrentUser();
   // A Published page is read without the session, so its `viewerRole` is empty: ask for the link.
-  const viewerRole = user === null ? null : await eventViewerRole(getDb(), page.eventId, user.id);
+  const staff =
+    user === null
+      ? { role: null, unpublishedTournamentCount: 0 }
+      : await eventStaffView(getDb(), page.eventId, user.id);
   const canTakeDown = user !== null && (await isSiteAdmin(getDb(), user.id));
   return (
     <EventBranding branding={page}>
       <LiveEvent tournamentIds={page.tournaments.map((t) => t.tournamentId)}>
-        <EventView page={{ ...page, viewerRole }} />
+        <EventView
+          page={{
+            ...page,
+            viewerRole: staff.role,
+            unpublishedTournamentCount: staff.unpublishedTournamentCount,
+          }}
+        />
         {canTakeDown && (
           <TakeDown
             kind="Event"

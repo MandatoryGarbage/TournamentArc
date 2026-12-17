@@ -31,6 +31,7 @@ const event: EventPage = {
   status: "UPCOMING",
   viewerRole: "EVENT_ADMIN",
   tournaments: [],
+  unpublishedTournamentCount: 0,
   players: [],
 };
 

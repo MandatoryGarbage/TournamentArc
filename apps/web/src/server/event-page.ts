@@ -91,6 +91,11 @@ export interface EventPage {
   status: EventStatus;
   /** The viewer's Event role, or `null` (signed out, not Event staff, or only staff of a Tournament in it). */
   viewerRole: EventStaffRole | null;
+  /**
+   * How many of the Event's Tournaments aren't Published, so Event staff can be told why they take no registrations
+   * (registration spec §3.2). `0` for everyone who isn't Event staff: it isn't theirs to see.
+   */
+  unpublishedTournamentCount: number;
   /** The Published Tournaments in the Event, oldest first. On an Unpublished Event, someone who is staff of only some of its Tournaments gets just those. */
   tournaments: EventPageTournament[];
   /** One per Registration, by name, with the Tournaments shown above that they entered (spec §6.2 item 3). */
@@ -193,6 +198,8 @@ export async function eventPage(db: Db, viewerId: string | null, input: EventPag
               .map((p) => ({ participantId: p.id, entryName: p.entryName, number: p.placement!.number }))
           : [],
     })),
+    unpublishedTournamentCount:
+      (event.roles?.length ?? 0) > 0 ? event.tournaments.filter((t) => !t.published).length : 0,
     players,
   };
 }
@@ -220,15 +227,23 @@ export async function eventPageForVisitor(
   }
 }
 
-/** The User's role in the Event, or `null` if they aren't its Admin or Organizer (or it doesn't exist). */
-export async function eventViewerRole(
+/**
+ * What only Event staff see of an Event, for a page read without the session: the User's role in it
+ * (`null` if they aren't its Admin or Organizer, or it doesn't exist), and how many of its Tournaments aren't
+ * Published, which is `0` for everyone else.
+ */
+export async function eventStaffView(
   db: Db,
   eventId: string,
   userId: string,
-): Promise<EventStaffRole | null> {
+): Promise<{ role: EventStaffRole | null; unpublishedTournamentCount: number }> {
   const event = await db.event.findFirst({
     where: { id: eventId, deletedAt: null },
-    select: { roles: { where: { userId }, select: { role: true } } },
+    select: {
+      roles: { where: { userId }, select: { role: true } },
+      tournaments: { where: { deletedAt: null, published: false }, select: { id: true } },
+    },
   });
-  return event?.roles[0]?.role ?? null;
+  const role = event?.roles[0]?.role ?? null;
+  return { role, unpublishedTournamentCount: role === null ? 0 : (event?.tournaments.length ?? 0) };
 }

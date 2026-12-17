@@ -25,6 +25,7 @@ const page: EventPage = {
   status: "UPCOMING",
   viewerRole: null,
   tournaments: [],
+  unpublishedTournamentCount: 0,
   players: [],
 };
 
@@ -259,5 +260,17 @@ describe("EventView branding images", () => {
     const { container } = renderWithTheme(<EventView page={page} />);
 
     expect(container.querySelector("img")).toBeNull();
+  });
+});
+
+describe("EventView registration notice", () => {
+  it("shows Event staff a notice where the Register section would be, and no one else", () => {
+    const { unmount } = renderWithTheme(<EventView page={{ ...page, viewerRole: "EVENT_ADMIN" }} />);
+    expect(screen.getByText("Registration is closed. Players can't register yet.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open registration in Event management" })).toBeVisible();
+    unmount();
+
+    renderWithTheme(<EventView page={page} />);
+    expect(screen.queryByText(/Registration is closed/)).toBeNull();
   });
 });
