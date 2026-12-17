@@ -7,6 +7,7 @@ import {
   setEventRegistrationOpenInput,
   setMaxTournamentsPerPlayerInput,
   setRegistrationOpenInput,
+  setAllEntryNamesInput,
   type DropEntryInput,
   type EditEntryNameInput,
   type RegisterForEventInput,
@@ -14,6 +15,7 @@ import {
   type SetEventRegistrationOpenInput,
   type SetMaxTournamentsPerPlayerInput,
   type SetRegistrationOpenInput,
+  type SetAllEntryNamesInput,
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { lockEvent } from "./event-operation";
@@ -43,10 +45,11 @@ export async function setRegistrationOpen(
   db: Db,
   actingUserId: string,
   input: SetRegistrationOpenInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<{ registrationOpen: boolean }> {
   const { tournamentId, open } = parseInput(setRegistrationOpenInput, input);
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const locked = await lockTournament(tx, tournamentId, actingUserId, "ADMIN");
     const current = await tx.tournament.findUniqueOrThrow({
       where: { id: tournamentId },
@@ -76,10 +79,13 @@ export async function setRegistrationOpen(
         );
       }
     }
-    if (current.registrationOpen === open) return { registrationOpen: open };
+    if (current.registrationOpen === open) return { registrationOpen: open, changed: false };
     await tx.tournament.update({ where: { id: tournamentId }, data: { registrationOpen: open } });
-    return { registrationOpen: open };
+    return { registrationOpen: open, changed: true };
   });
+  // The entry rows on the Tournament's page follow it (registration spec §8).
+  if (result.changed) await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+  return { registrationOpen: result.registrationOpen };
 }
 
 export interface RegisterResult {
@@ -149,10 +155,11 @@ export async function setEventRegistrationOpen(
   db: Db,
   actingUserId: string,
   input: SetEventRegistrationOpenInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
 ): Promise<{ registrationOpen: boolean }> {
   const { eventId, open } = parseInput(setEventRegistrationOpenInput, input);
 
-  return db.$transaction(async (tx) => {
+  const tournamentIds = await db.$transaction(async (tx) => {
     const locked = await lockEvent(tx, eventId, actingUserId, "EVENT_ADMIN");
     if (open && !locked.published) {
       throw new RuleViolationError(
@@ -161,8 +168,18 @@ export async function setEventRegistrationOpen(
       );
     }
     await tx.event.update({ where: { id: eventId }, data: { registrationOpen: open } });
-    return { registrationOpen: open };
+    const tournaments = await tx.tournament.findMany({
+      where: { eventId, deletedAt: null },
+      select: { id: true },
+    });
+    return tournaments.map((t) => t.id);
   });
+  // The entry rows on the Event's page and each Tournament's page follow it (registration spec §8).
+  await publishAfterCommit(
+    publisher,
+    tournamentIds.flatMap((id) => participantsChangedEvents(id)),
+  );
+  return { registrationOpen: open };
 }
 
 export interface SetMaxTournamentsPerPlayerResult {
@@ -354,6 +371,65 @@ export async function dropEntry(
     await deleteParticipants(tx, tournamentId, [{ id: participantId, playerId }]);
   });
   await publishAfterCommit(publisher, participantsChangedEvents(tournamentId));
+}
+
+export interface SetAllEntryNamesResult {
+  /** Entries in Draft that now have the name. */
+  changed: number;
+  /** Entries left alone because their Tournament has started or Completed. */
+  skipped: number;
+}
+
+/**
+ * Any signed-in User (registration spec §5.3). Sets one Entry Name on every one of their Player's
+ * entries in the Event that is still in Draft, in one transaction: all of them change or none do. It
+ * never touches an entry in a Tournament that has started or Completed, which it counts as skipped.
+ * Each Tournament is locked first (in a fixed order, like `registerForEvent`), so one starting at the
+ * same moment is either skipped or renamed, never half-way. An Event that doesn't exist is
+ * NotFoundError; a User with no entries in it gets `{ changed: 0, skipped: 0 }`.
+ */
+export async function setAllEntryNames(
+  db: Db,
+  actingUserId: string,
+  input: SetAllEntryNamesInput,
+  publisher: LiveUpdatePublisher = livePublisher(),
+): Promise<SetAllEntryNamesResult> {
+  const { eventId, entryName } = parseInput(setAllEntryNamesInput, input);
+
+  const { result, changedTournamentIds } = await db.$transaction(async (tx) => {
+    const event = await tx.event.findFirst({ where: { id: eventId, deletedAt: null }, select: { id: true } });
+    if (!event) throw new NotFoundError("Event", eventId);
+    const player = await tx.player.findUnique({ where: { userId: actingUserId }, select: { id: true } });
+    const none = { result: { changed: 0, skipped: 0 }, changedTournamentIds: [] as string[] };
+    if (!player) return none;
+
+    const inEvent = { playerId: player.id, tournament: { eventId, deletedAt: null } };
+    const tournamentIds = (await tx.participant.findMany({ where: inEvent, select: { tournamentId: true } }))
+      .map((p) => p.tournamentId)
+      .toSorted();
+    const locked = new Map<string, LockedForPlayer>();
+    for (const tournamentId of tournamentIds) {
+      locked.set(tournamentId, await lockTournamentOfPlayer(tx, tournamentId));
+    }
+    // Read again under the locks: an entry may have been dropped since.
+    const entries = await tx.participant.findMany({
+      where: inEvent,
+      select: { id: true, tournamentId: true },
+    });
+    const draft = entries.filter((e) => locked.get(e.tournamentId)?.status === "DRAFT");
+    if (draft.length > 0) {
+      await tx.participant.updateMany({ where: { id: { in: draft.map((e) => e.id) } }, data: { entryName } });
+    }
+    return {
+      result: { changed: draft.length, skipped: entries.length - draft.length },
+      changedTournamentIds: draft.map((e) => e.tournamentId),
+    };
+  });
+  await publishAfterCommit(
+    publisher,
+    changedTournamentIds.flatMap((id) => participantsChangedEvents(id)),
+  );
+  return result;
 }
 
 interface LockedForPlayer {

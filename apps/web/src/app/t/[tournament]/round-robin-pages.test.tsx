@@ -14,8 +14,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/t/friday-weekly",
 }));
 vi.mock("../../registration-actions", () => ({
-  myRegistrationAction: vi.fn(() => new Promise(() => undefined)),
-  registerAction: vi.fn(),
+  myEntriesAction: vi.fn(() => new Promise(() => undefined)),
+  enterAction: vi.fn(),
+  editEntryNameAction: vi.fn(),
+  dropEntryAction: vi.fn(),
+  setAllEntryNamesAction: vi.fn(),
   checkInAction: vi.fn(),
 }));
 

@@ -1,120 +1,204 @@
-import type { MyEventRegistration } from "@tournamentarc/shared";
+import type { EntryRowData, MyEntries } from "@tournamentarc/shared";
 import { screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OperationFailure } from "@/lib/operations/result";
+import { LiveTickContext } from "@/components/live/live-context";
 import { renderWithTheme } from "@/test/render";
 import { EventRegisterSection, type EventRegisterActions } from "./register-section";
 
-const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => router,
+  useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => "/e/fgc-12",
 }));
 vi.mock("../../registration-actions", () => ({
-  myEventRegistrationAction: vi.fn(),
-  registerForEventAction: vi.fn(),
+  myEntriesAction: vi.fn(),
+  enterAction: vi.fn(),
+  editEntryNameAction: vi.fn(),
+  dropEntryAction: vi.fn(),
+  setAllEntryNamesAction: vi.fn(),
+  checkInAction: vi.fn(),
 }));
 
-beforeEach(() => router.refresh.mockReset());
+const ok = <T,>(value: T) => vi.fn(async (..._args: unknown[]) => ({ ok: true as const, value }));
 
-function actions(viewer: MyEventRegistration | OperationFailure) {
-  const load = vi.fn(async () =>
+function actions(viewer: MyEntries | OperationFailure) {
+  const load = vi.fn(async (..._args: unknown[]) =>
     "kind" in viewer ? { ok: false as const, error: viewer } : { ok: true as const, value: viewer },
   );
-  const register = vi.fn(async (input: Parameters<EventRegisterActions["register"]>[0]) => ({
-    ok: true as const,
-    value: {
-      entries: input.entries.map((e, i) => ({
-        tournamentId: e.tournamentId,
-        participantId: `p${i}`,
-        entryName: e.entryName ?? "?",
-      })),
-    },
-  }));
-  return { load, register } satisfies EventRegisterActions;
+  return {
+    load,
+    enter: ok({ participantId: "p9" }),
+    rename: ok({ entryName: "x" }),
+    drop: ok({ dropped: true }),
+    checkIn: ok({ checkedIn: true }),
+    renameAll: ok({ changed: 2, skipped: 1 }),
+  } satisfies EventRegisterActions;
 }
 
-const tournaments = [
-  { tournamentId: "t1", name: "SF6" },
-  { tournamentId: "t2", name: "Tekken 8" },
-  { tournamentId: "t3", name: "Guilty Gear" },
-];
-const newcomer: MyEventRegistration = { playerName: "Alex Kim", entries: [] };
+function row(id: string, name: string, overrides: Partial<EntryRowData> = {}): EntryRowData {
+  return {
+    tournamentId: id,
+    name,
+    slug: name.toLowerCase().replace(/\W+/g, "-"),
+    eventSlug: "fgc-12",
+    status: "DRAFT",
+    registrationOpen: true,
+    checkInOpen: false,
+    unavailableReason: null,
+    entry: null,
+    ...overrides,
+  };
+}
+const entered = (id: string, entryName = "AK") => ({
+  participantId: `p-${id}`,
+  entryName,
+  checkedIn: false,
+  placement: null,
+});
+const viewerWith = (rows: EntryRowData[]): MyEntries => ({
+  playerName: "Alex Kim",
+  defaultEntryName: "Alex Kim",
+  rows,
+});
 
 describe("EventRegisterSection", () => {
   it("sends a signed-out visitor through sign-in and back to this page", async () => {
     renderWithTheme(
-      <EventRegisterSection
-        eventId="e1"
-        tournaments={tournaments}
-        actions={actions({ kind: "SignedOutError" })}
-      />,
+      <EventRegisterSection eventId="e1" registrationOpen actions={actions({ kind: "SignedOutError" })} />,
     );
 
     const link = await screen.findByRole("link", { name: "Sign in to register" });
     expect(link).toHaveAttribute("href", "/sign-in?returnTo=%2Fe%2Ffgc-12");
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
-    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
   });
 
-  it("registers for the ticked Tournaments, each with its own Entry Name defaulting to the Player's name", async () => {
-    const a = actions(newcomer);
-    const { user } = renderWithTheme(
-      <EventRegisterSection eventId="e1" tournaments={tournaments} actions={a} />,
-    );
+  it("shows nothing to a signed-out visitor once registration is closed", async () => {
+    const a = actions({ kind: "SignedOutError" });
+    renderWithTheme(<EventRegisterSection eventId="e1" registrationOpen={false} actions={a} />);
 
-    await user.click(await screen.findByRole("checkbox", { name: "SF6" }));
-    await user.click(screen.getByRole("checkbox", { name: "Guilty Gear" }));
-    expect(screen.getByLabelText("Entry Name for SF6")).toHaveValue("Alex Kim");
-    expect(screen.queryByLabelText("Entry Name for Tekken 8")).not.toBeInTheDocument();
-    const field = screen.getByLabelText("Entry Name for Guilty Gear");
-    await user.clear(field);
-    await user.type(field, "AK");
-    await user.click(screen.getByRole("button", { name: "Register for 2 Tournaments" }));
-
-    expect(a.register).toHaveBeenCalledWith({
-      eventId: "e1",
-      entries: [
-        { tournamentId: "t1", entryName: "Alex Kim" },
-        { tournamentId: "t3", entryName: "AK" },
-      ],
-    });
-    expect(router.refresh).toHaveBeenCalled();
-    expect(await screen.findAllByText("Entered")).toHaveLength(2);
+    await vi.waitFor(() => expect(a.load).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Register" })).toBeNull();
   });
 
-  it("can't register until something is ticked", async () => {
+  it("has one row per Tournament, each with its own Enter, and no batch", async () => {
     renderWithTheme(
-      <EventRegisterSection eventId="e1" tournaments={tournaments} actions={actions(newcomer)} />,
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen
+        actions={actions(viewerWith([row("t1", "SF6"), row("t2", "Tekken 8"), row("t3", "Guilty Gear")]))}
+      />,
     );
 
-    expect(await screen.findByRole("button", { name: "Register" })).toBeDisabled();
+    expect(await screen.findAllByRole("button", { name: /^Enter / })).toHaveLength(3);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Manage your entries/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "SF6" })).toHaveAttribute("href", "/e/fgc-12/sf6");
   });
 
-  it("shows what's entered and lets the Player add the rest", async () => {
-    const a = actions({
-      playerName: "Alex Kim",
-      entries: [{ tournamentId: "t1", participantId: "p1", entryName: "AK | Marth" }],
-    });
-    const { user } = renderWithTheme(
-      <EventRegisterSection eventId="e1" tournaments={tournaments} actions={a} />,
+  it("enters one Tournament, then reads the rows again", async () => {
+    const a = actions(viewerWith([row("t1", "SF6"), row("t2", "Tekken 8")]));
+    const { user } = renderWithTheme(<EventRegisterSection eventId="e1" registrationOpen actions={a} />);
+
+    await user.click(await screen.findByRole("button", { name: "Enter Tekken 8" }));
+    await user.click(screen.getByRole("button", { name: "Enter" }));
+
+    expect(a.enter).toHaveBeenCalledWith({ tournamentId: "t2", entryName: "Alex Kim" });
+    // Shown as entered only once the server has said so: the read after the action.
+    await vi.waitFor(() => expect(a.load).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps entered rows when registration has closed, each saying why the others can't be entered", async () => {
+    renderWithTheme(
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen={false}
+        actions={actions(
+          viewerWith([
+            row("t1", "SF6", { registrationOpen: false, entry: entered("t1", "AK | Marth") }),
+            row("t2", "Tekken 8", { registrationOpen: false }),
+            row("t3", "Guilty Gear", { status: "STARTED", registrationOpen: false }),
+          ]),
+        )}
+      />,
     );
 
     expect(await screen.findByText("AK | Marth")).toBeVisible();
-    expect(screen.queryByRole("checkbox", { name: "SF6" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage your entries" })).toHaveAttribute("href", "/#entered");
-
-    await user.click(screen.getByRole("checkbox", { name: "Tekken 8" }));
-    await user.click(screen.getByRole("button", { name: "Register" }));
-    expect(a.register).toHaveBeenCalledWith({
-      eventId: "e1",
-      entries: [{ tournamentId: "t2", entryName: "Alex Kim" }],
-    });
+    expect(screen.getByRole("button", { name: "Drop out of SF6" })).toBeVisible();
+    expect(screen.getByText("Registration closed")).toBeVisible();
+    expect(screen.getAllByText("Started").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /^Enter / })).toBeNull();
   });
 
-  it("says so when no Tournament is open for registration", async () => {
-    renderWithTheme(<EventRegisterSection eventId="e1" tournaments={[]} actions={actions(newcomer)} />);
+  it("shows nothing to a signed-in Player with no entries once registration is closed and nothing remains", async () => {
+    const a = actions(viewerWith([]));
+    renderWithTheme(<EventRegisterSection eventId="e1" registrationOpen={false} actions={a} />);
 
-    expect(await screen.findByText("No Tournaments are open for registration.")).toBeVisible();
+    await vi.waitFor(() => expect(a.load).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Register" })).toBeNull();
+  });
+
+  it("offers Check in on the Event page while a Tournament's check-in is open", async () => {
+    const a = actions(
+      viewerWith([row("t1", "SF6", { registrationOpen: false, checkInOpen: true, entry: entered("t1") })]),
+    );
+    const { user } = renderWithTheme(<EventRegisterSection eventId="e1" registrationOpen actions={a} />);
+
+    await user.click(await screen.findByRole("button", { name: "Check in to SF6" }));
+
+    expect(a.checkIn).toHaveBeenCalledWith({ tournamentId: "t1", participantId: "p-t1" });
+  });
+
+  it("uses one name for all entries, and reports what changed and what it skipped", async () => {
+    const a = actions(
+      viewerWith([
+        row("t1", "SF6", { entry: entered("t1", "AK | Marth") }),
+        row("t2", "Tekken 8", { entry: entered("t2", "AK") }),
+        row("t3", "Guilty Gear", { status: "STARTED", registrationOpen: false, entry: entered("t3") }),
+      ]),
+    );
+    const { user } = renderWithTheme(<EventRegisterSection eventId="e1" registrationOpen actions={a} />);
+
+    await user.click(await screen.findByRole("button", { name: "Use this name for all my entries" }));
+    const field = screen.getByLabelText("Entry Name for all my entries");
+    expect(field).toBeRequired();
+    await user.clear(field);
+    expect(screen.getByRole("button", { name: "Use this name" })).toBeDisabled();
+    await user.type(field, "AK");
+    await user.click(screen.getByRole("button", { name: "Use this name" }));
+
+    expect(a.renameAll).toHaveBeenCalledWith({ eventId: "e1", entryName: "AK" });
+    expect(await screen.findByText("Changed 2, skipped 1 that has started")).toBeVisible();
+  });
+
+  it("offers no rename-all with a single entry", async () => {
+    renderWithTheme(
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen
+        actions={actions(viewerWith([row("t1", "SF6", { entry: entered("t1") }), row("t2", "Tekken 8")]))}
+      />,
+    );
+
+    await screen.findByText("Tekken 8");
+    expect(screen.queryByRole("button", { name: "Use this name for all my entries" })).toBeNull();
+  });
+
+  it("reads the rows again when the live page says something changed", async () => {
+    const a = actions(viewerWith([row("t1", "SF6")]));
+    const { rerender } = renderWithTheme(
+      <LiveTickContext value={0}>
+        <EventRegisterSection eventId="e1" registrationOpen actions={a} />
+      </LiveTickContext>,
+    );
+    await screen.findByText("SF6");
+    expect(a.load).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LiveTickContext value={1}>
+        <EventRegisterSection eventId="e1" registrationOpen actions={a} />
+      </LiveTickContext>,
+    );
+
+    await vi.waitFor(() => expect(a.load).toHaveBeenCalledTimes(2));
   });
 });

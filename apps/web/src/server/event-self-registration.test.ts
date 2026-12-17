@@ -5,10 +5,11 @@ import type { LiveUpdatePublisher } from "./live-updates";
 import { EventForbiddenError, NotFoundError, RuleViolationError } from "./errors";
 import { publishEvent, unpublishEvent } from "./events";
 import { eventPage } from "./event-page";
-import { enteredTournaments, myEventRegistration } from "./tournament-lists";
+import { enteredTournaments, myEntries } from "./tournament-lists";
 import {
   dropEntry,
   registerForEvent,
+  setAllEntryNames,
   registerForTournament,
   setRegistrationOpen,
   setEventRegistrationOpen,
@@ -174,9 +175,11 @@ describe("registerForEvent", () => {
       { eventId: event.id, entries: [{ tournamentId: tournaments[0]!.id }] },
       quiet,
     );
-    expect((await myEventRegistration(db, user.id, event.id)).entries.map((e) => e.tournamentId)).toEqual([
-      tournaments[0]!.id,
-    ]);
+    expect(
+      (await myEntries(db, user.id, { eventId: event.id })).rows.flatMap((r) =>
+        r.entry ? [r.tournamentId] : [],
+      ),
+    ).toEqual([tournaments[0]!.id]);
 
     const { playerCreated } = await registerForEvent(
       db,
@@ -188,9 +191,9 @@ describe("registerForEvent", () => {
     expect(playerCreated).toBe(false);
     expect(await registrationsOf(event.id)).toHaveLength(1);
     expect(await db.player.count({ where: { userId: user.id } })).toBe(1);
-    const mine = await myEventRegistration(db, user.id, event.id);
+    const mine = await myEntries(db, user.id, { eventId: event.id });
     expect(mine.playerName).toBe("Alex Kim");
-    expect(mine.entries.map((e) => [e.tournamentId, e.entryName]).sort()).toEqual(
+    expect(mine.rows.flatMap((r) => (r.entry ? [[r.tournamentId, r.entry.entryName]] : [])).sort()).toEqual(
       [
         [tournaments[0]!.id, "Alex Kim"],
         [tournaments[1]!.id, "AK"],
@@ -377,7 +380,7 @@ describe("dropping out of an Event's Tournaments", () => {
       quiet,
     );
     expect(await registrationsOf(event.id)).toHaveLength(1);
-    expect((await myEventRegistration(db, user.id, event.id)).entries).toHaveLength(1);
+    expect((await myEntries(db, user.id, { eventId: event.id })).rows.filter((r) => r.entry)).toHaveLength(1);
 
     await dropEntry(
       db,
@@ -416,5 +419,245 @@ describe("the Entered section with Events", () => {
         ["Tournament 2", event.slug, "Test Event"],
       ].sort(),
     );
+  });
+});
+
+describe("setAllEntryNames", () => {
+  async function enteredInAll(count: number) {
+    const setup = await openEvent(count);
+    const user = await createUser("Alex Kim");
+    const { participants } = await registerForEvent(
+      db,
+      user.id,
+      {
+        eventId: setup.event.id,
+        entries: setup.tournaments.map((t, i) => ({ tournamentId: t.id, entryName: `Name ${i}` })),
+      },
+      quiet,
+    );
+    return { ...setup, user, participants };
+  }
+  const namesOf = async (userId: string) =>
+    (await db.participant.findMany({ where: { player: { userId } }, orderBy: { createdAt: "asc" } })).map(
+      (p) => p.entryName,
+    );
+
+  it("sets one Entry Name on every Draft entry and reports how many", async () => {
+    const { event, user } = await enteredInAll(3);
+
+    const result = await setAllEntryNames(db, user.id, { eventId: event.id, entryName: "  AK  " }, quiet);
+
+    expect(result).toEqual({ changed: 3, skipped: 0 });
+    // Trimmed, like any Entry Name.
+    expect(await namesOf(user.id)).toEqual(["AK", "AK", "AK"]);
+  });
+
+  it("never touches a started or Completed Tournament, and counts it as skipped", async () => {
+    const { event, user, tournaments } = await enteredInAll(3);
+    await setTournamentStatus(tournaments[1]!.id, "STARTED");
+    await setTournamentStatus(tournaments[2]!.id, "COMPLETED");
+
+    const result = await setAllEntryNames(db, user.id, { eventId: event.id, entryName: "AK" }, quiet);
+
+    expect(result).toEqual({ changed: 1, skipped: 2 });
+    expect(await namesOf(user.id)).toEqual(["AK", "Name 1", "Name 2"]);
+  });
+
+  it("applies even after registration has closed, and while check-in is open", async () => {
+    const { event, admin, user, tournaments } = await enteredInAll(2);
+    await setEventRegistrationOpen(db, admin.id, { eventId: event.id, open: false });
+    await setCheckInEnabled(db, admin.id, { tournamentId: tournaments[0]!.id, enabled: true });
+    await openCheckIn(db, admin.id, { tournamentId: tournaments[0]!.id }, quiet);
+
+    expect(await setAllEntryNames(db, user.id, { eventId: event.id, entryName: "AK" }, quiet)).toEqual({
+      changed: 2,
+      skipped: 0,
+    });
+  });
+
+  it("changes only the acting Player's entries", async () => {
+    const { event, user, tournaments } = await enteredInAll(2);
+    const other = await createUser("Sam Lee");
+    await registerForEvent(
+      db,
+      other.id,
+      { eventId: event.id, entries: [{ tournamentId: tournaments[0]!.id, entryName: "Sam" }] },
+      quiet,
+    );
+
+    await setAllEntryNames(db, user.id, { eventId: event.id, entryName: "AK" }, quiet);
+
+    expect(await namesOf(other.id)).toEqual(["Sam"]);
+  });
+
+  it("changes nothing in another Event", async () => {
+    const { event, user } = await enteredInAll(1);
+    const elsewhere = await openEvent(1);
+    await registerForEvent(
+      db,
+      user.id,
+      {
+        eventId: elsewhere.event.id,
+        entries: [{ tournamentId: elsewhere.tournaments[0]!.id, entryName: "Elsewhere" }],
+      },
+      quiet,
+    );
+
+    await setAllEntryNames(db, user.id, { eventId: event.id, entryName: "AK" }, quiet);
+
+    expect(await namesOf(user.id)).toEqual(["AK", "Elsewhere"]);
+  });
+
+  it("refuses a blank or over-long name, and changes no entry", async () => {
+    const { event, user } = await enteredInAll(3);
+
+    for (const entryName of ["   ", "x".repeat(101)]) {
+      await expect(setAllEntryNames(db, user.id, { eventId: event.id, entryName }, quiet)).rejects.toThrow();
+    }
+
+    expect(await namesOf(user.id)).toEqual(["Name 0", "Name 1", "Name 2"]);
+  });
+
+  it("gives zeros to a User with no entries in the Event, and refuses an Event that doesn't exist", async () => {
+    const { event } = await enteredInAll(1);
+    const stranger = await createUser();
+
+    expect(await setAllEntryNames(db, stranger.id, { eventId: event.id, entryName: "AK" }, quiet)).toEqual({
+      changed: 0,
+      skipped: 0,
+    });
+    await expect(
+      setAllEntryNames(db, stranger.id, { eventId: "no-such-event", entryName: "AK" }, quiet),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("sends the same live update as a rename, for each changed Tournament only", async () => {
+    const { event, user, tournaments } = await enteredInAll(2);
+    await setTournamentStatus(tournaments[1]!.id, "STARTED");
+    const { events, publisher } = recordingPublisher();
+
+    await setAllEntryNames(db, user.id, { eventId: event.id, entryName: "AK" }, publisher);
+
+    expect(events).toEqual([{ type: "participants.changed", tournamentId: tournaments[0]!.id }]);
+  });
+
+  it("two of them at once leave every entry with the same name", async () => {
+    const { event, user } = await enteredInAll(3);
+
+    await Promise.all([
+      setAllEntryNames(db, user.id, { eventId: event.id, entryName: "First" }, quiet),
+      setAllEntryNames(db, user.id, { eventId: event.id, entryName: "Second" }, quiet),
+    ]);
+
+    expect(new Set(await namesOf(user.id)).size).toBe(1);
+  });
+});
+
+describe("myEntries for an Event", () => {
+  it("has a row for each Published Tournament, with what each allows, and starts the name from the latest entry", async () => {
+    const { event, admin, tournaments } = await openEvent(4);
+    const user = await createUser("Alex Kim");
+    await setCheckInEnabled(db, admin.id, { tournamentId: tournaments[1]!.id, enabled: true });
+    await openCheckIn(db, admin.id, { tournamentId: tournaments[1]!.id }, quiet);
+    await setTournamentStatus(tournaments[2]!.id, "STARTED");
+
+    const before = await myEntries(db, user.id, { eventId: event.id });
+    expect(before.defaultEntryName).toBe("Alex Kim");
+    expect(before.rows.map((r) => [r.name, r.status, r.registrationOpen, r.checkInOpen, r.entry])).toEqual([
+      ["Tournament 1", "DRAFT", true, false, null],
+      ["Tournament 2", "DRAFT", false, true, null],
+      ["Tournament 3", "STARTED", false, false, null],
+      ["Tournament 4", "DRAFT", true, false, null],
+    ]);
+
+    await registerForEvent(
+      db,
+      user.id,
+      { eventId: event.id, entries: [{ tournamentId: tournaments[0]!.id, entryName: "AK" }] },
+      quiet,
+    );
+    await registerForEvent(
+      db,
+      user.id,
+      { eventId: event.id, entries: [{ tournamentId: tournaments[3]!.id, entryName: "AK | Marth" }] },
+      quiet,
+    );
+    const after = await myEntries(db, user.id, { eventId: event.id });
+    expect(after.defaultEntryName).toBe("AK | Marth");
+    expect(after.rows.map((r) => r.entry?.entryName ?? null)).toEqual(["AK", null, null, "AK | Marth"]);
+  });
+
+  it("keeps an entered row after registration closes, and says closed on the rest", async () => {
+    const { event, admin, tournaments } = await openEvent(2);
+    const user = await createUser();
+    await registerForEvent(
+      db,
+      user.id,
+      { eventId: event.id, entries: [{ tournamentId: tournaments[0]!.id }] },
+      quiet,
+    );
+
+    await setEventRegistrationOpen(db, admin.id, { eventId: event.id, open: false }, quiet);
+
+    expect(
+      (await myEntries(db, user.id, { eventId: event.id })).rows.map((r) => [r.registrationOpen, !!r.entry]),
+    ).toEqual([
+      [false, true],
+      [false, false],
+    ]);
+  });
+
+  it("gives a Tournament inside an Event its own row, with the Event's registration deciding", async () => {
+    const { event, tournaments } = await openEvent(2);
+    const user = await createUser("Alex Kim");
+
+    const { rows } = await myEntries(db, user.id, { tournamentId: tournaments[1]!.id });
+
+    expect(rows).toMatchObject([
+      { tournamentId: tournaments[1]!.id, eventSlug: event.slug, registrationOpen: true },
+    ]);
+  });
+
+  it("shows a Placement once the entry has one", async () => {
+    const { event, tournaments } = await openEvent(1);
+    const user = await createUser();
+    const { participants } = await registerForEvent(
+      db,
+      user.id,
+      { eventId: event.id, entries: [{ tournamentId: tournaments[0]!.id }] },
+      quiet,
+    );
+    await setTournamentStatus(tournaments[0]!.id, "COMPLETED");
+    await db.placement.create({ data: { participantId: participants[0]!.id, number: 3, byDq: false } });
+
+    expect((await myEntries(db, user.id, { eventId: event.id })).rows[0]!.entry?.placement).toBe(3);
+  });
+});
+
+describe("opening and closing registration tells the live pages", () => {
+  it("sends a participants.changed for the Tournament, or for each of the Event's", async () => {
+    const standalone = await setUpTournament();
+    await publishTournament(db, standalone.admin.id, { tournamentId: standalone.tournament.id });
+    const { events, publisher } = recordingPublisher();
+
+    await setRegistrationOpen(
+      db,
+      standalone.admin.id,
+      { tournamentId: standalone.tournament.id, open: true },
+      publisher,
+    );
+    // Setting what it already is says nothing.
+    await setRegistrationOpen(
+      db,
+      standalone.admin.id,
+      { tournamentId: standalone.tournament.id, open: true },
+      publisher,
+    );
+    expect(events).toEqual([{ type: "participants.changed", tournamentId: standalone.tournament.id }]);
+
+    const { event, admin, tournaments } = await openEvent(2, { open: false });
+    const recorded = recordingPublisher();
+    await setEventRegistrationOpen(db, admin.id, { eventId: event.id, open: true }, recorded.publisher);
+    expect(recorded.events.map((e) => e.tournamentId).sort()).toEqual(tournaments.map((t) => t.id).sort());
   });
 });
