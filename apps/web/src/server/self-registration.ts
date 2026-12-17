@@ -19,7 +19,12 @@ import {
 } from "@tournamentarc/shared";
 import { NotFoundError, RuleViolationError } from "./errors";
 import { lockEvent } from "./event-operation";
-import { countEntriesInEvent, lockPlayerInEvent, syncRegistrations } from "./event-registrations";
+import {
+  countEntriesInEvent,
+  limitReachedMessage,
+  lockPlayerInEvent,
+  syncRegistrations,
+} from "./event-registrations";
 import {
   livePublisher,
   participantsChangedEvents,
@@ -500,7 +505,7 @@ function tournamentLimitReached(max: number, held: number, adding: number): Rule
   return new RuleViolationError(
     "TOURNAMENT_LIMIT_REACHED",
     held >= max
-      ? `You've reached the limit of ${tournaments(max)} in this Event. Drop one to enter another`
+      ? limitReachedMessage(max)
       : `You can enter ${tournaments(max - held)} more in this Event, not ${adding}: the limit is ${tournaments(max)}`,
   );
 }

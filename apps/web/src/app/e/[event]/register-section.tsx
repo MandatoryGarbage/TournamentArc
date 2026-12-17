@@ -22,6 +22,23 @@ const defaultActions: EventRegisterActions = {
   renameAll: setAllEntryNamesAction,
 };
 
+/** The Event's maximum Tournaments per Player, and how many the Player holds (registration spec §3.3). */
+function LimitNote({ max, used }: { max: number; used: number }) {
+  const tournaments = (n: number) => `${n} Tournament${n === 1 ? "" : "s"}`;
+  return (
+    <p data-slot="tournament-limit" className="text-sm font-medium">
+      Enter up to {tournaments(max)}.{" "}
+      {used > max ? (
+        <>You hold {used}, over the limit: you can still rename or drop them.</>
+      ) : (
+        <>
+          You&rsquo;ve entered {used} of {max}.
+        </>
+      )}
+    </p>
+  );
+}
+
 /**
  * The Register section of the Event page (registration spec §4.2, §5; events spec §6.2): one entry row
  * per Tournament of the Event, each with its own Enter, Rename, Drop and Check in, for a signed-in
@@ -72,6 +89,7 @@ export function EventRegisterSection({
             Enter each Tournament you want to play. The Entry Name is the name you appear under there, and you
             can change it until the Tournament starts.
           </p>
+          {viewer.limit && <LimitNote max={viewer.limit.max} used={viewer.limit.used} />}
           <ul className="divide-y rounded-lg border">
             {viewer.rows.map((row: EntryRowData) => (
               <li key={row.tournamentId} className="px-3 py-3">

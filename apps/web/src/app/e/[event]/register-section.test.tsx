@@ -58,6 +58,7 @@ const entered = (id: string, entryName = "AK") => ({
 const viewerWith = (rows: EntryRowData[]): MyEntries => ({
   playerName: "Alex Kim",
   defaultEntryName: "Alex Kim",
+  limit: null,
   rows,
 });
 
@@ -200,5 +201,98 @@ describe("EventRegisterSection", () => {
     );
 
     await vi.waitFor(() => expect(a.load).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("EventRegisterSection with a Tournament limit", () => {
+  const atLimit = "You've reached the limit of 2 Tournaments in this Event. Drop one to enter another";
+  const withLimit = (used: number, max: number, rows: EntryRowData[]): MyEntries => ({
+    ...viewerWith(rows),
+    limit: { max, used },
+  });
+
+  it("states the limit and how many are used", async () => {
+    renderWithTheme(
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen
+        actions={actions(
+          withLimit(1, 3, [row("t1", "SF6", { entry: entered("t1") }), row("t2", "Tekken 8")]),
+        )}
+      />,
+    );
+
+    expect(await screen.findByText(/Enter up to 3 Tournaments\./)).toBeVisible();
+    expect(screen.getByText(/entered 1 of 3/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Enter Tekken 8" })).toBeEnabled();
+  });
+
+  it("disables Enter at the limit, with the reason in text, and keeps Rename and Drop", async () => {
+    renderWithTheme(
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen
+        actions={actions(
+          withLimit(2, 2, [
+            row("t1", "SF6", { entry: entered("t1") }),
+            row("t2", "Tekken 8", { entry: entered("t2") }),
+            row("t3", "Guilty Gear", { unavailableReason: atLimit }),
+          ]),
+        )}
+      />,
+    );
+
+    expect(await screen.findByText(atLimit)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Enter Guilty Gear" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename entry for SF6" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Drop out of SF6" })).toBeEnabled();
+  });
+
+  it("tells a Player over a lowered limit, and still lets them rename and drop", async () => {
+    renderWithTheme(
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen
+        actions={actions(
+          withLimit(3, 2, [
+            row("t1", "SF6", { entry: entered("t1") }),
+            row("t2", "Tekken 8", { entry: entered("t2") }),
+            row("t3", "Guilty Gear", { entry: entered("t3") }),
+          ]),
+        )}
+      />,
+    );
+
+    expect(await screen.findByText(/You hold 3, over the limit/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Rename entry for Guilty Gear" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Drop out of Guilty Gear" })).toBeEnabled();
+  });
+
+  it("shows the reason beside the row when an Enter is refused, without Retry", async () => {
+    const a = actions(withLimit(1, 2, [row("t1", "SF6", { entry: entered("t1") }), row("t2", "Tekken 8")]));
+    a.enter = vi.fn(async () => ({
+      ok: false as const,
+      error: { kind: "RuleViolationError", rule: "TOURNAMENT_LIMIT_REACHED", message: atLimit },
+    })) as never;
+    const { user } = renderWithTheme(<EventRegisterSection eventId="e1" registrationOpen actions={a} />);
+
+    await user.click(await screen.findByRole("button", { name: "Enter Tekken 8" }));
+    await user.click(screen.getByRole("button", { name: "Enter" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(atLimit);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("is unchanged with no limit", async () => {
+    renderWithTheme(
+      <EventRegisterSection
+        eventId="e1"
+        registrationOpen
+        actions={actions(viewerWith([row("t1", "SF6")]))}
+      />,
+    );
+
+    await screen.findByRole("button", { name: "Enter SF6" });
+    expect(screen.queryByText(/Enter up to/)).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import {
 } from "./self-registration";
 import { db } from "./testing/db";
 import { createUser, setTournamentStatus, setUpEvent, setUpTournament } from "./testing/fixtures";
+import { myEntries } from "./tournament-lists";
 import { deleteTournament } from "./tournaments";
 
 // The maximum Tournaments per Player of an Event (docs/specs/registration.md §3.3).
@@ -327,5 +328,56 @@ describe("staff adding a Participant over the maximum", () => {
       query: "Solo Sam",
     });
     expect(solo).toMatchObject({ eventEntryCount: null, eventLimit: null });
+  });
+});
+
+describe("the rows of a Player against the maximum Tournaments per Player", () => {
+  const atLimit = "You've reached the limit of 2 Tournaments in this Event. Drop one to enter another";
+
+  it("counts the entries as the server does and gives the rows that aren't entered the reason at the limit", async () => {
+    const { event, tournaments } = await eventWithLimit(3, 2);
+    const user = await createUser();
+    await enter(user.id, event.id, tournaments[0]!.id);
+
+    const before = await myEntries(db, user.id, { eventId: event.id });
+    expect(before.limit).toEqual({ max: 2, used: 1 });
+    expect(before.rows.every((r) => r.unavailableReason === null)).toBe(true);
+
+    await enter(user.id, event.id, tournaments[1]!.id);
+    const full = await myEntries(db, user.id, { eventId: event.id });
+    expect(full.limit).toEqual({ max: 2, used: 2 });
+    const reasons = full.rows.map((r) => [r.entry !== null, r.unavailableReason]);
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        [true, null],
+        [false, atLimit],
+      ]),
+    );
+    expect(full.rows.filter((r) => r.entry === null).map((r) => r.unavailableReason)).toEqual([atLimit]);
+  });
+
+  it("counts a started Tournament, frees a place on a drop, and says nothing with no limit", async () => {
+    const { event, tournaments } = await eventWithLimit(3, 2);
+    const user = await createUser();
+    await enter(user.id, event.id, tournaments[0]!.id);
+    await enter(user.id, event.id, tournaments[1]!.id);
+    await setTournamentStatus(tournaments[0]!.id, "STARTED");
+
+    const full = await myEntries(db, user.id, { eventId: event.id });
+    expect(full.limit).toEqual({ max: 2, used: 2 });
+
+    const drop = full.rows.find((r) => r.tournamentId === tournaments[1]!.id)!.entry!;
+    await dropEntry(
+      db,
+      user.id,
+      { tournamentId: tournaments[1]!.id, participantId: drop.participantId },
+      quiet,
+    );
+    const freed = await myEntries(db, user.id, { eventId: event.id });
+    expect(freed.limit).toEqual({ max: 2, used: 1 });
+    expect(freed.rows.every((r) => r.unavailableReason === null)).toBe(true);
+
+    const none = await eventWithLimit(2, null);
+    expect((await myEntries(db, user.id, { eventId: none.event.id })).limit).toBeNull();
   });
 });
