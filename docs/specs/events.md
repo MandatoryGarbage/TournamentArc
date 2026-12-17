@@ -33,6 +33,7 @@ An Event is a collection of Tournaments run together, such as a monthly with fiv
 - **Location:** free text.
 - **Time zone:** the venue's IANA zone, which its Tournaments' start times are in (§2.6). Set when the Event is created (the form starts with the browser's zone) and editable in Settings. Events that existed before it was added have none until an Event Admin sets one.
 - **Description:** optional, short.
+- **Maximum Tournaments per Player:** optional, a whole number of at least 1, empty (no limit) by default. How many of the Event's Tournaments one Player can be entered in ([registration spec](registration.md) §3.3). Set by an Event Admin when creating the Event or in the dashboard's Registration section. Lowering it removes nobody.
 - **Check-in default:** off unless set. Whether a Tournament created in the Event starts with check-in turned on ([registration spec](registration.md) §6.1). Set by an Event Admin when creating the Event or in its Settings ("Require check-in for new Tournaments"). It's read once, when a Tournament is created: changing it later changes no existing Tournament, and each Tournament's own setting stays editable. Check-in still starts closed.
 - **Branding** (§2.2).
 
@@ -133,7 +134,7 @@ Only the parts that Events decide. How Players register themselves is in the [re
 
 ### 5.2 Changing it
 
-- Tournaments can be added to or dropped from a Registration while each Tournament is in Draft. Dropping one removes that Participant only.
+- Tournaments can be added to or dropped from a Registration while each Tournament is in Draft. Dropping one removes that Participant only. When the Event has a maximum Tournaments per Player, a Player's Registration can't grow past it by self-registration, and an Admin adding a Participant over it gets a warning ([registration spec](registration.md) §3.3).
 - Once a Tournament starts, its Participants are locked (Tournament core §4.2), and only DQ from the Tournament applies.
 - An entry fee will restrict this later (§1).
 - A Registration with no Tournaments left is removed.
@@ -167,13 +168,13 @@ From top to bottom:
 1. **Header:** banner, name, dates, location, description and status.
 2. **Tournaments:** a card for each Published Tournament, with Title, Format, status and number of Participants. While it's in Draft and has a start time, the card shows it (§2.6). While it's running, the card shows where it is, for example "Top 8 · 3 on now". Once it's Completed, the card shows its top 8 Placements.
 3. **Players:** one row per Registration, with the Tournaments they entered. Only **Entry Names** are shown, never the Player's own name (for a self-registered Player that's their Discord display name): the row is labelled with the Entry Name of their first Tournament, and an entry under a different Entry Name says so. As results come in, each Tournament on the row shows that Participant's Placement, for example "Alex: 3rd in SF6, 9th in Tekken".
-4. **Register:** while the Event's registration is open ([registration spec](registration.md) §4.2).
+4. **Register:** one row per Tournament, with per-row **Enter**, **Rename**, **Drop** and **Check in**, for a signed-in Player. It's where the Player manages every entry they have in the Event ([registration spec](registration.md) §4.2, §5). It's shown while the Event's registration is open, and afterwards to a Player who has entries, because an entered row never disappears. It says the Event's limit on Tournaments per Player and how many are used, if there is one. It offers **Use this name for all my entries** ([registration spec](registration.md) §5.3). It links nowhere else to manage entries: no `/#entered` link.
 
 It updates live from its Tournaments' live updates, a few seconds behind: each viewer waits a random moment before reading it again, so they don't all reload it at once.
 
 ### 6.3 The Event dashboard
 
-Sections for **Settings** (§2.1), **Branding** (§2.2), **Registration** (one switch for the whole Event, [registration spec](registration.md) §3.2), **Tournaments** (create, delete, and each one's status, linking to its `/manage`), **Staff** (§3) and **Players** (Registrations). Like Tournament setup, each section saves on its own and isn't live.
+Sections for **Settings** (§2.1), **Branding** (§2.2), **Registration** (one switch for the whole Event, [registration spec](registration.md) §3.2, and the maximum Tournaments per Player, §3.3), **Tournaments** (create, delete, and each one's status, linking to its `/manage`), **Staff** (§3) and **Players** (Registrations). Like Tournament setup, each section saves on its own and isn't live.
 
 ### 6.4 Navigation
 
