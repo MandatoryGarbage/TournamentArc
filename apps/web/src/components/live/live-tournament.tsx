@@ -142,6 +142,7 @@ export function LiveTournament({
         if (!noteMatch(seen.current, event.match)) return;
       }
       if (event.type === "stage.started") toast(`${event.stage.name} started`);
+      if (event.type === "tournament.reset") toast("This Tournament was reset");
       refresh();
     },
     [refresh, bridge],

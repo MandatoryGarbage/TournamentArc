@@ -127,12 +127,13 @@ export function MatchBracket({
           onClose={() => setPicked(null)}
         />
       )}
-      {interactive && (
+      {/* Stays while a Match is open, so a reset that leaves nothing to tap still says so. */}
+      {(interactive || matchId !== null) && (
         <MatchAndParticipantPanels
           tournamentId={tournamentId}
           slug={slug}
           matchId={matchId}
-          liveVersion={refs.find((m) => m.matchId === matchId)?.version}
+          liveVersion={refs.find((m) => m.matchId === matchId)?.version ?? (matchId ? "gone" : undefined)}
           onClose={() => setMatchId(null)}
         />
       )}

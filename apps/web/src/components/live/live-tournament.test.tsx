@@ -240,3 +240,16 @@ describe("a live page", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("when the Tournament is reset", () => {
+  it("refetches the page and says so", () => {
+    const { socket } = setup();
+    act(() => socket.connect());
+    refresh.mockClear();
+
+    send(socket, { type: "tournament.reset", tournamentId: "t1" });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("This Tournament was reset");
+  });
+});

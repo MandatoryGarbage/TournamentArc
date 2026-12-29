@@ -11,6 +11,20 @@ export function isStale(error: OperationFailure): boolean {
   return error.kind === "StaleMatchVersionError";
 }
 
+/** A refusal that may mean the Match was deleted under the panel: looking again says whether it was a reset. */
+export function mayBeGone(error: OperationFailure): boolean {
+  return (
+    error.kind === "NotFoundError" ||
+    (error.kind === "RuleViolationError" &&
+      (error.rule === "TOURNAMENT_NOT_STARTED" || error.rule === "TOURNAMENT_RESET"))
+  );
+}
+
+/** True when the Match is gone because the Tournament was reset. */
+export function isReset(error: OperationFailure): boolean {
+  return error.kind === "RuleViolationError" && error.rule === "TOURNAMENT_RESET";
+}
+
 /**
  * Looks up the Match as it is now when something says it may have changed under an Organizer who
  * is part-way through acting on it (ui-core spec §6.7): a live update, a Match that left the queue, or
@@ -26,24 +40,30 @@ export function useFreshMatch({
   matchId,
   trigger,
   paused = false,
+  resetCount = 0,
 }: {
   tournamentId: string;
   matchId: string;
   trigger: unknown;
   paused?: boolean;
+  /** The reset count of the copy the screen holds. */
+  resetCount?: number;
 }) {
   const [fresh, setFresh] = useState<MatchPanelMatch | null>(null);
+  const [reset, setReset] = useState(false);
   const latest = useRef(0);
 
   const check = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const result = await loadMatchPanelAction({ tournamentId, matchId });
-      if (mine === latest.current && result.ok) setFresh(result.value);
+      const result = await loadMatchPanelAction({ tournamentId, matchId, resetCount });
+      if (mine !== latest.current) return;
+      if (result.ok) setFresh(result.value);
+      else if (isReset(result.error)) setReset(true);
     } catch {
       // Offline: the stale check on the next save is still the safety net.
     }
-  }, [tournamentId, matchId]);
+  }, [tournamentId, matchId, resetCount]);
 
   const clear = useCallback(() => {
     latest.current++;
@@ -56,7 +76,7 @@ export function useFreshMatch({
     if (trigger !== null && trigger !== undefined && trigger !== false && !paused) void check();
   }, [trigger, paused, check]);
 
-  return { fresh, check, clear };
+  return { fresh, reset, check, clear };
 }
 
 /**

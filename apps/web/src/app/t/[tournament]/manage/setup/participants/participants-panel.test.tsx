@@ -23,6 +23,7 @@ const setup: SetupPage = {
   brackets: [],
   status: "DRAFT",
   published: false,
+  resultCount: 0,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
   registrationOpen: false,
   participants: [{ participantId: "pa1", playerId: "p1", entryName: "Alice", seed: null }],

@@ -218,6 +218,8 @@ Inline reporting in a Match queue row (§6.1) stays inline.
 
 ### 6.9 Offline reporting
 
+A Tournament reset (tournament-core §4.7) discards every Queued report entered before it, with a message that stays until dismissed; none is sent.
+
 Reporting a result or a DQ in a Match keeps working when the connection drops on a page that's already open. Nothing else does: corrections, DQ from the Tournament, calling Matches and all setup stay online-only. Opening or reloading the app with no connection is not supported. The queue is also saved on the device (see **Saved on this device**), so a reload, or the browser's offline page after a refresh that failed mid-flight, doesn't lose it. A "leave this page?" warning shows while the queue isn't empty.
 
 **Entering reports**

@@ -14,7 +14,7 @@ import {
 import type { QueuePersistence } from "./persistence";
 import { CHANGED_SINCE_QUEUED, projectQueue, type QueueProjection } from "./project";
 import { recheckAfterResolve, removeSent, replayQueue } from "./replay";
-import type { BracketSnapshot, QueuedReport, QueuedResult, SendQueuedReport } from "./types";
+import type { BracketSnapshot, QueuedReport, QueuedResult, ResetMarker, SendQueuedReport } from "./types";
 
 // The offline-reporting store (ui-core §6.9, ADR-0003): the snapshot, the queue and everything that
 // moves them, with no React in it. The `manage` provider holds one and renders from it through
@@ -40,7 +40,7 @@ export interface QueueOwner {
 
 export interface OfflineDeps {
   tournamentId: string;
-  loadSnapshot: () => Promise<ActionResult<BracketSnapshot | null>>;
+  loadSnapshot: () => Promise<ActionResult<BracketSnapshot | ResetMarker | null>>;
   send: SendQueuedReport;
   /** A fresh read of one Match. Rejects like a network call, and for a read that was refused. */
   loadMatch: (matchId: string) => Promise<LiveMatch | null>;
@@ -99,6 +99,8 @@ export interface OfflineState {
   replaying: boolean;
   /** Set when the queue emptied after sending: `count` reports were sent. For the toast. */
   lastDrained: { count: number; at: number } | null;
+  /** Set when reports were thrown away because the Tournament was reset since they were entered. */
+  resetDiscarded: { count: number; at: number } | null;
   /** Every Pool of the Stage is complete in the projection while the queue holds reports: show "Next Stage starts once you're back online". */
   stageBoundaryReached: boolean;
   /** "Correct instead" on a Conflict: the screen opens the Match panel on `matchId`, then calls `clearCorrectionRequest`. */
@@ -179,6 +181,7 @@ export function createOfflineStore(deps: OfflineDeps) {
   let live: ReadonlyMap<string, QueuedReport["status"]> | null = null;
   let replaying = false;
   let lastDrained: OfflineState["lastDrained"] = null;
+  let resetDiscarded: OfflineState["resetDiscarded"] = null;
   let sentSinceEmpty = 0;
   let needsRecheck = false;
   let correctionRequest: OfflineState["correctionRequest"] = null;
@@ -257,6 +260,7 @@ export function createOfflineStore(deps: OfflineDeps) {
         : null,
       replaying,
       lastDrained,
+      resetDiscarded,
       stageBoundaryReached: (projection?.stageBoundaryReached ?? false) && counts.notSent > 0,
       correctionRequest,
     };
@@ -278,6 +282,16 @@ export function createOfflineStore(deps: OfflineDeps) {
   }
 
   // --- Reading the server ---------------------------------------------------------------
+
+  /** Throws away the reports entered before reset number `resetCount`: their Matches are gone. */
+  function discardReset(resetCount: number) {
+    const stale = active().filter((r) => (r.resetCount ?? 0) < resetCount);
+    if (stale.length === 0) return;
+    queue = queue.filter((r) => !stale.includes(r));
+    resetDiscarded = { count: stale.length, at: now() };
+    correctionRequest = null;
+    needsRecheck = false;
+  }
 
   /** Folds buffered live changes into `base`, which was read or produced meanwhile. */
   function withBuffered(base: BracketSnapshot): BracketSnapshot {
@@ -308,13 +322,15 @@ export function createOfflineStore(deps: OfflineDeps) {
   /** Returns whether the snapshot was read. A failure schedules a retry unless it's one retrying can't fix. */
   async function fetchSnapshot(): Promise<boolean> {
     buffer = { matches: [], removed: new Set() };
-    let result: ActionResult<BracketSnapshot | null>;
+    let result: ActionResult<BracketSnapshot | ResetMarker | null>;
     try {
       result = await withTimeout(deps.loadSnapshot, timeoutMs);
     } catch {
       result = { ok: false, error: { kind: "NetworkError" } };
     }
-    const folded = result.ok && result.value ? withBuffered(result.value) : null;
+    const read = result.ok ? result.value : null;
+    // A reset Tournament with no Matches reads as just its reset count.
+    const folded = read && "matches" in read ? withBuffered(read) : null;
     buffer = null;
     if (!result.ok && result.error.kind === "NotFoundError") {
       // The Tournament is gone (or no longer visible to this User): what was queued for it can't be sent.
@@ -332,6 +348,7 @@ export function createOfflineStore(deps: OfflineDeps) {
     refetchFailed = false;
     attempt = 0;
     snapshot = folded;
+    if (read) discardReset(read.resetCount ?? 0);
     recompute();
     return true;
   }
@@ -444,7 +461,9 @@ export function createOfflineStore(deps: OfflineDeps) {
     if (result.outcome === "paused") pausedFor = result.reason ?? "signedOut";
     recompute();
 
-    if (result.outcome === "offline") scheduleRetry();
+    // Another run reads the snapshot again, which discards what the reset left behind.
+    if (result.outcome === "reset") void request({ refetch: true, force });
+    else if (result.outcome === "offline") scheduleRetry();
     else if (result.outcome === "done") attempt = 0;
   }
 
@@ -467,6 +486,7 @@ export function createOfflineStore(deps: OfflineDeps) {
       matchId,
       position: queuedPosition(match),
       bracketId: snapshot.bracketId,
+      ...(snapshot.resetCount ? { resetCount: snapshot.resetCount } : {}),
       participantAId: match.participantAId,
       participantBId: match.participantBId,
       result,
@@ -498,7 +518,14 @@ export function createOfflineStore(deps: OfflineDeps) {
     }
 
     const response = await sending(
-      () => deps.send({ tournamentId: deps.tournamentId, matchId, version, result }),
+      () =>
+        deps.send({
+          tournamentId: deps.tournamentId,
+          matchId,
+          version,
+          result,
+          ...(snapshot?.resetCount ? { resetCount: snapshot.resetCount } : {}),
+        }),
       timeoutMs,
     );
     if (response.ok) {
@@ -510,7 +537,11 @@ export function createOfflineStore(deps: OfflineDeps) {
       if (outcome.kind === "queued") scheduleRetry();
       return outcome;
     }
-    return { kind: "rejected", error: response.error };
+    const { error } = response;
+    if (error.kind === "RuleViolationError" && error.rule === "TOURNAMENT_RESET") {
+      void request({ refetch: true });
+    }
+    return { kind: "rejected", error };
   }
 
   // --- Editing the queue -----------------------------------------------------------------

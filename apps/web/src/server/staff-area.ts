@@ -30,6 +30,8 @@ export interface StaffArea {
    */
   eventStaff: boolean;
   status: TournamentStatus;
+  /** How many times it has been reset to Draft. */
+  resetCount: number;
   published: boolean;
   role: Role;
   /**
@@ -71,6 +73,7 @@ export async function findStaffArea(
       name: true,
       slug: true,
       status: true,
+      resetCount: true,
       published: true,
       ...effectiveRoleSelect(userId),
       event: { select: { id: true, slug: true, name: true, ...effectiveRoleSelect(userId).event.select } },
@@ -79,7 +82,7 @@ export async function findStaffArea(
   const role = effectiveRoleOfRow(tournament);
   // A deleted Tournament is a 404 for its staff too (ui-core spec §5.2).
   if (!tournament || tournament.deletedAt || !role) return null;
-  const { id, name, status, published, event } = tournament;
+  const { id, name, status, resetCount, published, event } = tournament;
   const siblings = event
     ? await tx.tournament.findMany({
         where: { eventId: event.id, deletedAt: null, ...staffedBy(userId) },
@@ -96,6 +99,7 @@ export async function findStaffArea(
     // Same rule as findEventStaffArea: a role on a live Event.
     eventStaff: !!event && !event.deletedAt && event.roles.length > 0,
     status,
+    resetCount,
     published,
     role,
     eventTournaments: siblings.flatMap((t) => {

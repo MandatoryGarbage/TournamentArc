@@ -51,6 +51,7 @@ const eventTypes: Record<LiveUpdateEventType, true> = {
   "participant.updated": true,
   "tournament.updated": true,
   "participants.changed": true,
+  "tournament.reset": true,
 };
 
 /** `connecting` until the room is joined; `live` while joined; `reconnecting` once the link drops. */

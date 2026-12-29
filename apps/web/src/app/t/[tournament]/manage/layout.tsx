@@ -34,6 +34,7 @@ export default async function ManageLayout({
       eventSlug={area.eventSlug}
       role={area.role}
       status={area.status}
+      resetCount={area.resetCount}
       owner={{ id: area.user.id, name: area.user.name }}
     >
       <div

@@ -166,6 +166,8 @@ export interface SetupPage {
   brackets: SetupBracket[];
   status: TournamentStatus;
   published: boolean;
+  /** Matches with a result, which Reset Tournament would delete. */
+  resultCount: number;
   checkIn: SetupCheckIn;
 
   /** Registration is open (registration spec §3.1). Only a standalone Tournament has the toggle. */
@@ -181,6 +183,7 @@ export interface SetupPage {
     name: string;
     slug: string;
     published: boolean;
+    registrationOpen: boolean;
     /** The zone its Tournaments start in, or `null` until an Event Admin sets one. */
     timeZone: string | null;
     /** `YYYY-MM-DD`: its Tournaments have to start within these dates. */
@@ -215,6 +218,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
                 name: true,
                 slug: true,
                 published: true,
+                registrationOpen: true,
                 timeZone: true,
                 startDate: true,
                 endDate: true,
@@ -273,8 +277,11 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
     // A round robin Pool names its Rounds "Round 1"…, but a Bracket after it has Rounds to name by hand.
     const bracketNaming = engineFormat;
 
+    const resultCount = await tx.match.count({ where: { tournamentId, status: "COMPLETED" } });
+
     return {
       tournamentId,
+      resultCount,
       name: tournament.name,
       slug: tournament.slug,
       description: tournament.description,
@@ -356,6 +363,7 @@ export async function setupPage(db: Db, actingUserId: string, input: SetupPageIn
         name: event.name,
         slug: event.slug,
         published: event.published,
+        registrationOpen: event.registrationOpen,
         timeZone: event.timeZone,
         startDate: formatDateOnly(event.startDate),
         endDate: event.endDate && formatDateOnly(event.endDate),

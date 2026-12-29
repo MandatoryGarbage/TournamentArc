@@ -22,7 +22,7 @@ import { panelMatchFromSnapshot, type LocalPanelMatch } from "@/lib/offline/over
 import type { ActionResult } from "@/lib/operations/result";
 import { DEFAULT_TIMEOUT_MS, useOperation } from "@/lib/operations/use-operation";
 import { CorrectResult } from "./correct-result";
-import { isStale, MatchChangedNotice, useFreshMatch } from "./match-changed";
+import { isReset, isStale, MatchChangedNotice, mayBeGone, useFreshMatch } from "./match-changed";
 import { outcomeOf, WinnerBlock } from "./outcome";
 import {
   callMatchPanelAction,
@@ -129,7 +129,20 @@ function MatchOrParticipant({
 }
 
 type Loaded =
-  { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; match: LocalPanelMatch };
+  | { status: "loading" }
+  | { status: "reset" }
+  | { status: "failed"; message: string }
+  | { status: "ready"; match: LocalPanelMatch };
+
+/** What a panel left open on a deleted Match shows. */
+function ResetNotice() {
+  return (
+    <PanelHeader>
+      <PanelTitle>This Tournament was reset</PanelTitle>
+      <PanelDescription>This Match and its result no longer exist.</PanelDescription>
+    </PanelHeader>
+  );
+}
 
 type SelectParticipant = (participantId: string, from: HTMLElement) => void;
 
@@ -189,6 +202,7 @@ function MatchLoader({
     if (mine !== latest.current) return;
     if (result.ok) setLoaded({ status: "ready", match: result.value });
     else if (result.error.kind === "NetworkError" || result.error.kind === "TimeoutError") fallBack();
+    else if (isReset(result.error)) setLoaded({ status: "reset" });
     else setLoaded({ status: "failed", message: "Couldn't load this Match." });
   }, [tournamentId, matchId]);
 
@@ -199,6 +213,8 @@ function MatchLoader({
   }, [load, preferLocal]);
 
   const shown: Loaded = preferLocal && local ? { status: "ready", match: local } : loaded;
+
+  if (shown.status === "reset") return <ResetNotice />;
 
   if (shown.status !== "ready") {
     return (
@@ -325,9 +341,10 @@ function MatchDetails({
 
   // The Match changed under the Organizer (spec §6.7): the screen's live version moved ahead of the
   // one loaded, or the server rejected a save as stale. Either way look at it as it is now.
-  const { fresh, check } = useFreshMatch({
+  const { fresh, reset, check } = useFreshMatch({
     tournamentId,
     matchId: loadedMatch.matchId,
+    resetCount: loadedMatch.resetCount,
     trigger:
       liveVersion === "gone" || (liveVersion !== undefined && liveVersion > loadedMatch.version)
         ? liveVersion
@@ -343,6 +360,11 @@ function MatchDetails({
     // `ops` is rebuilt every render; `stale` is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale, check]);
+
+  const gone = ops.some((op) => op.state.status === "failed" && mayBeGone(op.state.error));
+  useEffect(() => {
+    if (gone) void check();
+  }, [gone, check]);
 
   const changed = fresh && fresh.version > loadedMatch.version ? fresh : null;
   // Someone else completed a Match this panel still had open: keep what was entered, offer to correct.
@@ -390,6 +412,8 @@ function MatchDetails({
       <span className="flex min-h-12 min-w-0 items-center gap-2">{label}</span>
     );
   };
+
+  if (reset) return <ResetNotice />;
 
   return (
     <>

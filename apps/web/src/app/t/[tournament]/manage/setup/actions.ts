@@ -6,6 +6,7 @@ import { runOperation } from "@/lib/operations/server";
 import { requireUser } from "@/server/auth";
 import { setCheckInEnabled } from "@/server/check-in";
 import { getDb } from "@/server/db";
+import { resetTournament } from "@/server/reset-tournament";
 import { setRegistrationOpen } from "@/server/self-registration";
 import {
   deleteTournament,
@@ -75,6 +76,16 @@ export async function setRegistrationOpenAction(input: { tournamentId: string; o
     revalidateSetup();
     revalidatePublicPages();
     return result;
+  });
+}
+
+/** Returns a started Tournament to Draft, deleting everything produced by play. */
+export async function resetTournamentAction(input: { tournamentId: string }) {
+  return runOperation(async () => {
+    await resetTournament(getDb(), (await requireUser()).id, input);
+    revalidateSetup();
+    revalidatePublicPages();
+    revalidateEventPages();
   });
 }
 

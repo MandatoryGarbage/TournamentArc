@@ -1,6 +1,7 @@
 import { matchPanelInput, type MatchPanelInput, type MatchPanelMatch } from "@tournamentarc/shared";
 import type { Match, Participant } from "@tournamentarc/db";
 import { NotFoundError } from "./errors";
+import { tournamentReset } from "./reset-tournament";
 import { effectiveRoleOf } from "./effective-role";
 import { parseInput, requireStaffRole, type Db } from "./operation";
 import { roundNamer, roundNaming, type RoundNamer } from "./round-names";
@@ -20,7 +21,7 @@ export async function matchPanel(
   actingUserId: string,
   input: MatchPanelInput,
 ): Promise<MatchPanelMatch> {
-  const { tournamentId, matchId } = parseInput(matchPanelInput, input);
+  const { tournamentId, matchId, resetCount: seen } = parseInput(matchPanelInput, input);
   return db.$transaction(async (tx) => {
     requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
@@ -30,8 +31,17 @@ export async function matchPanel(
       relationLoadStrategy: "join",
       include: { participantA: true, participantB: true, pool: { include: { stage: true } } },
     });
-    if (!match) throw new NotFoundError("Match", matchId);
-    return toPanel(match, roundNamer(await roundNaming(tx, tournamentId)));
+    const { status, resetCount } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { status: true, resetCount: true },
+    });
+    if (!match) {
+      // Gone because of a reset: newer than the copy the panel holds, or, for a panel with none, still in Draft.
+      const reset = seen === undefined ? status === "DRAFT" && resetCount > 0 : resetCount > seen;
+      throw reset ? tournamentReset() : new NotFoundError("Match", matchId);
+    }
+    const panel = toPanel(match, roundNamer(await roundNaming(tx, tournamentId)));
+    return resetCount > 0 ? { ...panel, resetCount } : panel;
   }, snapshot);
 }
 

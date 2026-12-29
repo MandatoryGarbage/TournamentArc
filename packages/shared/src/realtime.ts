@@ -155,6 +155,15 @@ export const participantsChangedEvent = z.object({
   tournamentId: id,
 });
 
+/**
+ * An Admin reset the Tournament to Draft: every Match, result, DQ and Placement is gone, and every
+ * Stage is in Draft. Queued reports made before it are discarded.
+ */
+export const tournamentResetEvent = z.object({
+  type: z.literal("tournament.reset"),
+  tournamentId: id,
+});
+
 export const liveUpdateEvent = z.discriminatedUnion("type", [
   matchUpdatedEvent,
   poolCompletedEvent,
@@ -167,6 +176,7 @@ export const liveUpdateEvent = z.discriminatedUnion("type", [
   participantUpdatedEvent,
   tournamentUpdatedEvent,
   participantsChangedEvent,
+  tournamentResetEvent,
 ]);
 export type LiveUpdateEvent = z.infer<typeof liveUpdateEvent>;
 export type LiveUpdateEventType = LiveUpdateEvent["type"];
