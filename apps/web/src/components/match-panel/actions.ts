@@ -19,7 +19,11 @@ interface MatchInput {
 
 const refresh = revalidateManage;
 
-export async function loadMatchPanelAction(input: { tournamentId: string; matchId: string }) {
+export async function loadMatchPanelAction(input: {
+  tournamentId: string;
+  matchId: string;
+  resetCount?: number;
+}) {
   return runOperation(async () => matchPanel(getDb(), (await requireUser()).id, input));
 }
 

@@ -38,7 +38,8 @@ Relationships are given as cardinalities. "Derived" means the bracket engine can
 - Grand Finals Reset on/off. Only applies to Double Elimination, and is on by default.
 - Name Rounds from: Top 8 (the default), Top 16, Top 32 or Off. From which Round on Rounds are named instead of numbered (CONTEXT.md, Round). Display only, so unlike the other settings it can be changed at any time, even after Stage 1 starts.
 - Round names: names an Admin gives individual Rounds by hand ("Pools Finals"), keyed by side and Round number, one per Round for the whole Bracket (not per Stage or Pool). A custom name replaces the generated one everywhere, whatever Name Rounds from says. Display only, changeable at any time. Stored with the Format and Bracket size they were written for, and ignored (so effectively cleared) once either changes. Empty means the generated name.
-- Status: **Draft** → **Started** → **Completed**. Derived: Started when the first Stage starts, Completed when the last Stage completes.
+- Status: **Draft** → **Started** → **Completed**. Derived: Started when the first Stage starts, Completed when the last Stage completes. Reset Tournament (4.7) returns it to Draft.
+- Reset count: how many times it has been reset. A Queued report entered before a reset carries a lower count.
 - Has many Stages (ordered), Participants, and staff roles.
 
 ### Staff role
@@ -156,6 +157,7 @@ Each event is published to the Tournament's room after its transaction commits:
 - `pool.reopened`, `stage.reopened`, `tournament.reopened`: a correction (or an undone DQ from the Tournament) made a completed Pool, Stage or Tournament incomplete again, so it is Started once more. Each carries the same identifiers as its `*.completed` counterpart; `*.completed` is unchanged.
 - `participant.updated`: DQ from the Tournament applied or undone.
 - `tournament.updated`: Name Rounds from or the Round names changed after Stage 1 started.
+- `tournament.reset`: an Admin reset the Tournament to Draft (4.7).
 
 ## 4. Rules
 
@@ -227,6 +229,20 @@ These checks run whenever Stages, Participants or Format change while the Tourna
 - There are never tie-breaks.
 - A Participant knocked out by a DQ gets the Placement of that Round, unless they never played a Match (every Match they had was a DQ or a Bye). In that case they get no Placement.
 - Results decided by DQ are stored separately from played Scores, so rankings can leave them out.
+
+### 4.7 Reset Tournament
+
+- **Who:** an Admin, from Setup, confirmed by typing the Tournament's name. Standalone Tournaments and ones in an Event alike.
+- **Requires:** the Tournament is Started or Completed.
+- **Effect**, in one transaction:
+  - Every Stage and the Tournament go back to Draft.
+  - Every Match (with its Score, DQ and corrections), every DQ from the Tournament and every Placement is deleted. Round robin Standings are worked out from Matches, so they go too.
+  - The reset count goes up by one.
+- **Kept:** Participants (Entry Names, Seeds, check-in marks), Stages and their settings (First To and its overrides, Round names), staff, description and settings.
+- **Left alone:** Published, registration and check-in. A standalone Tournament's registration stays closed; in an Event it follows the Event's switch, so it takes entries again at once if that's open.
+- **Live:** publishes `tournament.reset`. Pages refetch, and a Match panel left open on a deleted Match says the Tournament was reset.
+- **Queued reports** made before the reset are never sent: each device discards them and says so the next time it reads the Tournament, and the server refuses one that arrives anyway.
+- It can't be undone. Resetting a single Stage, or keeping results while changing settings, isn't possible.
 
 ## 5. Open questions
 

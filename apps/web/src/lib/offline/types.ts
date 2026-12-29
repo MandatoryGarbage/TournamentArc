@@ -13,6 +13,8 @@ import type { LocalRejectionReason, OperationFailure } from "@/lib/operations/re
  */
 export interface BracketSnapshot {
   tournamentId: string;
+  /** How many times the Tournament has been reset. Absent means never. */
+  resetCount?: number;
   /**
    * Layout, Grand Finals Reset setting and DQs from the Tournament, in the engine's terms (Seeds).
    * `null` while the first Stage is a round robin Stage (`roundRobin`): its Matches never chain, so
@@ -70,6 +72,11 @@ export interface SnapshotPool {
   stageName: string;
 }
 
+/** Read in place of a snapshot when a reset Tournament has no Matches. */
+export interface ResetMarker {
+  resetCount: number;
+}
+
 /** Key into `BracketSnapshot.roundNames`: the stored side and Round number. */
 export const snapshotRoundKey = (side: LiveMatch["side"], round: number): string => `${side}:${round}`;
 
@@ -108,6 +115,8 @@ export interface QueuedReport {
    * told apart, which is read as "the snapshot's Bracket".
    */
   bracketId?: string | null;
+  /** The snapshot's `resetCount` when the report was entered. Absent means 0. */
+  resetCount?: number;
   /** The Match's two Participants when the report was entered. Sent only if the server still has them. */
   participantAId: string;
   participantBId: string;
@@ -130,4 +139,5 @@ export type SendQueuedReport = (input: {
   matchId: string;
   version: number;
   result: QueuedResult;
+  resetCount?: number;
 }) => Promise<{ ok: true; value: QueuedReportResponse } | { ok: false; error: OperationFailure }>;

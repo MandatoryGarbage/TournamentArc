@@ -63,6 +63,7 @@ describe("findStaffArea", () => {
       eventName: null,
       eventStaff: false,
       status: "DRAFT",
+      resetCount: 0,
       published: false,
       role: "ADMIN",
       eventTournaments: [],

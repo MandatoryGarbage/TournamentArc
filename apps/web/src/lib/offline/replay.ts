@@ -39,8 +39,9 @@ export type ReplayResult = {
   /**
    * `done`: nothing left to try (some reports may be Conflicts). `offline`: the connection failed;
    * retry on a backoff. `paused`: signed out; resume after signing in. `notAllowed`: access was removed.
+   * `reset`: the Tournament was reset since a report was entered; read the snapshot again.
    */
-  outcome: "done" | "offline" | "paused" | "notAllowed";
+  outcome: "done" | "offline" | "paused" | "notAllowed" | "reset";
   reason?: "signedOut";
   /** Every report with its final status. Reports that were sent stay, as `sent`; see `removeSent`. */
   queue: QueuedReport[];
@@ -147,6 +148,7 @@ export async function replayQueue(input: ReplayInput): Promise<ReplayResult> {
       matchId: match.id,
       version: match.version,
       result: r.result,
+      ...(r.resetCount ? { resetCount: r.resetCount } : {}),
     });
 
     if (response.ok) {
@@ -174,6 +176,11 @@ export async function replayQueue(input: ReplayInput): Promise<ReplayResult> {
       );
       onUpdate?.(queue);
       return finish("notAllowed");
+    }
+
+    if (error.kind === "RuleViolationError" && error.rule === "TOURNAMENT_RESET") {
+      update(r.id, { status: "queued" });
+      return finish("reset");
     }
 
     const lostResponseCandidate =

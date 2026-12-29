@@ -809,3 +809,79 @@ describe("the stage boundary", () => {
     expect([...store.getState().projection!.pools.values()].some((p) => p.provisional)).toBe(true);
   });
 });
+
+describe("after a Tournament reset", () => {
+  it("discards what was queued before it, says how many, and sends nothing", async () => {
+    const { server, store, report, send, loadSnapshot } = await setup();
+    goOffline(store);
+    await report(winnersAt(1, 1));
+    await report(winnersAt(1, 2));
+    // Reset and started again: the same Bracket positions and Participants, new reset count.
+    loadSnapshot.mockImplementation(async () => ({
+      ok: true,
+      value: { ...server.fetch(), resetCount: 1 },
+    }));
+
+    store.reportConnection("live");
+    store.reportResync();
+    await store.idle();
+
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().queue).toEqual([]);
+    expect(store.getState().resetDiscarded).toEqual({ count: 2, at: 1_000 });
+  });
+
+  it("discards them when the reset Tournament has no Matches", async () => {
+    const { store, report, send, loadSnapshot } = await setup();
+    goOffline(store);
+    await report(winnersAt(1, 1));
+    loadSnapshot.mockImplementation(async () => ({ ok: true, value: { resetCount: 1 } as never }));
+
+    store.reportConnection("live");
+    store.reportEvent({ type: "tournament.reset", tournamentId: "t1" });
+    await store.idle();
+
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().enabled).toBe(false);
+    expect(store.getState().counts.notSent).toBe(0);
+    expect(store.getState().resetDiscarded?.count).toBe(1);
+  });
+
+  it("reads again when the server refuses a report as made before a reset", async () => {
+    const { server, store, report, send, loadSnapshot } = await setup();
+    goOffline(store);
+    await report(winnersAt(1, 1));
+    send.mockImplementationOnce(async () => {
+      loadSnapshot.mockImplementation(async () => ({
+        ok: true,
+        value: { ...server.fetch(), resetCount: 1 },
+      }));
+      return {
+        ok: false,
+        error: { kind: "RuleViolationError", rule: "TOURNAMENT_RESET", message: "reset" },
+      };
+    });
+
+    store.reportConnection("live");
+    await store.sendNow();
+    await store.idle();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(store.getState().queue).toEqual([]);
+    expect(store.getState().resetDiscarded?.count).toBe(1);
+  });
+
+  it("keeps what was queued since the reset, and sends it", async () => {
+    const snapshot = { ...makeSnapshot({ seeds: 8 }), resetCount: 1 };
+    const { store, report, send } = await setup({ snapshot });
+    goOffline(store);
+    await report(winnersAt(1, 1));
+
+    store.reportConnection("live");
+    await store.sendNow();
+    await store.idle();
+
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ resetCount: 1 }));
+    expect(store.getState().resetDiscarded).toBeNull();
+  });
+});

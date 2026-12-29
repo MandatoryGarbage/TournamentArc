@@ -41,6 +41,12 @@ export async function bracketSnapshot(
     // Either Staff role will do: an Admin also counts as an Organizer.
     requireStaffRole(await effectiveRoleOf(tx, tournamentId, actingUserId), "ORGANIZER");
 
+    const { resetCount } = await tx.tournament.findUniqueOrThrow({
+      where: { id: tournamentId },
+      select: { resetCount: true },
+    });
+    const reset = resetCount > 0 ? { resetCount } : {};
+
     const seq = await loadSequence(tx, tournamentId);
     // Blocked Stages only happen in Draft, and a Draft Tournament has no Matches.
     if (seq.status !== "ok") return null;
@@ -71,6 +77,7 @@ export async function bracketSnapshot(
       const participants = members(loaded.seeds, inStage);
       return {
         tournamentId,
+        ...reset,
         running: null,
         bracketId: null,
         roundRobin: { stage: loaded.stage },
@@ -98,8 +105,8 @@ export async function bracketSnapshot(
     const positions: { side: EngineSide; round: number }[] = bracket.running.layout.matches.map(
       (m) => m.position,
     );
-    const reset = bracket.running.layout.grandFinalsReset;
-    if (reset) positions.push(reset.position);
+    const finalsReset = bracket.running.layout.grandFinalsReset;
+    if (finalsReset) positions.push(finalsReset.position);
     const roundNames: Record<string, string> = {};
     for (const p of positions)
       roundNames[snapshotRoundKey(storedSide[p.side], p.round)] = roundName(naming, p);
@@ -107,6 +114,7 @@ export async function bracketSnapshot(
 
     return {
       tournamentId,
+      ...reset,
       running: bracket.running,
       bracketId: bracket.bracketId,
       roundRobin: null,

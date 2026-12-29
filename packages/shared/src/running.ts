@@ -237,11 +237,18 @@ export const sendQueuedReportInput = z.object({
   matchId: id,
   version,
   result: correctedResult,
+  /** The Tournament's reset count when the report was entered. Absent means 0. */
+  resetCount: z.number().int().nonnegative().optional(),
 });
 export type SendQueuedReportInput = z.input<typeof sendQueuedReportInput>;
 
 /** The Match panel (UI spec §6.4): a read of one Match, so it takes no version. */
-export const matchPanelInput = z.object({ tournamentId: id, matchId: id });
+export const matchPanelInput = z.object({
+  tournamentId: id,
+  matchId: id,
+  /** The reset count of the copy the panel holds, so a Match that's gone can be told from a reset. */
+  resetCount: z.number().int().nonnegative().optional(),
+});
 export type MatchPanelInput = z.input<typeof matchPanelInput>;
 
 /** One side of a Match in the Match panel. `seed` is set once the Tournament's Seeds are. */
@@ -256,6 +263,8 @@ export interface MatchPanelParticipant {
  * Report result and DQ in a Match take. A Pending Match may not have both Participants yet.
  */
 export interface MatchPanelMatch {
+  /** The Tournament's reset count, when it has been reset. */
+  resetCount?: number;
   matchId: string;
   version: number;
   status: "PENDING" | "READY" | "IN_PROGRESS" | "COMPLETED";

@@ -3,6 +3,7 @@ import type { SetupPage } from "@/server/setup-page";
 import { closeCheckInAction, openCheckInAction } from "../participants/check-in-actions";
 import {
   deleteTournamentAction,
+  resetTournamentAction,
   saveSettingsAction,
   setCheckInEnabledAction,
   setPublishedAction,
@@ -15,6 +16,7 @@ import { ProjectedSection } from "./projected-section";
 import { PublishControl } from "./publish-control";
 import { ReadinessChecklistView } from "./readiness-checklist";
 import { RegistrationControl } from "./registration-control";
+import { ResetTournament } from "./reset-tournament";
 import { SeedsSection } from "./seeds-section";
 import { SettingsSection } from "./settings-section";
 import { StaffSection } from "./staff-section";
@@ -77,6 +79,16 @@ export function SetupDashboard({ setup }: { setup: SetupPage }) {
       <SeedsSection setup={setup} />
       <StaffSection setup={setup} />
       <ProjectedSection setup={setup} />
+      {/* The danger zone: what can't be undone. */}
+      {setup.status !== "DRAFT" && (
+        <ResetTournament
+          tournamentId={setup.tournamentId}
+          name={setup.name}
+          resultCount={setup.resultCount}
+          eventRegistrationOpen={(setup.event?.published && setup.event.registrationOpen) ?? false}
+          action={resetTournamentAction}
+        />
+      )}
       <DeleteTournament
         tournamentId={setup.tournamentId}
         name={setup.name}

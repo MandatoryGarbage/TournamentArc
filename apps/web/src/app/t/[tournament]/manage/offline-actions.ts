@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidateManage } from "@/server/revalidate-tournament";
-import type { BracketSnapshot, QueuedReportResponse, QueuedResult } from "@/lib/offline/types";
+import type { BracketSnapshot, QueuedReportResponse, QueuedResult, ResetMarker } from "@/lib/offline/types";
 import { runOperation } from "@/lib/operations/server";
 import type { ActionResult } from "@/lib/operations/result";
 import { getCurrentUser, requireUser } from "@/server/auth";
@@ -10,6 +10,7 @@ import { getDb } from "@/server/db";
 import { toLiveMatch } from "@/server/live-updates";
 import { dqInMatch, reportResult } from "@/server/matches";
 import { readMatch } from "@/server/match-read";
+import { requireNotResetSince, resetCountOf } from "@/server/reset-tournament";
 import { parseInput } from "@/server/operation";
 import { sendQueuedReportInput, type LiveMatch } from "@tournamentarc/shared";
 
@@ -19,8 +20,13 @@ import { sendQueuedReportInput, type LiveMatch } from "@tournamentarc/shared";
 
 export async function loadBracketSnapshotAction(input: {
   tournamentId: string;
-}): Promise<ActionResult<BracketSnapshot | null>> {
-  return runOperation(async () => bracketSnapshot(getDb(), (await requireUser()).id, input));
+}): Promise<ActionResult<BracketSnapshot | ResetMarker | null>> {
+  return runOperation(async () => {
+    const snapshot = await bracketSnapshot(getDb(), (await requireUser()).id, input);
+    if (snapshot) return snapshot;
+    const resetCount = await resetCountOf(getDb(), input.tournamentId);
+    return resetCount > 0 ? { resetCount } : null;
+  });
 }
 
 /**
@@ -33,12 +39,14 @@ export async function sendQueuedReportAction(raw: {
   matchId: string;
   version: number;
   result: QueuedResult;
+  resetCount?: number;
 }): Promise<ActionResult<QueuedReportResponse>> {
   return runOperation(async () => {
     const userId = (await requireUser()).id;
     // A Server Action's argument is whatever the browser sent, and the result picks the operation, so
     // it is checked before anything runs.
-    const { tournamentId, matchId, version, result } = parseInput(sendQueuedReportInput, raw);
+    const { tournamentId, matchId, version, result, resetCount } = parseInput(sendQueuedReportInput, raw);
+    await requireNotResetSince(getDb(), userId, tournamentId, resetCount);
     const input = { tournamentId, matchId, version };
     const written =
       result.outcome === "PLAYED"

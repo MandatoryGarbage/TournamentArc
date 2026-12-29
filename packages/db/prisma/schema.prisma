@@ -250,6 +250,9 @@ model Tournament {
   /// Cached: STARTED when the first Stage starts, COMPLETED when the last Stage completes.
   /// Kept in step by the operations that start and complete Stages, in the same transaction.
   status           TournamentStatus @default(DRAFT)
+  /// How many times an Admin has reset it to Draft (Reset Tournament). A Queued report made before a
+  /// reset carries a lower count, so it's discarded and never sent against the new Matches.
+  resetCount       Int              @default(0)
   /// Published: anyone can see it. Unpublished: only its staff can (ui-core spec §5.3). A new
   /// Tournament starts Unpublished. Starting Stage 1 publishes it, and an Admin can Unpublish it
   /// from any state, and it only hides: results keep going through. In an Unpublished

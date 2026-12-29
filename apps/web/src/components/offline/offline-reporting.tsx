@@ -84,6 +84,7 @@ export function OfflineReporting({
   eventSlug = null,
   role,
   status,
+  resetCount = 0,
   owner,
   children,
 }: {
@@ -93,6 +94,8 @@ export function OfflineReporting({
   role: Role;
   /** Only a started Tournament has a Bracket to snapshot. */
   status: TournamentStatus;
+  /** How many times the Tournament has been reset: a saved queue may be from before. */
+  resetCount?: number;
   /** The signed-in User when the provider mounts: the queue's owner (spec §6.9). */
   owner: QueueOwner;
   children: ReactNode;
@@ -113,8 +116,23 @@ export function OfflineReporting({
 
   useEffect(() => store.start(), [store]);
   useEffect(() => {
-    if (status === "STARTED") void store.load();
-  }, [store, status]);
+    if (status === "STARTED" || resetCount > 0) void store.load();
+  }, [store, status, resetCount]);
+
+  // Said until dismissed: what was entered on this device is gone.
+  const resetAt = state.resetDiscarded?.at;
+  const resetReports = state.resetDiscarded?.count ?? 0;
+  useEffect(() => {
+    if (resetAt === undefined) return;
+    toast.warning("This Tournament was reset", {
+      description:
+        resetReports === 1
+          ? "1 queued report on this device was discarded. It wasn't sent."
+          : `${resetReports} queued reports on this device were discarded. They weren't sent.`,
+      duration: Infinity,
+      closeButton: true,
+    });
+  }, [resetAt, resetReports]);
 
   // "N reports sent" once the queue has drained (spec §6.9). The changed Matches flash through the live refresh.
   const drainedAt = state.lastDrained?.at;

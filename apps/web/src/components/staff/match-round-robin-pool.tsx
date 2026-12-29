@@ -80,12 +80,14 @@ export function MatchRoundRobinPool({
           onClose={() => setPicked(null)}
         />
       )}
-      {interactive && (
+      {(interactive || matchId !== null) && (
         <MatchAndParticipantPanels
           tournamentId={tournamentId}
           slug={slug}
           matchId={matchId}
-          liveVersion={data.matches.find((m) => m.matchId === matchId)?.version}
+          liveVersion={
+            data.matches.find((m) => m.matchId === matchId)?.version ?? (matchId ? "gone" : undefined)
+          }
           onClose={() => setMatchId(null)}
         />
       )}

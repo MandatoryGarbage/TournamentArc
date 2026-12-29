@@ -23,6 +23,7 @@ const area = (over: Partial<StaffAreaContext> = {}): StaffAreaContext => ({
   eventName: "December Monthly",
   eventStaff: false,
   status: "DRAFT",
+  resetCount: 0,
   published: false,
   role: "ADMIN",
   eventTournaments: [{ slug: "sf6", name: "SF6", status: "DRAFT", published: false, role: "ADMIN" }],

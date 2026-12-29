@@ -60,6 +60,7 @@ const setupWith = (stages: SetupPage["stages"], over: Partial<SetupPage> = {}): 
   brackets: [],
   status: "DRAFT",
   published: false,
+  resultCount: 0,
   checkIn: { enabled: false, open: false, checkedInCount: 0, notCheckedInCount: 0 },
   registrationOpen: false,
   participants,
