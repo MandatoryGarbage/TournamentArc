@@ -217,8 +217,8 @@ model Player {
 model Title {
   id             String @id @default(cuid())
   name           String @unique
-  /// The First To a new Tournament's default "Bracket" Stage starts with. Set by migrations, one game
-  /// at a time: there is no UI for it.
+  /// The First To a new Tournament's default "Bracket" Stage starts with. Set by the seed and by
+  /// migrations: there is no UI for it.
   defaultFirstTo Int    @default(2)
 
   tournaments Tournament[]
