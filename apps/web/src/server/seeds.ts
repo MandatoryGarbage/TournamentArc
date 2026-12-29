@@ -77,7 +77,29 @@ function shuffle<T>(items: T[], random: () => number): T[] {
   return result;
 }
 
-/** Gives `participantIds` Seeds 1, 2, 3… in order. They must be every Participant in the Tournament. */
+/**
+ * Renumbers the seeded Participants 1, 2, 3… in their current order, closing any gap left by ones
+ * that were removed. Unseeded Participants stay unseeded. The caller has locked the Tournament and
+ * checked it's in Draft.
+ */
+export async function closeSeedGaps(tx: Tx, tournamentId: string): Promise<void> {
+  const seeded = await tx.participant.findMany({
+    where: { tournamentId, seed: { not: null } },
+    select: { id: true, seed: true },
+    orderBy: [{ seed: "asc" }, { id: "asc" }],
+  });
+  if (seeded.every((p, i) => p.seed === i + 1)) return;
+  await writeSeeds(
+    tx,
+    tournamentId,
+    seeded.map((p) => p.id),
+  );
+}
+
+/**
+ * Gives `participantIds` Seeds 1, 2, 3… in order, and leaves any other Participant in the Tournament
+ * without one.
+ */
 async function writeSeeds(tx: Tx, tournamentId: string, participantIds: string[]): Promise<Participant[]> {
   // The unique index on (Tournament, Seed) is checked row by row, so a reorder could collide with a
   // Seed that's about to move. Clearing them first avoids that.

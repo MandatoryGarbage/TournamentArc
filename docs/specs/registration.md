@@ -114,7 +114,7 @@ An Unpublished Tournament, or one in an Unpublished Event, has registration clos
 
 ### 5.4 Dropping
 
-- A Player can **drop** a Tournament until it starts (Tournament core §4.2). Dropping removes that Participant only. In an Event, a Registration with no Tournaments left is removed (events spec §5.2).
+- A Player can **drop** a Tournament until it starts (Tournament core §4.2). Dropping removes that Participant only, and the Seeds below it move up one so there's no gap (as when an Admin removes a Participant, §6.3 included). In an Event, a Registration with no Tournaments left is removed (events spec §5.2).
 - Dropping works even after registration has closed, as long as the Tournament is still in Draft.
 - **Drop is always confirmed inline** on the row, never done by one press. The confirmation says plainly when the Player **can't re-enter**: while registration is closed, and while check-in is open (§6.1), because registration is closed then too. When they can re-enter, it says nothing of the kind.
 - **Rename and Drop stay available after a Player has checked in**, until the Tournament starts. Dropping removes the entry and its check-in together.

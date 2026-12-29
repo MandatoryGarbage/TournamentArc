@@ -17,6 +17,7 @@ import {
   publishAfterCommit,
   type LiveUpdatePublisher,
 } from "./live-updates";
+import { closeSeedGaps } from "./seeds";
 import { runStageChecks } from "./stage-checks";
 
 // Participants can only change while the Tournament is in Draft: once the first Stage starts,
@@ -104,8 +105,8 @@ export async function editParticipant(
 }
 
 /**
- * Admin only, while in Draft. The Player stays, so they can be added again later. The other
- * Participants keep their Seeds, so there may be a gap. Returns the rerun Stage checks.
+ * Admin only, while in Draft. The Player stays, so they can be added again later. The seeded
+ * Participants below move up to close the gap. Returns the rerun Stage checks.
  */
 export async function removeParticipant(
   db: Db,
@@ -126,8 +127,9 @@ export async function removeParticipant(
 }
 
 /**
- * Deletes the Participants and keeps the Registrations in step, as an Admin removing them would: the
- * one place Participants are removed. The caller has locked the Tournament and checked the rules.
+ * Deletes the Participants, renumbers the remaining Seeds and keeps the Registrations in step, as an
+ * Admin removing them would: the one place Participants are removed. The caller has locked the
+ * Tournament and checked it's in Draft.
  */
 export async function deleteParticipants(
   tx: Tx,
@@ -135,6 +137,7 @@ export async function deleteParticipants(
   participants: readonly { id: string; playerId: string }[],
 ): Promise<{ stageCheck: ParticipantStageCheck }> {
   await tx.participant.deleteMany({ where: { id: { in: participants.map((p) => p.id) }, tournamentId } });
+  await closeSeedGaps(tx, tournamentId);
   await syncRegistrationsInEvent(
     tx,
     tournamentId,

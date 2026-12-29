@@ -57,7 +57,7 @@ A Participant who makes it out of a Pool into the next Stage. In Double Eliminat
 _Avoid_: Advancer, survivor
 
 **Seed**:
-A Participant's starting rank, which places them in the Bracket and decides who they meet first. Seeding happens once for the whole Tournament: an Admin sets Seeds by hand before the first Stage starts. Stages inside a Bracket are never re-seeded. At a hand-over into or out of a Round robin Stage, Qualifiers get an Entry Seed, which the engine works out and nobody sets. In a Stage after a hand-over, "Seed" means the Entry Seed.
+A Participant's starting rank, which places them in the Bracket and decides who they meet first. Seeding happens once for the whole Tournament: an Admin sets Seeds by hand before the first Stage starts. While in Draft, the seeded Participants are always 1 to N: removing one moves those below up. Stages inside a Bracket are never re-seeded. At a hand-over into or out of a Round robin Stage, Qualifiers get an Entry Seed, which the engine works out and nobody sets. In a Stage after a hand-over, "Seed" means the Entry Seed.
 _Avoid_: Rank, rating, placement
 
 **Entry Seed**:

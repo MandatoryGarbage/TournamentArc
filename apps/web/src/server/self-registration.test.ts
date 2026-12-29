@@ -196,6 +196,20 @@ describe("registerForTournament", () => {
     ]);
   });
 
+  it("gives the next Seed after a drop closed the gap, with no duplicate", async () => {
+    const { tournament } = await openTournament();
+    const [a, b, c, d] = await Promise.all(["A", "B", "C", "D"].map((name) => createUser(name)));
+    const entries = [];
+    for (const user of [a!, b!, c!]) {
+      entries.push(await registerForTournament(db, user.id, { tournamentId: tournament.id }));
+    }
+
+    await dropEntry(db, b!.id, { tournamentId: tournament.id, participantId: entries[1]!.participant.id });
+    const { participant } = await registerForTournament(db, d!.id, { tournamentId: tournament.id });
+
+    expect(participant.seed).toBe(3);
+  });
+
   it("is refused while registration is closed, and once it's closed again", async () => {
     const { tournament, admin } = await setUpTournament();
     await publishTournament(db, admin.id, { tournamentId: tournament.id });

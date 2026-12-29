@@ -138,6 +138,21 @@ describe("SeedsSection", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Seeds saved");
   });
 
+  it("lets a gap in the saved Seeds be closed by saving the same order", async () => {
+    const save = vi.fn(async () => ok());
+    const gapped = setup.participants.map((p, i) => ({ ...p, seed: i === 0 ? 1 : i + 2 }));
+    const { user } = renderWithTheme(<SeedsSection setup={{ ...setup, participants: gapped }} save={save} />);
+    expect(screen.getByText(/The Seeds have a gap/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Save Seeds" }));
+
+    expect(save).toHaveBeenCalledWith({
+      tournamentId: "t1",
+      slug: "weekly",
+      participantIds: setup.participants.map((p) => p.participantId),
+    });
+  });
+
   it("keeps the order and offers Retry when saving fails", async () => {
     const save = vi.fn(async () => ({
       ok: false as const,
