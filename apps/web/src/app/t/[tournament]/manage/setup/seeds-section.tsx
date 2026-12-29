@@ -38,7 +38,8 @@ function SeedsEditor({ setup, save, shuffle }: { setup: SetupPage; save: SaveSee
   const byId = new Map(setup.participants.map((p) => [p.participantId, p]));
   const pools = useMemo(() => poolsForOrder(setup, order), [setup, order]);
   const unseeded = setup.participants.some((p) => p.seed === null);
-  const dirty = unseeded || order.some((id, i) => id !== savedIds[i]);
+  const gapped = !unseeded && setup.participants.some((p, i) => p.seed !== i + 1);
+  const dirty = unseeded || gapped || order.some((id, i) => id !== savedIds[i]);
 
   const saving = useOperation(save);
   const shuffling = useOperation(shuffle);
@@ -73,6 +74,11 @@ function SeedsEditor({ setup, save, shuffle }: { setup: SetupPage; save: SaveSee
         {unseeded && (
           <p className="text-sm text-amber-700 dark:text-amber-400">
             Some Participants have no Seed yet. Save to give everyone one.
+          </p>
+        )}
+        {gapped && editable && (
+          <p className="text-sm text-amber-700 dark:text-amber-400">
+            The Seeds have a gap. Save to number them 1 to {order.length}.
           </p>
         )}
         <ol className="flex flex-col gap-1.5">
