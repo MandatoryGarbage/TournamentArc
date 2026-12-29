@@ -25,7 +25,7 @@ A User who is an Organizer of every Tournament in an Event, such as a floating b
 _Avoid_: Floater, event staff
 
 **Title**:
-The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused). Each Title has a default First To (2 unless a migration sets another), which the Tournament's default Stage starts with.
+The video game a Tournament is played in. A Tournament is for exactly one Title. The list of Titles starts from a seeded set, and a Site admin can add to it by typing a name no Title matches (near-duplicates are refused). Each Title has a default First To (2, or 3 for games usually played to three), which the Tournament's default Stage starts with.
 _Avoid_: Game (a Game is one game inside a Match), videogame
 
 **Format**:

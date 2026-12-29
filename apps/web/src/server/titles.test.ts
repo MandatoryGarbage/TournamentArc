@@ -21,6 +21,39 @@ describe("seedTitles", () => {
     expect(counts).toHaveLength(SEEDED_TITLES.length);
     expect(counts.every((c) => c._count === 1)).toBe(true);
   });
+
+  // docs/research/title-first-to.md
+  it("starts the Titles usually played to three Games at First To 3, and the rest at 2", async () => {
+    await seedTitles(db);
+
+    const three = await db.title.findMany({
+      where: { name: { in: [...SEEDED_TITLES] }, defaultFirstTo: { not: 2 } },
+      select: { name: true, defaultFirstTo: true },
+    });
+
+    expect(three.every((t) => t.defaultFirstTo === 3)).toBe(true);
+    expect(three.map((t) => t.name).sort()).toEqual([
+      "Avatar Legends: The Fighting Game",
+      "BlazBlue: Cross Tag Battle",
+      "Bushido Blade",
+      "DNF Duel",
+      "Divekick",
+      "Garou: Mark of the Wolves",
+      "Guilty Gear -Strive-",
+      "Injustice 2",
+      "Killer Instinct",
+      "Marvel vs. Capcom 2",
+      "Marvel vs. Capcom 3: Fate of Two Worlds",
+      "Mortal Kombat 1",
+      "Mortal Kombat 11",
+      "Mortal Kombat X",
+      "Power Rangers: Battle for the Grid",
+      "Skullgirls 2nd Encore",
+      "Super Street Fighter II Turbo",
+      "Ultimate Marvel vs. Capcom 3",
+      "Vampire Savior",
+    ]);
+  });
 });
 
 describe("SEEDED_TITLES", () => {

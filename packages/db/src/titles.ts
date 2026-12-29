@@ -188,12 +188,39 @@ export const SEEDED_TITLES: readonly string[] = [
 ];
 
 /**
+ * The seeded Titles usually played to three Games, which start with First To 3 instead of the usual
+ * 2. The evidence for each is in docs/research/title-first-to.md. The seed covers a new database;
+ * changing this list also needs a migration for the Titles that existing databases already have.
+ */
+const FIRST_TO_THREE: ReadonlySet<string> = new Set([
+  "Avatar Legends: The Fighting Game",
+  "BlazBlue: Cross Tag Battle",
+  "Bushido Blade",
+  "Divekick",
+  "DNF Duel",
+  "Garou: Mark of the Wolves",
+  "Guilty Gear -Strive-",
+  "Injustice 2",
+  "Killer Instinct",
+  "Marvel vs. Capcom 2",
+  "Marvel vs. Capcom 3: Fate of Two Worlds",
+  "Mortal Kombat 1",
+  "Mortal Kombat 11",
+  "Mortal Kombat X",
+  "Power Rangers: Battle for the Grid",
+  "Skullgirls 2nd Encore",
+  "Super Street Fighter II Turbo",
+  "Ultimate Marvel vs. Capcom 3",
+  "Vampire Savior",
+]);
+
+/**
  * Adds every Title in SEEDED_TITLES that isn't there yet. Safe to run any number of times: Title
  * names are unique, and existing Titles are left alone.
  */
 export async function seedTitles(db: PrismaClient): Promise<void> {
   await db.title.createMany({
-    data: SEEDED_TITLES.map((name) => ({ name })),
+    data: SEEDED_TITLES.map((name) => ({ name, defaultFirstTo: FIRST_TO_THREE.has(name) ? 3 : 2 })),
     skipDuplicates: true,
   });
 }
